@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
 import { getClientContext } from "@/lib/getClientContext";
 import { supabaseAdmin } from "@/lib/supabase";
-import { supabaseServer } from "@/lib/supabase/server";
+import { requireAgentAccess } from "@/lib/agentAccess";
 import { logAiUsage } from "@/lib/aiUsageLogger";
 
 export const runtime = "nodejs";
@@ -102,8 +102,6 @@ Para cualquier ajuste o variación, aplica los cambios directamente y devuelve e
 
 export async function POST(req: NextRequest) {
   try {
-  const { data: { user } } = await supabaseServer().auth.getUser();
-  const userId = user?.id ?? null;
   const body = await req.json();
   const {
     clientId, messages, emailType, channel, segmentId,
@@ -114,6 +112,9 @@ export async function POST(req: NextRequest) {
   if (!clientId || !messages?.length) {
     return NextResponse.json({ error: "clientId y messages son requeridos" }, { status: 400 });
   }
+  const access = await requireAgentAccess(clientId);
+  if (access.response) return access.response;
+  const userId = access.userId;
 
   // Carga guía de estilo del segmento si se seleccionó uno
   let segmentStyleGuide: string | undefined;

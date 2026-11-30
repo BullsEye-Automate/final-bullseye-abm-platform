@@ -14,7 +14,6 @@ const PUBLIC_PAGE_PREFIXES = [
   "/review/empresas",
   "/revision",
   "/oportunidades/resumen-feedback/compartido",
-  "/chat",
 ];
 
 // Rutas de API públicas: cada una valida su propio token o secreto de webhook
@@ -31,13 +30,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/clay/scored-contacts",
   "/api/test-debug", // endpoint de diagnóstico
   "/api/admin/debug-ai-usage", // endpoint de debug para auditar ai_usage_log
-  "/api/agente-contenido",    // agente de contenido SDR — accesible desde /chat sin sesión
-  "/api/agente-contenido-v2", // V2 del agente (beta interna) — accesible desde /chat-v2 sin sesión
-  "/api/hubspot/contact-search",   // búsqueda de contactos HubSpot — usada por /chat-v2
-  "/api/hubspot/contact-meetings", // reuniones HubSpot del contacto — usada por /chat-v2
   "/api/auth/gmail/callback",      // callback OAuth Google — Google redirige sin sesión
-  "/api/allo/contact-calls",  // llamadas Allo por teléfono — usada por /chat-v2
-  "/api/training/segments",   // segmentos de estilo — requeridos por /chat sin sesión
   "/api/centro/mcp",          // conector MCP del Centro de prospección — valida CENTRO_MCP_SECRET en la URL
 ];
 
@@ -59,12 +52,10 @@ function isPublicPath(pathname: string, method: string): boolean {
   if (/^\/api\/resultados-compartidos\/[^/]+/.test(pathname)) {
     return true;
   }
-  // Solo la lista de clientes (GET exacto) es pública porque la usa /chat
-  // sin sesión. Las subrutas /api/clients/[id]/* (config con API keys de
-  // Lemlist, contexto IA, borrar cliente…) requieren sesión.
-  if (pathname === "/api/clients" && method === "GET") {
-    return true;
-  }
+  // /chat, /chat-v2 y sus APIs (agente de contenido, contactos HubSpot,
+  // llamadas Allo, segmentos, lista de clientes) requieren sesión desde
+  // nov-2026: eran públicas y cualquiera con la URL gastaba la llave de Claude
+  // y leía datos de HubSpot. Los SDR entran con su usuario del portal.
   // /api/feedback-config solo se expone en lectura (lo consume la página
   // pública de feedback); guardar configuración sigue requiriendo sesión.
   if (pathname === "/api/feedback-config" && method === "GET") {

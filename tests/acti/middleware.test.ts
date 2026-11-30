@@ -31,7 +31,30 @@ describe("middleware", () => {
     expect((await hit("/api/companies")).status).toBe(401);
     expect((await hit("/acti")).location).toBe("/login");
     expect((await hit("/encuesta/abc")).status).toBe(200);
+  });
+
+  it("anónimo: /chat, /chat-v2 y sus APIs ya no son públicas", async () => {
+    expect(await hit("/chat")).toEqual({ status: 307, location: "/login" });
+    expect(await hit("/chat-v2")).toEqual({ status: 307, location: "/login" });
+    for (const api of ["/api/agente-contenido", "/api/agente-contenido-v2", "/api/hubspot/contact-search",
+      "/api/hubspot/contact-meetings", "/api/allo/contact-calls", "/api/training/segments", "/api/clients"]) {
+      expect((await hit(api, "POST")).status).toBe(401);
+      expect((await hit(api)).status).toBe(401);
+    }
+  });
+
+  it("equipo interno: /chat y el agente siguen funcionando", async () => {
+    currentUser = internal;
+    expect((await hit("/chat")).status).toBe(200);
+    expect((await hit("/chat-v2")).status).toBe(200);
+    expect((await hit("/api/agente-contenido", "POST")).status).toBe(200);
     expect((await hit("/api/clients")).status).toBe(200);
+  });
+
+  it("cliente del portal: no entra al agente", async () => {
+    currentUser = client;
+    expect(await hit("/chat")).toEqual({ status: 307, location: "/portal" });
+    expect((await hit("/api/agente-contenido-v2", "POST")).status).toBe(403);
   });
 
   it("equipo interno: igual que hoy, y puede abrir la vista interna de ACTI", async () => {
