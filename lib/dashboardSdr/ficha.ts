@@ -546,3 +546,51 @@ export async function addToAlloQueue(clientId: string, sub: string | null, hsCom
   if (!mine) throw new Error("Allo no confirmó que los números quedaran en tu cola de marcación. Revisa tu cola en Allo y avisa a Ingri.");
   return { added, skipped, queue: mine.name ?? null };
 }
+
+// ── Agendar reunión desde la ficha ────────────────────────────────────────
+// (30-nov-2026) Datos para precargar el Formulario de reuniones
+// (/sdr/formulario-reunion?client_id=&sub=&hs=&ct=). Se leen de HubSpot en el
+// servidor y se inyectan en el formulario (no van en la URL). Correo y
+// teléfono solo cuando quien agenda puede trabajar la empresa (withContactData).
+export type MeetingPrefill = {
+  clientes: string[];          // candidatos para el desplegable Cliente (cuenta, cliente de la app)
+  empresa: string; pais: string | null; industria: string | null;
+  contacto: string | null; cargo: string | null; linkedin: string | null;
+  correo: string | null; telefono: string | null;
+};
+export async function meetingPrefill(clientId: string, sub: string | null, hsCompanyId: string, hsContactId: string | null, withContactData: boolean): Promise<MeetingPrefill> {
+  if (!/^\d+$/.test(hsCompanyId) || (hsContactId && !/^\d+$/.test(hsContactId))) throw new Error("Id de HubSpot inválido.");
+  const x = await context(clientId, sub);
+  const prop = (k: string) => x.P[k]?.property ?? null;
+  const val = (k: string, p: Record<string, string | null>) => { const d = x.P[k]; return d?.property ? labeler(d)(p[d.property]) : null; };
+  const coProps = Array.from(new Set(["name", "industry", "pais_g", "country", ...[prop("companyIndustry"), prop("companyCountry")].filter(Boolean) as string[]]));
+  const [co] = await batchRead("companies", [hsCompanyId], coProps, x.token);
+  if (!co) throw new Error("No se encontró la empresa en HubSpot.");
+  const cp = co.properties;
+  const pais = val("companyCountry", cp) || cp.pais_g || cp.country || null;
+  const out: MeetingPrefill = {
+    clientes: Array.from(new Set([sub, x.clientName].filter(Boolean) as string[])),
+    empresa: cp.name ?? "", pais, industria: val("companyIndustry", cp) || cp.industry || null,
+    contacto: null, cargo: null, linkedin: null, correo: null, telefono: null,
+  };
+  if (hsContactId) {
+    // Solo un contacto de esta empresa
+    const ofCo = (await batchAssociations("companies", "contacts", [hsCompanyId], x.token)).get(hsCompanyId) ?? [];
+    if (ofCo.includes(hsContactId)) {
+      const [ct] = await batchRead("contacts", [hsContactId], ["firstname", "lastname", "jobtitle", "hs_linkedin_url", "email", "country", "pais_g", ...DIAL_PHONE_PROPS], x.token);
+      if (ct) {
+        const p = ct.properties;
+        out.contacto = [p.firstname, p.lastname].filter(Boolean).join(" ") || null;
+        out.cargo = p.jobtitle || null;
+        out.linkedin = p.hs_linkedin_url || null;
+        if (withContactData) {
+          out.correo = p.email?.includes("@") ? p.email : null;
+          const hint = countryFromText(p.pais_g || p.country || pais);
+          const cands = DIAL_PHONE_PROPS.map((k) => classifyPhone(p[k], hint)).filter((c): c is NonNullable<typeof c> => !!c && c.number.replace(/\D/g, "").length >= 10);
+          out.telefono = (cands.find((c) => c.kind === "mobile") ?? cands.find((c) => c.kind === "maybe") ?? cands[0])?.number ?? null;
+        }
+      }
+    }
+  }
+  return out;
+}

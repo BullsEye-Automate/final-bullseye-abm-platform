@@ -4,7 +4,7 @@
 // sus contactos leído en vivo de HubSpot, seguimientos pendientes y registro
 // de notas, WhatsApp, LinkedIn, correos y seguimientos (lib/dashboardSdr/ficha.ts).
 import { useCallback, useEffect, useState } from "react";
-import { IconArrowLeft, IconBrandLinkedin, IconChevronRight, IconBrandWhatsapp, IconCalendarEvent, IconCheck, IconChecklist, IconExternalLink, IconLoader2, IconMail, IconNote, IconPhone, IconRefresh, IconX } from "@tabler/icons-react";
+import { IconArrowLeft, IconCalendarPlus, IconBrandLinkedin, IconChevronRight, IconBrandWhatsapp, IconCalendarEvent, IconCheck, IconChecklist, IconExternalLink, IconLoader2, IconMail, IconNote, IconPhone, IconRefresh, IconX } from "@tabler/icons-react";
 import type { Ficha, FichaContact, FichaItem, FichaKind } from "@/lib/dashboardSdr/ficha";
 
 type Acct = { id: string; sub: string | null; edit: boolean; portal?: number };
@@ -120,6 +120,8 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
   };
 
   const writable = canWrite && !!data?.writable;
+  // Agendar reunión: el Formulario de reuniones precargado con la empresa (y el contacto)
+  const meetUrl = (ct?: string) => acct ? `/sdr/formulario-reunion?${new URLSearchParams({ client_id: acct.id, hs: rec.hs, ...(acct.sub ? { sub: acct.sub } : {}), ...(ct ? { ct } : {}) })}` : null;
   const portal = acct?.portal;
   const hsLink = (type: "0-1" | "0-2", id: string) => (portal ? `https://app.hubspot.com/contacts/${portal}/record/${type}/${id}` : null);
   const ofCt = (i: FichaItem) => !onlyCt || !focus || (i.ctIds ?? []).includes(focus.hs);
@@ -140,6 +142,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
             {data && <div className="mt-1 flex items-center gap-2 text-sm">{renderStatus("company", { c: rec.c, hs: rec.hs, st: data.company.st ?? "Sin status" }, (st) => setData((d) => (d ? { ...d, company: { ...d.company, st } } : d)))}{data.company.dom && <span className="text-xs text-ink-muted">{data.company.dom}</span>}</div>}
           </div>
           <div className="flex items-center gap-1">
+            {meetUrl() && <a href={meetUrl(focus?.hs)!} target="_blank" rel="noopener noreferrer" title="Abre el Formulario de reuniones con los datos precargados" className="text-xs px-2.5 py-1.5 rounded-lg border bg-white hover:bg-black/5 flex items-center gap-1 mr-1"><IconCalendarPlus size={14} /> Agendar reunión</a>}
             <button type="button" onClick={load} disabled={loading} title="Volver a leer HubSpot" className="p-2 rounded-lg hover:bg-black/5 disabled:opacity-50">{loading ? <IconLoader2 size={16} className="animate-spin" /> : <IconRefresh size={16} />}</button>
             <button type="button" onClick={onClose} title="Cerrar (Esc)" className="p-2 rounded-lg hover:bg-black/5"><IconX size={16} /></button>
           </div>
@@ -210,6 +213,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
                             </div>
                             <div className="text-sm">{renderStatus("contact", { c: rec.c, hs: c.hs, st: c.st ?? "Sin status" }, (st) => setData((d) => (d ? { ...d, contacts: d.contacts.map((k) => (k.hs === c.hs ? { ...k, st } : k)) } : d)))}</div>
                             {writable && c.ph && <button type="button" disabled={dialing} onClick={() => dial([c.hs])} title="Agregar a mi cola de marcación de Allo" className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5 flex items-center gap-1 disabled:opacity-50"><IconPhone size={12} /> Llamar</button>}
+                            {meetUrl(c.hs) && <a href={meetUrl(c.hs)!} target="_blank" rel="noopener noreferrer" title="Agendar reunión con este contacto" className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5 flex items-center gap-1"><IconCalendarPlus size={12} /> Reunión</a>}
                             <button type="button" onClick={() => openContact({ hs: c.hs, n: c.n })} className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5">Ver ficha</button>
                           </div>
                         ))}

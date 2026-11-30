@@ -13,7 +13,7 @@ import { IconAlertTriangle, IconCalendarPlus, IconExternalLink, IconLoader2, Ico
 // portal falla).
 const BACKUP_URL = "https://bullseye-automate.github.io/Hubspot-y-SDR-Dashboard/?respaldo=1";
 
-type Payload = { html: string; source: "live" | "local"; sdrName: string | null };
+type Payload = { html: string; source: "live" | "local"; sdrName: string | null; prefill?: { empresa: string; contacto: string | null } | null; prefillError?: string | null };
 
 export default function FormularioReunionPage() {
   const [data, setData] = useState<Payload | null>(null);
@@ -24,7 +24,11 @@ export default function FormularioReunionPage() {
     setError(null);
     setData(null);
     try {
-      const res = await fetch("/api/sdr/formulario-reunion", { cache: "no-store" });
+      // Desde la ficha del Dashboard SDR: ?client_id=&sub=&hs=&ct= (empresa y contacto a precargar)
+      const q = new URLSearchParams(window.location.search);
+      const qs = new URLSearchParams();
+      for (const k of ["client_id", "sub", "hs", "ct"]) { const v = q.get(k); if (v) qs.set(k, v); }
+      const res = await fetch(`/api/sdr/formulario-reunion${qs.toString() ? `?${qs}` : ""}`, { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "No se pudo cargar el formulario");
       setData(json);
@@ -90,6 +94,15 @@ export default function FormularioReunionPage() {
           </a>
         </div>
       </div>
+
+      {data?.prefill && (
+        <div className="rounded-lg border border-success-bg bg-success-bg/40 p-3 text-sm">
+          Reunión desde la ficha: <b>{data.prefill.empresa}</b>{data.prefill.contacto ? <> · {data.prefill.contacto}</> : null}. Revisa los datos, elige fecha, hora y origen, y envía.
+        </div>
+      )}
+      {data?.prefillError && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">No se pudieron precargar los datos de la ficha ({data.prefillError}). Completa el formulario a mano.</div>
+      )}
 
       {data?.source === "local" && (
         <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
