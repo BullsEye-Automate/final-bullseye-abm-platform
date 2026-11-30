@@ -29,7 +29,6 @@ const PUBLIC_API_PREFIXES = [
   "/api/clay/company-no-contacts",
   "/api/clay/scored-contacts",
   "/api/test-debug", // endpoint de diagnóstico
-  "/api/admin/debug-ai-usage", // endpoint de debug para auditar ai_usage_log
   "/api/auth/gmail/callback",      // callback OAuth Google — Google redirige sin sesión
   "/api/centro/mcp",          // conector MCP del Centro de prospección — valida CENTRO_MCP_SECRET en la URL
 ];

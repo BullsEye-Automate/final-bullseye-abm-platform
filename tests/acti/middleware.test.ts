@@ -37,7 +37,7 @@ describe("middleware", () => {
     expect(await hit("/chat")).toEqual({ status: 307, location: "/login" });
     expect(await hit("/chat-v2")).toEqual({ status: 307, location: "/login" });
     for (const api of ["/api/agente-contenido", "/api/agente-contenido-v2", "/api/hubspot/contact-search",
-      "/api/hubspot/contact-meetings", "/api/allo/contact-calls", "/api/training/segments", "/api/clients"]) {
+      "/api/hubspot/contact-meetings", "/api/allo/contact-calls", "/api/training/segments", "/api/clients", "/api/admin/debug-ai-usage"]) {
       expect((await hit(api, "POST")).status).toBe(401);
       expect((await hit(api)).status).toBe(401);
     }
