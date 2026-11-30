@@ -600,7 +600,7 @@ export async function meetingPrefill(clientId: string, sub: string | null, hsCom
 // (/api/agente-contenido-v2): correo (Gmail del SDR), celular (WhatsApp
 // asistido) y LinkedIn (perfil, asistido). Solo para quien puede trabajar la
 // empresa (la ruta lo valida); no se guardan ni se muestran en otra parte.
-export type ContactChannels = { email: string | null; whatsapp: string | null; linkedin: string | null; own: boolean; name: string; cargo: string | null; company: string };
+export type ContactChannels = { email: string | null; whatsapp: string | null; phone: string | null; linkedin: string | null; own: boolean; name: string; cargo: string | null; company: string };
 export async function contactChannels(clientId: string, sub: string | null, hsCompanyId: string, hsContactId: string): Promise<ContactChannels> {
   if (!/^\d+$/.test(hsCompanyId) || !/^\d+$/.test(hsContactId)) throw new Error("Id de HubSpot inválido.");
   const x = await context(clientId, sub);
@@ -618,6 +618,8 @@ export async function contactChannels(clientId: string, sub: string | null, hsCo
   return {
     email: p.email?.includes("@") ? p.email.trim() : null,
     whatsapp: mobile ? mobile.number.replace(/\D/g, "") : null,
+    // Para llamar: el celular y, si no hay, cualquier teléfono (E.164)
+    phone: (mobile ?? cands[0])?.number ?? null,
     linkedin: p.hs_linkedin_url || null, own: x.own,
     name: [p.firstname, p.lastname].filter(Boolean).join(" ") || `Contacto ${hsContactId}`, cargo: p.jobtitle || null,
     company: co?.properties.name ?? "",

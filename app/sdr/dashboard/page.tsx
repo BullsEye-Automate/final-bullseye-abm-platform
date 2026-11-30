@@ -16,6 +16,7 @@ import type { LiveResponse } from "@/lib/dashboardSdr/live";
 import { analyze, CO_GROUP_LABEL, CO_LISTS, companyList, FIX_KINDS, isPendingContact as isPendingContactUi, type CoList, goalStatus, monthProgress, type CoGroup, type FixKind, type Pace } from "@/lib/dashboardSdr/compute";
 import { STALE_BUSINESS_DAYS } from "@/lib/dashboardSdr/stale";
 import FichaDrawer from "./Ficha";
+import { ALLO_LINKS_HELP, callNow } from "./callNow";
 import type { DayTask, DayTasks } from "@/lib/dashboardSdr/miDia";
 import { IconCalendarEvent, IconCheck, IconChecklist, IconPhone } from "@tabler/icons-react";
 
@@ -1528,7 +1529,7 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
             </button>
           )}
         </div>
-        <p className="text-xs text-ink-muted">Primero los seguimientos vencidos del contacto; después contactos por gestionar con teléfono de tus cuentas asignadas hace más tiempo. Máximo {MAX_CALLS}. El teléfono va directo a Allo, no se muestra.{!myself ? " Solo el propio SDR puede cargarlos a su cola." : ""}</p>
+        <p className="text-xs text-ink-muted">Primero los seguimientos vencidos del contacto; después contactos por gestionar con teléfono de tus cuentas asignadas hace más tiempo. Máximo {MAX_CALLS}. El teléfono va directo a Allo, no se muestra. «Llamar ahora» abre la llamada en tu Allo (actívalo una vez: <a href={ALLO_LINKS_HELP} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">«Use Allo for phone links»</a>, Chrome o Edge).{!myself ? " Solo el propio SDR puede cargarlos a su cola." : ""}</p>
         {msg && <p className={`text-sm ${msg.ok ? "text-success-fg" : "text-danger-fg"}`}>{msg.t}</p>}
         {!callList.length && <p className="text-sm text-ink-muted">No hay contactos con teléfono por gestionar en tus cuentas{Object.values(slice.ctData).some(Boolean) ? "" : " (el informe de Pulso aún no trae el dato de teléfono)"}.</p>}
         <ul className="divide-y">
@@ -1539,6 +1540,13 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
                 <div className="font-medium">{k.n} <span className="font-normal text-ink-muted">· {k.cargo || "sin cargo"}</span></div>
                 <div className="text-xs text-ink-muted">{k.con} · {k.c} · {why}</div>
               </div>
+              {ed.can && myself && ed.accts[k.c] && (
+                <button type="button" title="Abre la llamada en tu Allo" onClick={async () => {
+                  const a = ed.accts[k.c];
+                  const r = await callNow({ clientId: a.id, sub: a.sub, companyHs: k.co.split(":").pop() ?? "", contactHs: k.hs });
+                  setMsg(r.ok ? { ok: true, t: `Llamando a ${k.n} en Allo. Al terminar, abre su ficha para cambiar el status y agendar el seguimiento.` } : { ok: false, t: r.error });
+                }} className="text-xs px-2 py-1 rounded border border-brand text-brand bg-white hover:bg-brand/5 flex items-center gap-1"><IconPhone size={12} /> Llamar ahora</button>
+              )}
               <button type="button" onClick={() => setFicha({ c: k.c, hs: k.co.split(":").pop() ?? "", n: k.con, focus: { hs: k.hs, n: k.n } })} className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5">Ficha</button>
             </li>
           ))}
