@@ -60,13 +60,21 @@ export function unitsOf(row: UsageRow, proceso: string): number {
   return 1;
 }
 
+// Tokens leídos de caché: la columna o, si el logger guardó con las columnas
+// antiguas, metadata.cache_read_tokens.
+function cacheReadOf(r: UsageRow): number {
+  if (r.cache_read_tokens != null) return r.cache_read_tokens;
+  const m = r.metadata?.cache_read_tokens;
+  return typeof m === "number" ? m : 0;
+}
+
 function add(map: Map<string, Agg>, key: string, row: UsageRow, cost: number) {
   const a = map.get(key) ?? empty();
   a.calls++;
   a.cost += cost;
   a.input += row.input_tokens ?? 0;
   a.output += row.output_tokens ?? 0;
-  a.cacheRead += row.cache_read_tokens ?? 0;
+  a.cacheRead += cacheReadOf(row);
   map.set(key, a);
 }
 
@@ -103,15 +111,17 @@ export function buildCostReport(
       grupo: def?.grupo ?? c.grupo,
     };
     procMeta.set(p, meta);
-    total.calls++; total.cost += cost; total.input += r.input_tokens ?? 0; total.output += r.output_tokens ?? 0; total.cacheRead += r.cache_read_tokens ?? 0;
+    total.calls++; total.cost += cost; total.input += r.input_tokens ?? 0; total.output += r.output_tokens ?? 0; total.cacheRead += cacheReadOf(r);
     add(area, meta.area, r, cost);
     add(proceso, p, r, cost);
     add(grupo, meta.grupo, r, cost);
     grupoUnits.set(meta.grupo, (grupoUnits.get(meta.grupo) ?? 0) + unitsOf(r, p));
     add(dueno, meta.dueno, r, cost);
     add(cliente, r.client_id ?? "sin_cliente", r, cost);
-    // Filas antiguas no traen llave: todas usaban ANTHROPIC_API_KEY.
-    add(key, r.key_name ?? "ANTHROPIC_API_KEY (antes del registro por llave)", r, cost);
+    // Llave: la columna, o metadata.key_name si el logger tuvo que guardar con
+    // las columnas antiguas. Sin ninguna = filas anteriores al registro por llave.
+    const keyName = r.key_name ?? (typeof r.metadata?.key_name === "string" ? (r.metadata.key_name as string) : null);
+    add(key, keyName ?? "ANTHROPIC_API_KEY (antes del registro por llave)", r, cost);
     if (!r.client_id) sinCliente += cost;
     if (meta.area === "Sin clasificar") sinClasificar += cost;
   }

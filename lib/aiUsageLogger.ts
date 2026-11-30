@@ -28,10 +28,12 @@ export type AiUsageEntry = {
 
 // Columnas que agrega supabase/20261201_ai_usage_log_procesos_migration.sql.
 // Mientras la migración no se corra en una base, el insert con ellas falla:
-// se reintenta sin ellas (lo nuevo queda en metadata) y no se vuelve a probar
-// hasta el próximo arranque.
+// se reintenta sin ellas (lo nuevo queda en metadata) y se vuelve a probar a los
+// 5 minutos: si PostgREST aún no había recargado el esquema después de la
+// migración (error PGRST204), las filas siguientes ya vuelven a usar las columnas.
 const NEW_COLUMNS = ["area", "proceso", "dueno", "key_name", "cache_read_tokens", "cache_creation_tokens", "is_batch"] as const;
-let newColumnsAvailable = true;
+const RETRY_NEW_COLUMNS_MS = 5 * 60_000;
+let newColumnsRetryAt = 0;
 
 const warnedModels = new Set<string>();
 
@@ -92,13 +94,13 @@ export async function logAiUsage(e: AiUsageEntry): Promise<void> {
     }
     const row = buildUsageRow(e);
     const db = supabaseAdmin();
-    if (newColumnsAvailable) {
+    if (Date.now() >= newColumnsRetryAt) {
       const { error } = await db.from("ai_usage_log").insert(row);
       if (!error) return;
       // 42703 = columna inexistente (Postgres); PGRST204 = PostgREST no la conoce.
       if (error.code !== "42703" && error.code !== "PGRST204" && !/column/i.test(error.message)) throw error;
-      newColumnsAvailable = false;
-      console.warn("[aiUsageLogger] ai_usage_log sin las columnas nuevas: correr supabase/20261201_ai_usage_log_procesos_migration.sql");
+      newColumnsRetryAt = Date.now() + RETRY_NEW_COLUMNS_MS;
+      console.warn(`[aiUsageLogger] ai_usage_log no aceptó las columnas nuevas (${error.code}: ${error.message}). Correr supabase/20261201_ai_usage_log_procesos_migration.sql y, si ya se corrió, "notify pgrst, 'reload schema';". Se reintenta en 5 min.`);
     }
     const { error } = await db.from("ai_usage_log").insert(withoutNewColumns(row));
     if (error) throw error;

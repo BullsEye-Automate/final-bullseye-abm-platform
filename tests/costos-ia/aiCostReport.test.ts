@@ -50,4 +50,13 @@ describe("informe de costos de IA", () => {
     // 1-jul-2026 00:00 en Chile (invierno, UTC-4) = 04:00 UTC
     expect(chileMonthStart(new Date("2026-07-10T12:00:00Z")).toISOString()).toBe("2026-07-01T04:00:00.000Z");
   });
+
+  it("fila guardada con las columnas antiguas: la llave y la caché salen de metadata", () => {
+    const r2 = buildCostReport([
+      row({ function_name: "lemlist_reply_classify", cost_usd: 0.01, metadata: { key_name: "sdr-respuestas-lemlist-amadriz", cache_read_tokens: 500 } }),
+      row({ function_name: "lemlist_reply_classify", cost_usd: 0.01 }),
+    ], { from: "a", to: "b", clientNames: {} });
+    expect(r2.byKey.map((k) => k.key).sort()).toEqual(["ANTHROPIC_API_KEY (antes del registro por llave)", "sdr-respuestas-lemlist-amadriz"]);
+    expect(r2.total.cacheRead).toBe(500);
+  });
 });
