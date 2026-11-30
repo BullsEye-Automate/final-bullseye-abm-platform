@@ -299,7 +299,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Enviar solo los últimos 6 mensajes (3 intercambios) para controlar costos
-    const AGENTE_MODEL = "claude-sonnet-4-6";
+    const AGENTE_MODEL = "claude-haiku-3-5";
     const recentMessages = messages.slice(-6);
     const chatMessages: any[] = recentMessages.map((m: { role: string; content: string }, idx: number) => {
       const isLastUser = m.role === "user" && idx === recentMessages.length - 1;

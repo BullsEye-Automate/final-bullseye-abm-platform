@@ -271,6 +271,32 @@ function toAlloCallItem(raw: any): AlloCallItem {
   };
 }
 
+// Rango de fechas de la búsqueda de Allo: según su documentación
+// (https://www.withallo.com/docs/conversations/search-conversation-items) va
+// anidado como date: { from, to }. Hasta el 30-nov-2026 se mandaba como
+// date_from / date_to, que Allo ignora en silencio: cada búsqueda descargaba
+// todo el historial del número (los reportes filtraban después por fecha, pero
+// eran lentos, y el análisis de señales se quedaba sin tiempo). Se pide un día
+// más a cada lado (zona horaria / fin inclusivo o no) y cada consumidor sigue
+// filtrando por su fecha exacta.
+const shiftDay = (day: string, n: number) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+function searchDateRange(from?: string, to?: string): { from: string; to: string } | null {
+  if (!from && !to) return null;
+  return { from: shiftDay(from ?? "2020-01-01", -1), to: shiftDay(to ?? new Date().toISOString().slice(0, 10), 1) };
+}
+// Si Allo rechazara el formato documentado (400), se vuelve al anterior
+let legacySearchBody = false;
+function searchBody(base: Record<string, unknown>, from?: string, to?: string): Record<string, unknown> {
+  if (legacySearchBody) {
+    const b: Record<string, unknown> = { ...base, sort: "DATE" };
+    if (from) b.date_from = from;
+    if (to) b.date_to = to;
+    return b;
+  }
+  const range = searchDateRange(from, to);
+  return { ...base, sort: "DATE_DESC", ...(range ? { date: range } : {}) };
+}
+
 // Trae TODAS las llamadas que calcen los filtros, paginando internamente
 // (la API de Allo devuelve páginas de hasta 100). maxItems es un techo de
 // seguridad para no paginar indefinidamente ante un rango de fechas enorme.
@@ -284,26 +310,34 @@ export async function searchAlloCalls(params: {
 }): Promise<AlloCallItem[]> {
   const items: AlloCallItem[] = [];
   const maxItems = params.maxItems ?? 5000;
+  const oldest = params.date_from ? shiftDay(params.date_from, -1) : null;
   let page = 1;
 
   while (true) {
-    const body: Record<string, unknown> = { type: "CALL", sort: "DATE", page, size: 100 };
-    if (params.allo_number) body.allo_number = params.allo_number;
-    if (params.date_from) body.date_from = params.date_from;
-    if (params.date_to) body.date_to = params.date_to;
-    if (params.direction) body.direction = params.direction;
-    if (params.tags?.length) body.tags = params.tags;
+    const base: Record<string, unknown> = { type: "CALL", page, size: 100 };
+    if (params.allo_number) base.allo_number = params.allo_number;
+    if (params.direction) base.direction = params.direction;
+    if (params.tags?.length) base.tags = params.tags;
 
-    const d = await alloFetch("/v2/api/conversations/items/search", {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
+    let d: any;
+    try {
+      d = await alloFetch("/v2/api/conversations/items/search", { method: "POST", body: JSON.stringify(searchBody(base, params.date_from, params.date_to)) });
+    } catch (e) {
+      if (!legacySearchBody && /\(400\)/.test(String((e as Error).message))) {
+        legacySearchBody = true;
+        console.warn("searchAlloCalls: Allo rechazó date {from,to}; se vuelve a date_from/date_to");
+        continue;
+      }
+      throw e;
+    }
     const pageItems: any[] = d?.data ?? [];
     for (const raw of pageItems) {
       items.push(toAlloCallItem(raw));
       if (items.length >= maxItems) return items;
     }
     if (!d?.pagination?.has_more || pageItems.length === 0) break;
+    // Orden de más nueva a más antigua: si toda la página es anterior al rango, no hay más
+    if (oldest && !legacySearchBody && pageItems.every((it) => String(it?.date ?? "").slice(0, 10) < oldest)) break;
     page += 1;
   }
   return items;
@@ -311,10 +345,15 @@ export async function searchAlloCalls(params: {
 
 // Una página de llamadas sin pasar por el caché compartido (Base de contactos lee
 // semanas completas de llamadas: guardarlas en allo_response_cache no sirve).
+// El rango se pide con un día de margen: quien llama filtra por su día exacto.
 export async function searchAlloCallsPage(params: { date_from: string; date_to: string; page: number; direction?: "INBOUND" | "OUTBOUND" }): Promise<{ items: AlloCallItem[]; hasMore: boolean }> {
-  const body: Record<string, unknown> = { type: "CALL", sort: "DATE", page: params.page, size: 100, date_from: params.date_from, date_to: params.date_to };
-  if (params.direction) body.direction = params.direction;
-  const res = await alloFetchRaw("/v2/api/conversations/items/search", { method: "POST", body: JSON.stringify(body) });
+  const base: Record<string, unknown> = { type: "CALL", page: params.page, size: 100 };
+  if (params.direction) base.direction = params.direction;
+  let res = await alloFetchRaw("/v2/api/conversations/items/search", { method: "POST", body: JSON.stringify(searchBody(base, params.date_from, params.date_to)) });
+  if (res.status === 400 && !legacySearchBody) {
+    legacySearchBody = true;
+    res = await alloFetchRaw("/v2/api/conversations/items/search", { method: "POST", body: JSON.stringify(searchBody(base, params.date_from, params.date_to)) });
+  }
   if (!res.ok) throw new Error(`Allo API error (${res.status}): ${summarizeAlloError(await res.text().catch(() => ""))}`);
   const d = await res.json();
   const raw: any[] = d?.data ?? [];

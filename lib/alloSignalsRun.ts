@@ -90,7 +90,9 @@ export async function runAlloSignals(opts: { deadline: number; clientId?: string
       ]);
       if (connectedIds) summary.conversationData = true; else if (summary.conversationData === null) summary.conversationData = false;
       const seen = new Set<string>();
-      const all = callsByNumber.flat().filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true)));
+      // Solo la ventana de los últimos días (Allo devolvía el historial completo)
+      const since = new Date(now.getTime() - LOOKBACK_DAYS * 86400000).toISOString();
+      const all = callsByNumber.flat().filter((c) => String(c.date) >= since && (seen.has(c.id) ? false : (seen.add(c.id), true)));
       st.calls = all.length;
       const calls = all.filter((c) => {
         const conv = !!connectedIds?.has(c.id);
@@ -108,8 +110,12 @@ export async function runAlloSignals(opts: { deadline: number; clientId?: string
       const model = await getClientModel(db, clientId);
       const hsMatches = await searchHSContactsByPhones(Array.from(new Set(pending.map((c) => c.contact_number)))).catch(() => new Map());
 
-      for (const call of pending) {
-        if (Date.now() > opts.deadline) { st.skippedByTime = pending.length - st.analyzed - st.noTranscript - st.errors; summary.outOfTime = true; break; }
+      // 4 llamadas a la vez (cada una ~8 s entre Allo y la IA): así una corrida alcanza para todos los clientes
+      const queue = [...pending];
+      const worker = async () => {
+      while (queue.length) {
+        if (Date.now() > opts.deadline) { st.skippedByTime = queue.length; summary.outOfTime = true; return; }
+        const call = queue.shift()!;
         try {
           const detail = await getAlloCallDetail(call.id);
           const hs = hsMatches.get(call.contact_number);
@@ -140,6 +146,8 @@ export async function runAlloSignals(opts: { deadline: number; clientId?: string
           fail((e as Error).message ?? String(e));
         }
       }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker));
     } catch (e) {
       st.error = ((e as Error).message ?? String(e)).slice(0, 300);
     }
