@@ -35,6 +35,14 @@ function safeEqual(a: string, b: string): boolean {
   return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
 }
 
+// Solo la clave de integración, sin resolver un cliente: para lecturas de
+// todo Peitho que pide el portal (ej. costos de Claude, GET /integration-usage).
+export function hasValidIntegrationKey(req: Request): boolean {
+  const expected = process.env.PEITHO_INTEGRATION_KEY;
+  const given = req.headers[INTEGRATION_KEY_HEADER];
+  return !!expected && typeof given === 'string' && safeEqual(given, expected);
+}
+
 export function hasIntegrationKey(req: Request): boolean {
   return typeof req.headers[INTEGRATION_KEY_HEADER] === 'string';
 }
