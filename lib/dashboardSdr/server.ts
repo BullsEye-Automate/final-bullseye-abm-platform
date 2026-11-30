@@ -31,7 +31,7 @@ import type { SdrCompany, SdrContact, SdrDashboardResponse, SdrIndexRow, SdrMeet
 // allo_response_cache (3 h): cada SDR descarga solo lo suyo; el índice lleva
 // el resumen de cada SDR para la vista de la líder.
 
-const VERSION = "v14";
+const VERSION = "v15";
 const TTL_MS = 3 * 3600_000;
 const MEETING_DAYS = 150; // reuniones con fecha o agendamiento desde hace ~5 meses
 export const NO_SDR_KEY = "sin-sdr";
@@ -101,11 +101,23 @@ export async function buildAll(today: string) {
   const rawNext = nextMonth.slice(0, 4) === month.slice(0, 4) ? rawGoals
     : await readAssignment(spreadsheetId, resolvePerson, [], Number(nextMonth.slice(0, 4))).catch(() => []);
   const upcoming = new Map<string, { name: string; accounts: Map<string, string> }>();
+  // Clientes con meta el mes siguiente de los SDR que ya tienen meta este mes (30-nov-2026,
+  // Ignacio: sus empresas de Noventiq ya estaban asignadas en HubSpot y su meta parte en
+  // diciembre): también entran en su cartera, con su tarjeta sin meta del mes.
+  const nextExtra = new Map<string, Map<string, string>>();
   for (const g of rawNext) {
     if (g.month !== nextMonth || !(g.goal > 0)) continue;
     const key = resolveSdrKey(g.person);
-    if (isExcludedSdr(key) || goalPeople.has(key)) continue;
+    if (isExcludedSdr(key)) continue;
     const acc = dir.goalClientId(g.client);
+    if (goalPeople.has(key)) {
+      if (!goalPeople.get(key)!.accounts.has(acc)) {
+        const m = nextExtra.get(key) ?? new Map<string, string>();
+        if (!m.has(acc)) m.set(acc, dir.clients.get(acc)?.name ?? g.client.trim());
+        nextExtra.set(key, m);
+      }
+      continue;
+    }
     const up = upcoming.get(key) ?? { name: g.person, accounts: new Map<string, string>() };
     if (!up.accounts.has(acc)) up.accounts.set(acc, dir.clients.get(acc)?.name ?? g.client.trim());
     upcoming.set(key, up);
@@ -312,7 +324,7 @@ export async function buildAll(today: string) {
   for (const [key, gp] of [...goalPeople, ...upcoming]) {
     const sl = slices.get(key);
     if (!sl) continue;
-    const ok = (c: string) => gp.accounts.has(accountOf.get(c) ?? "");
+    const ok = (c: string) => { const a = accountOf.get(c) ?? ""; return gp.accounts.has(a) || !!nextExtra.get(key)?.has(a); };
     sl.companies = sl.companies.filter((x) => ok(x.c));
     sl.contacts = sl.contacts.filter((x) => ok(x.c));
     sl.meetings = sl.meetings.filter((x) => ok(x.c));
@@ -340,8 +352,9 @@ export async function buildAll(today: string) {
     }
   }
 
-  // SDR del mes siguiente: una tarjeta por cliente de esa meta (sin meta este mes)
-  for (const [key, up] of upcoming) {
+  // SDR del mes siguiente: una tarjeta por cliente de esa meta (sin meta este mes);
+  // también los clientes nuevos del mes siguiente de quienes ya tienen meta este mes
+  for (const [key, up] of [...upcoming, ...[...nextExtra].map(([k, accounts]) => [k, { name: goalPeople.get(k)!.name, accounts }] as const)]) {
     const existing = slices.get(key);
     for (const [acc, accName] of up.accounts) {
       const client = nameOfAccount.get(acc) ?? accName;
