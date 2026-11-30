@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { IconArrowLeft, IconCalendarPlus, IconBrandLinkedin, IconChevronRight, IconBrandWhatsapp, IconCalendarEvent, IconCheck, IconChecklist, IconExternalLink, IconLoader2, IconMail, IconNote, IconPhone, IconRefresh, IconX } from "@tabler/icons-react";
 import type { Ficha, FichaContact, FichaItem, FichaKind } from "@/lib/dashboardSdr/ficha";
+import Composer from "./Composer";
 
 type Acct = { id: string; sub: string | null; edit: boolean; portal?: number };
 type Rec = { c: string; hs: string; n: string };
@@ -223,6 +224,9 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
                 </>
               )}
 
+              {focus && focusCt && writable && acct && (
+                <Composer acct={acct} companyHs={rec.hs} contact={{ hs: focusCt.hs, n: focusCt.n, cargo: focusCt.cargo, company: data.company.n }} onLogged={load} />
+              )}
               {/* Registrar */}
               <section className="card space-y-3">
                 <h3 className="text-sm font-semibold">Registrar</h3>

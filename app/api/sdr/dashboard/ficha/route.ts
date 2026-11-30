@@ -4,7 +4,7 @@ import { identifySdr } from "@/lib/academiaSdr/server/progress";
 import { canEditMeetings } from "@/lib/celulasSdr/editors";
 import { resolveSdrKey } from "@/lib/sdrAnalytics";
 import { loadSdrDashboard } from "@/lib/dashboardSdr/server";
-import { addToAlloQueue, completeTask, createActivity, loadFicha } from "@/lib/dashboardSdr/ficha";
+import { addToAlloQueue, completeTask, contactChannels, createActivity, loadFicha } from "@/lib/dashboardSdr/ficha";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -14,6 +14,7 @@ export const maxDuration = 120;
 //   POST { client_id, sub, hs, action: "create", kind, body, subject?, due?, taskType?, contact? }
 //   POST { client_id, sub, hs, action: "complete", task }
 //   POST { client_id, sub, hs, action: "dial", contacts: [hs ids] } → cola de Allo de quien hace clic
+//   POST { client_id, sub, hs, action: "channels", contact } → correo, celular y LinkedIn para el agente de contenido
 // Escribe el SDR dueño de la empresa (correo de la sesión = Maestra) y las
 // líderes de célula e Ingri (MEETING_EDITOR_EMAILS), igual que «Cambiar status».
 
@@ -49,7 +50,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (b?.action === "dial") {
+    if (b?.action === "channels") {
+      // Correo / celular / LinkedIn del contacto para enviar lo que genera el agente de contenido
+      return NextResponse.json(await contactChannels(clientId, sub, hs, String(b?.contact ?? "")));
+    }
+        if (b?.action === "dial") {
       // A la cola de Allo de quien hace clic (su correo de la sesión)
       const ids = (Array.isArray(b?.contacts) ? b.contacts : []).map(String).filter((x: string) => /^\d+$/.test(x));
       return NextResponse.json({ ok: true, ...(await addToAlloQueue(clientId, sub, hs, ids, email)) });

@@ -594,3 +594,32 @@ export async function meetingPrefill(clientId: string, sub: string | null, hsCom
   }
   return out;
 }
+
+// ── Escribir con el agente de contenido (ficha del contacto) ─────────────
+// (1-dic-2026) Datos para enviar el mensaje que genera el agente de Jaime
+// (/api/agente-contenido-v2): correo (Gmail del SDR), celular (WhatsApp
+// asistido) y LinkedIn (perfil, asistido). Solo para quien puede trabajar la
+// empresa (la ruta lo valida); no se guardan ni se muestran en otra parte.
+export type ContactChannels = { email: string | null; whatsapp: string | null; linkedin: string | null; own: boolean; name: string; cargo: string | null; company: string };
+export async function contactChannels(clientId: string, sub: string | null, hsCompanyId: string, hsContactId: string): Promise<ContactChannels> {
+  if (!/^\d+$/.test(hsCompanyId) || !/^\d+$/.test(hsContactId)) throw new Error("Id de HubSpot inválido.");
+  const x = await context(clientId, sub);
+  const ofCo = (await batchAssociations("companies", "contacts", [hsCompanyId], x.token)).get(hsCompanyId) ?? [];
+  if (!ofCo.includes(hsContactId)) throw new Error("El contacto no está asociado a esta empresa.");
+  const [[co], [ct]] = await Promise.all([
+    batchRead("companies", [hsCompanyId], ["name", "pais_g", "country"], x.token),
+    batchRead("contacts", [hsContactId], ["firstname", "lastname", "jobtitle", "email", "hs_linkedin_url", "country", "pais_g", ...DIAL_PHONE_PROPS], x.token),
+  ]);
+  if (!ct) throw new Error("No se encontró el contacto en HubSpot.");
+  const p = ct.properties;
+  const hint = countryFromText(p.pais_g || p.country || co?.properties.pais_g || co?.properties.country);
+  const cands = DIAL_PHONE_PROPS.map((k) => classifyPhone(p[k], hint)).filter((c): c is NonNullable<typeof c> => !!c && c.number.replace(/\D/g, "").length >= 10);
+  const mobile = cands.find((c) => c.kind === "mobile") ?? cands.find((c) => c.kind === "maybe") ?? null;
+  return {
+    email: p.email?.includes("@") ? p.email.trim() : null,
+    whatsapp: mobile ? mobile.number.replace(/\D/g, "") : null,
+    linkedin: p.hs_linkedin_url || null, own: x.own,
+    name: [p.firstname, p.lastname].filter(Boolean).join(" ") || `Contacto ${hsContactId}`, cargo: p.jobtitle || null,
+    company: co?.properties.name ?? "",
+  };
+}
