@@ -7,7 +7,12 @@ import type { CostReport, GroupRow, GrupoRow, ProcesoRow } from "@/lib/aiCostRep
 // Costos de IA por área, proceso, dueño y cliente (dic-2026). Datos de
 // /api/admin/ai-usage/costos: últimos 30 días o mes en curso (hora de Chile).
 
-type Resp = CostReport & { periodo: "30d" | "mes"; hasNewColumns: boolean; error?: string };
+type Resp = CostReport & {
+  periodo: "30d" | "mes";
+  hasNewColumns: boolean;
+  peitho?: { ok: boolean; error: string | null; calls: number; cost: number };
+  error?: string;
+};
 type Tab = "area" | "grupo" | "proceso" | "dueno" | "cliente" | "llave";
 
 const TABS: { id: Tab; label: string }[] = [
@@ -177,6 +182,8 @@ export default function CostosIa() {
           <div className="px-5 py-3 text-[11px] text-ink-muted space-y-0.5 border-t border-[#F0EEF8]">
             {data.sinCliente > 0 && <p>Sin cliente identificado: ${usd(data.sinCliente)} ({pct(data.sinCliente / Math.max(data.total.cost, 1e-9))}).</p>}
             {data.sinClasificar > 0 && <p>Sin clasificar (function_name fuera del registro de procesos): ${usd(data.sinClasificar)}.</p>}
+            {data.peitho?.ok && <p>Incluye Peitho (backend en Railway, su propia base): ${usd(data.peitho.cost)} en {data.peitho.calls.toLocaleString("es-CL")} llamadas, registradas desde el registro por proceso de Peitho (dic-2026).</p>}
+            {data.peitho && !data.peitho.ok && <p className="text-amber-700">No se pudo leer el costo de Peitho ({data.peitho.error}): el total no lo incluye.</p>}
             {!data.hasNewColumns && <p>Falta correr la migración supabase/20261201_ai_usage_log_procesos_migration.sql: todo se clasifica por function_name y no se ve la llave ni la caché.</p>}
             <p>Las llamadas anteriores al registro por proceso se clasifican por function_name, con el costo calculado con los precios de ese momento (Haiku 4.5 estaba un 20% bajo). Costo por unidad = costo del grupo ÷ unidades procesadas (P01 incluye revisión y ruteo).</p>
           </div>

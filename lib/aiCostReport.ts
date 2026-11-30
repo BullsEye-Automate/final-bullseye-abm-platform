@@ -3,9 +3,10 @@
 // sus tests. Las filas anteriores a la migración 20261201 no traen área ni
 // proceso: se clasifican por function_name (classifyFunction).
 
-import { AI_PROCESSES, classifyFunction, type AiProcessDef } from "@/lib/aiProcesses";
+import { AI_PROCESSES, EXTERNAL_PROCESSES, classifyFunction, type AiProcessDef } from "@/lib/aiProcesses";
 
-const defOf = (p: string): AiProcessDef | undefined => (AI_PROCESSES as Record<string, AiProcessDef>)[p];
+const ALL_DEFS: Record<string, AiProcessDef> = { ...AI_PROCESSES, ...EXTERNAL_PROCESSES };
+const defOf = (p: string): AiProcessDef | undefined => ALL_DEFS[p];
 
 export type UsageRow = {
   created_at: string;
@@ -22,6 +23,9 @@ export type UsageRow = {
   key_name?: string | null;
   cache_read_tokens?: number | null;
   cache_creation_tokens?: number | null;
+  // Filas ya agregadas (Peitho llega sumado por proceso, llave y cliente):
+  // cuántas llamadas representa la fila. Sin el campo = 1.
+  calls?: number;
 };
 
 type Agg = { calls: number; cost: number; input: number; output: number; cacheRead: number };
@@ -70,7 +74,7 @@ function cacheReadOf(r: UsageRow): number {
 
 function add(map: Map<string, Agg>, key: string, row: UsageRow, cost: number) {
   const a = map.get(key) ?? empty();
-  a.calls++;
+  a.calls += row.calls ?? 1;
   a.cost += cost;
   a.input += row.input_tokens ?? 0;
   a.output += row.output_tokens ?? 0;
@@ -111,7 +115,7 @@ export function buildCostReport(
       grupo: def?.grupo ?? c.grupo,
     };
     procMeta.set(p, meta);
-    total.calls++; total.cost += cost; total.input += r.input_tokens ?? 0; total.output += r.output_tokens ?? 0; total.cacheRead += cacheReadOf(r);
+    total.calls += r.calls ?? 1; total.cost += cost; total.input += r.input_tokens ?? 0; total.output += r.output_tokens ?? 0; total.cacheRead += cacheReadOf(r);
     add(area, meta.area, r, cost);
     add(proceso, p, r, cost);
     add(grupo, meta.grupo, r, cost);
@@ -129,7 +133,7 @@ export function buildCostReport(
   const t = total.cost;
   // Descripción y unidad del grupo: las del primer proceso del registro con ese grupo.
   const grupoDef = new Map<string, { label: string; unidad: string | null; area: string; dueno: string }>();
-  for (const d of Object.values(AI_PROCESSES) as AiProcessDef[]) {
+  for (const d of Object.values(ALL_DEFS)) {
     if (!grupoDef.has(d.grupo)) grupoDef.set(d.grupo, { label: d.descripcion, unidad: null, area: d.area, dueno: d.dueno });
     const g = grupoDef.get(d.grupo)!;
     if (!g.unidad && d.unidad) g.unidad = d.unidad;

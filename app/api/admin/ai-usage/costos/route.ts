@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { buildCostReport, chileMonthStart, type UsageRow } from "@/lib/aiCostReport";
+import { fetchPeithoUsage } from "@/lib/peithoUsage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -8,7 +9,9 @@ export const dynamic = "force-dynamic";
 // GET /api/admin/ai-usage/costos?periodo=30d|mes
 // Costos de IA por área, proceso, grupo (con costo por unidad), dueño,
 // cliente y llave. Requiere sesión (middleware). Lee ai_usage_log paginado
-// (PostgREST corta en 1.000 filas por request).
+// (PostgREST corta en 1.000 filas por request) y suma el costo de Peitho, que
+// vive en su propia base (lib/peithoUsage.ts; si Peitho no responde, el
+// informe sale igual con el aviso).
 const PAGE = 1000;
 const MAX_ROWS = 200_000;
 
@@ -37,18 +40,30 @@ export async function GET(req: NextRequest) {
     const periodo = req.nextUrl.searchParams.get("periodo") === "mes" ? "mes" : "30d";
     const now = new Date();
     const since = periodo === "mes" ? chileMonthStart(now) : new Date(now.getTime() - 30 * 86_400_000);
-    const data = await readRows(since.toISOString(), now.toISOString());
+    const [data, peitho] = await Promise.all([
+      readRows(since.toISOString(), now.toISOString()),
+      fetchPeithoUsage(supabaseAdmin(), since, now),
+    ]);
 
-    const ids = [...new Set(data.map((r) => r.client_id).filter((x): x is string => !!x))];
+    const ids = [...new Set([...data, ...peitho.rows].map((r) => r.client_id).filter((x): x is string => !!x && !x.startsWith("peitho:")))];
     const clientNames: Record<string, string> = {};
     for (let i = 0; i < ids.length; i += 200) {
       const { data: cs } = await supabaseAdmin().from("clients").select("id, name").in("id", ids.slice(i, i + 200));
       for (const c of cs ?? []) clientNames[c.id] = c.name;
     }
 
-    const report = buildCostReport(data, { from: since.toISOString(), to: now.toISOString(), clientNames });
+    const report = buildCostReport([...data, ...peitho.rows], {
+      from: since.toISOString(),
+      to: now.toISOString(),
+      clientNames: { ...clientNames, ...peitho.clientNames },
+    });
     const hasNewColumns = data.length === 0 || data.some((r) => "proceso" in r);
-    return NextResponse.json({ periodo, hasNewColumns, ...report });
+    return NextResponse.json({
+      periodo,
+      hasNewColumns,
+      peitho: { ok: peitho.ok, error: peitho.error ?? null, calls: peitho.calls, cost: peitho.cost },
+      ...report,
+    });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Error al calcular costos" }, { status: 500 });
   }

@@ -60,3 +60,19 @@ describe("informe de costos de IA", () => {
     expect(r2.total.cacheRead).toBe(500);
   });
 });
+
+describe("informe con filas de Peitho (agregadas)", () => {
+  it("suma las llamadas agregadas, el área Peitho y el costo por reunión", () => {
+    const r = buildCostReport([
+      { created_at: "2026-12-01T00:00:00Z", client_id: "c1", function_name: "peitho:peitho_analisis", proceso: "peitho_analisis", area: "Peitho", dueno: "jkarmy", key_name: "peitho-analisis-jkarmy", model: "claude-sonnet-5", input_tokens: 1000, output_tokens: 100, cost_usd: 1.2, metadata: { units: 10 }, calls: 12 },
+      { created_at: "2026-12-01T00:00:00Z", client_id: "peitho:Cliente X", function_name: "peitho:peitho_brief", proceso: "peitho_brief", area: "Peitho", dueno: "jkarmy", key_name: "ANTHROPIC_API_KEY", model: "claude-sonnet-5", input_tokens: 10, output_tokens: 10, cost_usd: 0.3, metadata: { units: 5 }, calls: 5 },
+    ], { from: "a", to: "b", clientNames: { c1: "Cliente Uno", "peitho:Cliente X": "Cliente X (Peitho)" } });
+    expect(r.total.calls).toBe(17);
+    expect(r.byArea).toEqual([expect.objectContaining({ key: "Peitho", calls: 17 })]);
+    const g = r.byGrupo.find((x) => x.key === "PEITHO")!;
+    expect(g).toMatchObject({ unidad: "reunión", units: 15 });
+    expect(g.costPerUnit).toBeCloseTo(0.1);
+    expect(r.byCliente.map((c) => c.label)).toEqual(["Cliente Uno", "Cliente X (Peitho)"]);
+    expect(r.sinClasificar).toBe(0);
+  });
+});
