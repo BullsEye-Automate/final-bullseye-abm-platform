@@ -1,6 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { anthropic, HAIKU_MODEL } from "./claude";
-import { logAiUsage } from "./aiUsageLogger";
 
 // Datos normalizados de un lead de campaña de Lemlist, ya completos.
 export type LemlistLeadDetail = {
@@ -64,37 +62,6 @@ export function pick(obj: Record<string, unknown> | undefined, ...keys: string[]
 
 export function orNull(v: string): string | null {
   return v || null;
-}
-
-// ⚠️ Confirmado con datos reales: cuando el lead se agrega desde LinkedIn
-// Sales Navigator (linkedinUrlSalesNav presente), el enrich de Lemlist NO
-// devuelve companyName como campo estructurado — solo bio/summary/
-// jobDescription/companyDescription/tagline en texto libre. Muchas veces el
-// nombre de la empresa SÍ aparece mencionado en ese texto (ej. "actualmente
-// Marketing Manager en VGroup"), así que como último recurso se lo pedimos a
-// Claude en vez de dejar el contacto "sin empresa".
-// Variante sin try/catch — para que el endpoint de debug pueda ver el error
-// real si Claude falla, en vez de que quede silenciado como "".
-export async function inferCompanyNameFromBioRaw(bio: string, clientId?: string, userId?: string | null): Promise<string> {
-  const msg = await anthropic().messages.create({
-    model: HAIKU_MODEL,
-    max_tokens: 30,
-    system: `Te doy la bio de LinkedIn de una persona. Respondé SOLO con el nombre de la empresa donde trabaja actualmente, tal como aparece mencionado en el texto — nada más, sin explicación. Si el texto no menciona el nombre de una empresa actual, respondé exactamente: NINGUNA`,
-    messages: [{ role: "user", content: bio.slice(0, 3000) }],
-  });
-  void logAiUsage({ userId, clientId, functionName: "infer_company_name_from_bio", model: HAIKU_MODEL, inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens });
-  const text = msg.content.find((b: { type: string }) => b.type === "text") as { type: "text"; text: string } | undefined;
-  const answer = text?.text.trim() ?? "";
-  if (!answer || /^ninguna$/i.test(answer)) return "";
-  return answer.replace(/^["'.]+|["'.]+$/g, "").slice(0, 120);
-}
-
-async function inferCompanyNameFromBio(bio: string, clientId?: string, userId?: string | null): Promise<string> {
-  try {
-    return await inferCompanyNameFromBioRaw(bio, clientId, userId);
-  } catch {
-    return "";
-  }
 }
 
 // ⚠️ Confirmado con datos reales: el list endpoint de campaña
@@ -163,112 +130,6 @@ export function mapRawLead(raw: Record<string, unknown>): LemlistLeadDetail {
   };
 }
 
-// Trae TODOS los leads de una campaña de Lemlist con sus datos completos.
-// Los datos base salen del list endpoint (por campaña); los leads que quedan
-// incompletos (sin email/nombre/empresa) se completan con
-// GET /api/contacts/{contactId}, SIN pisar los datos ya capturados por la
-// campaña. Usar SIEMPRE esta función, nunca el list crudo.
-export async function getCampaignLeadsWithDetails(
-  campaignId: string,
-  apiKey: string,
-  clientId?: string,
-  userId?: string | null
-): Promise<CampaignLeadsResult> {
-  const creds = `Basic ${Buffer.from(`:${apiKey}`).toString("base64")}`;
-  const matched_url = `https://app.lemlist.com/campaigns/${campaignId}/leads`;
-
-  const leadsRes = await fetch(
-    `https://api.lemlist.com/api/campaigns/${campaignId}/leads?limit=100`,
-    { headers: { Authorization: creds } }
-  ).catch(() => null);
-
-  if (!leadsRes) return { ok: false, error: "Error de red al conectar con Lemlist" };
-  if (!leadsRes.ok) {
-    const text = await leadsRes.text().catch(() => "");
-    return { ok: false, error: `Lemlist ${leadsRes.status}: ${text.slice(0, 200)}` };
-  }
-
-  const payload = await leadsRes.json().catch(() => ({}));
-  const rawLeads = (payload.items ?? (Array.isArray(payload) ? payload : [])) as Record<string, unknown>[];
-
-  const leads = rawLeads.map(mapRawLead);
-
-  const incomplete = leads.filter((l) => !l.email || (!l.first_name && !l.last_name) || !l.company_name);
-  const contactIds = Array.from(new Set(incomplete.map((l) => l.contact_id).filter((v): v is string => Boolean(v))));
-
-  const CHUNK = 5;
-  const contactMap = new Map<string, Record<string, unknown>>();
-  for (let i = 0; i < contactIds.length; i += CHUNK) {
-    const slice = contactIds.slice(i, i + CHUNK);
-    const results = await Promise.all(
-      slice.map(async (cid) => {
-        const res = await fetch(`https://api.lemlist.com/api/contacts/${cid}`, { headers: { Authorization: creds } }).catch(() => null);
-        if (!res?.ok) return null;
-        const contact = await res.json().catch(() => null);
-        return contact ? ([cid, contact] as const) : null;
-      })
-    );
-    for (const r of results) {
-      if (r) contactMap.set(r[0], r[1]);
-    }
-  }
-
-  const bioByLeadId = new Map<string, string>();
-  for (const lead of incomplete) {
-    if (!lead.contact_id) continue;
-    const c = contactMap.get(lead.contact_id);
-    if (!c) continue;
-    const cVars = (c.vars ?? c.fields ?? {}) as Record<string, unknown>;
-
-    if (!lead.email) lead.email = orNull(pick(c, "email") || pick(cVars, "email"));
-    if (!lead.linkedin_url) {
-      lead.linkedin_url = orNull(
-        pick(c, "linkedinUrl", "linkedin_url", "linkedinUrlSalesNav") ||
-        pick(cVars, "linkedinUrl", "linkedin_url", "linkedinUrlSalesNav")
-      );
-    }
-    if (!lead.phone) lead.phone = orNull(pick(c, "phone") || pick(cVars, "phone"));
-
-    if (!lead.first_name && !lead.last_name) {
-      const fullName = pick(c, "fullName", "full_name");
-      if (fullName) {
-        const parts = fullName.split(/\s+/);
-        lead.first_name = parts[0] ?? "";
-        lead.last_name = parts.slice(1).join(" ");
-      } else {
-        lead.first_name = pick(c, "firstName", "first_name") || pick(cVars, "firstName", "first_name");
-        lead.last_name = pick(c, "lastName", "last_name") || pick(cVars, "lastName", "last_name");
-      }
-    }
-
-    if (!lead.company_name) lead.company_name = pick(c, "companyName", "company_name", "company") || pick(cVars, "companyName", "company_name", "company");
-    if (!lead.job_title) lead.job_title = pick(c, "jobTitle", "job_title", "title") || pick(cVars, "jobTitle", "job_title");
-    if (!lead.added_at) lead.added_at = pick(c, "createdAt", "created_at") || null;
-
-    // Último recurso: inferir la empresa desde la bio de LinkedIn (ver nota en inferCompanyNameFromBio).
-    if (!lead.company_name) {
-      const bio = [pick(cVars, "summary"), pick(cVars, "jobDescription"), pick(cVars, "companyDescription"), pick(cVars, "tagline")]
-        .filter(Boolean)
-        .join("\n\n");
-      if (bio) bioByLeadId.set(lead.id, bio);
-    }
-  }
-
-  const BIO_CHUNK = 5;
-  const bioEntries = Array.from(bioByLeadId.entries());
-  for (let i = 0; i < bioEntries.length; i += BIO_CHUNK) {
-    const slice = bioEntries.slice(i, i + BIO_CHUNK);
-    await Promise.all(
-      slice.map(async ([leadId, bio]) => {
-        const lead = leads.find((l) => l.id === leadId);
-        if (lead) lead.company_name = await inferCompanyNameFromBio(bio, clientId, userId);
-      })
-    );
-  }
-
-  return { ok: true, leads, matched_url };
-}
-
 // ─── Reporte cross-campaña (todas las campañas del workspace) ─────────────────
 
 export type LemlistCampaignRef = { id: string; name: string };
@@ -311,9 +172,8 @@ async function fetchCampaignLeadsRaw(campaignId: string, apiKey: string): Promis
   return all;
 }
 
-// Completa email/nombre/empresa/fecha vía GET /contacts/{id} — sin la
-// inferencia por IA de getCampaignLeadsWithDetails (sería costoso repetirla
-// para potencialmente miles de leads en un reporte agregado). contactCache
+// Completa email/nombre/empresa/fecha vía GET /contacts/{id} (sin IA: sería
+// costoso para potencialmente miles de leads en un reporte agregado). contactCache
 // se comparte entre campañas para no pedir dos veces el mismo contacto si
 // aparece en más de una.
 async function enrichLeadsBasic(

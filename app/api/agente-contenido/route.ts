@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
+import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 import { getClientContext } from "@/lib/getClientContext";
 import { supabaseAdmin } from "@/lib/supabase";
-import { supabaseServer } from "@/lib/supabase/server";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { requireAgentAccess } from "@/lib/agentAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -102,8 +101,6 @@ Para cualquier ajuste o variación, aplica los cambios directamente y devuelve e
 
 export async function POST(req: NextRequest) {
   try {
-  const { data: { user } } = await supabaseServer().auth.getUser();
-  const userId = user?.id ?? null;
   const body = await req.json();
   const {
     clientId, messages, emailType, channel, segmentId,
@@ -114,6 +111,9 @@ export async function POST(req: NextRequest) {
   if (!clientId || !messages?.length) {
     return NextResponse.json({ error: "clientId y messages son requeridos" }, { status: 400 });
   }
+  const access = await requireAgentAccess(clientId);
+  if (access.response) return access.response;
+  const userId = access.userId;
 
   // Carga guía de estilo del segmento si se seleccionó uno
   let segmentStyleGuide: string | undefined;
@@ -166,29 +166,13 @@ export async function POST(req: NextRequest) {
     return { role: m.role as "user" | "assistant", content: m.content };
   });
 
-  const response = await anthropic().messages.create({
+  const response = await callClaude("cont_agente_v1", {
     model: CLAUDE_MODEL,
     max_tokens: 1024,
     system: systemPrompt,
     messages: chatMessages,
-  });
+  }, { clientId, userId, units: 1, metadata: { channel, emailType, recipientName, recipientCompany, recipientTitle } });
 
-  // Registrar uso de IA
-  void logAiUsage({
-    userId,
-    clientId,
-    functionName: "agente_contenido_chat",
-    model: CLAUDE_MODEL,
-    inputTokens: response.usage.input_tokens,
-    outputTokens: response.usage.output_tokens,
-    metadata: {
-      channel,
-      emailType,
-      recipientName,
-      recipientCompany,
-      recipientTitle,
-    },
-  });
 
   const assistantText = (response.content[0] as { type: string; text: string }).text ?? "";
 

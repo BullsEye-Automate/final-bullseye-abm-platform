@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { perplexitySearch } from "@/lib/perplexity";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
+import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 import { citationNamesCompany, evidenceQuality } from "@/lib/companyEvidence";
-import { logAiUsage } from "@/lib/aiUsageLogger";
 import { getUserIdFromRequest } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -38,6 +37,7 @@ type Body = {
   name: string;
   hints?: Hints;
   extra_keywords?: string[];
+  client_id?: string | null; // opcional: para registrar el costo por cliente
 };
 
 function countKeywordHits(text: string, keyword: string): { hits: number; snippets: string[] } {
@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
 
   // Claude extraction
   const t1 = Date.now();
-  const msg = await anthropic().messages.create({
+  const msg = await callClaude("pros_research_diagnostic", {
     model: CLAUDE_MODEL,
     max_tokens: 1024,
     system: SYSTEM_DIAGNOSTIC,
@@ -92,11 +92,7 @@ export async function POST(req: NextRequest) {
       role: "user",
       content: `Empresa: "${name}"\n\nInvestigación:\n${research.content.slice(0, 5000)}`
     }]
-  }).catch(() => null);
-
-  if (msg) {
-    void logAiUsage({ userId, functionName: "company_research_diagnostic", model: CLAUDE_MODEL, inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens });
-  }
+  }, { clientId: body.client_id ?? null, userId, units: 1 }).catch(() => null);
 
   const claudeMs = Date.now() - t1;
 

@@ -1,7 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { anthropic, HAIKU_MODEL } from "./claude";
-import { logAiUsage } from "./aiUsageLogger";
+import { callClaude, HAIKU_MODEL } from "./claude";
 import { listPoolProperties, searchPool, type PoolFilter, type PoolProperty } from "./hubspotPool";
 import { getLemlistCompanyFilters, searchLemlistCompanies, type LemlistFilter, type LemlistFilterDef } from "./lemlistDatabase";
 import { isExcluded, lemlistCompanyToCard, poolCompanyToCard, type ClientExclusions, type CompanyCard } from "./wishlist";
@@ -52,7 +51,8 @@ const TRANSLATE_TOOL: Anthropic.Tool = {
   },
 };
 
-async function translateValues(db: SupabaseClient, filterId: string, values: string[]): Promise<Map<string, string>> {
+// clientId (opcional) solo sirve para registrar el costo de IA por cliente.
+async function translateValues(db: SupabaseClient, filterId: string, values: string[], clientId?: string | null): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!values.length) return out;
   const { data } = await db.from("lemlist_value_labels").select("value, label_es").eq("filter_id", filterId);
@@ -61,7 +61,7 @@ async function translateValues(db: SupabaseClient, filterId: string, values: str
   if (!missing.length) return out;
 
   try {
-    const message = await anthropic().messages.create({
+    const message = await callClaude("pros_filtros_traduccion", {
       model: HAIKU_MODEL,
       max_tokens: 8000,
       temperature: 0,
@@ -69,8 +69,7 @@ async function translateValues(db: SupabaseClient, filterId: string, values: str
       tools: [TRANSLATE_TOOL],
       tool_choice: { type: "tool", name: TRANSLATE_TOOL.name },
       messages: [{ role: "user", content: `Filtro: ${filterId}\nValores:\n${missing.map((v) => `- ${v}`).join("\n")}` }],
-    });
-    void logAiUsage({ functionName: "portal_translate_filters", model: HAIKU_MODEL, inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens });
+    }, { clientId, units: missing.length });
     const block = message.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
     const items = ((block?.input as { items?: { value: string; label_es: string }[] })?.items ?? []).filter(
       (i) => missing.includes(i.value) && i.label_es?.trim()
@@ -91,7 +90,7 @@ async function translateValues(db: SupabaseClient, filterId: string, values: str
 
 // ── Catálogo de filtros para el portal ───────────────────────────────────
 
-export async function buildFilterCatalog(db: SupabaseClient, lemlistKey: string | null): Promise<FilterCatalog> {
+export async function buildFilterCatalog(db: SupabaseClient, lemlistKey: string | null, clientId?: string | null): Promise<FilterCatalog> {
   let defs: LemlistFilterDef[] | null = null;
   if (lemlistKey) {
     const r = await getLemlistCompanyFilters(lemlistKey);
@@ -104,7 +103,7 @@ export async function buildFilterCatalog(db: SupabaseClient, lemlistKey: string 
   const lemlistSelect = async (key: UnifiedFilterKey, filterId: string, translate: boolean) => {
     const values = byId.get(filterId)?.values ?? [];
     if (!values.length) return;
-    const labels = translate ? await translateValues(db, filterId, values) : new Map<string, string>();
+    const labels = translate ? await translateValues(db, filterId, values, clientId) : new Map<string, string>();
     options[key] = values.map((v) => ({ value: v, label: labels.get(v) ?? v }));
   };
 
@@ -178,7 +177,7 @@ const MAP_TOOL: Anthropic.Tool = {
 };
 
 // Industria Lemlist (taxonomía LinkedIn nueva) → valores de industria HubSpot
-async function mapIndustriesToHubspot(db: SupabaseClient, lemlistValues: string[], props: PoolProperty[]): Promise<string[]> {
+async function mapIndustriesToHubspot(db: SupabaseClient, lemlistValues: string[], props: PoolProperty[], clientId?: string | null): Promise<string[]> {
   const hubspotOptions = props.find((p) => p.name === "industry")?.options ?? [];
   if (!lemlistValues.length || !hubspotOptions.length) return [];
   const { data } = await db.from("industry_value_map").select("lemlist_value, hubspot_values").in("lemlist_value", lemlistValues);
@@ -191,7 +190,7 @@ async function mapIndustriesToHubspot(db: SupabaseClient, lemlistValues: string[
   const missing = lemlistValues.filter((v) => !known.has(v));
   if (missing.length) {
     try {
-      const message = await anthropic().messages.create({
+      const message = await callClaude("pros_filtros_industrias", {
         model: HAIKU_MODEL,
         max_tokens: 4000,
         temperature: 0,
@@ -202,8 +201,7 @@ async function mapIndustriesToHubspot(db: SupabaseClient, lemlistValues: string[
           role: "user",
           content: `Origen:\n${missing.map((v) => `- ${v}`).join("\n")}\n\nDestino (value — label):\n${hubspotOptions.map((o) => `- ${o.value} — ${o.label}`).join("\n")}`,
         }],
-      });
-      void logAiUsage({ functionName: "portal_industry_map", model: HAIKU_MODEL, inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens });
+      }, { clientId, units: missing.length });
       const block = message.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
       const valid = new Set(hubspotOptions.map((o) => o.value));
       const items = ((block?.input as { items?: { lemlist_value: string; hubspot_values: string[] }[] })?.items ?? [])
@@ -238,7 +236,8 @@ export async function toPoolFilters(
   f: UnifiedFilters,
   catalog: Pick<FilterCatalog, "industryTaxonomy">,
   props: PoolProperty[],
-  lenient = false
+  lenient = false,
+  clientId?: string | null
 ): Promise<{ applicable: boolean; filters: PoolFilter[]; query: string | null }> {
   const usesUnsupported = ALL_FILTERS.some((d) => !d.hubspot && filterValues(f, d.key).length > 0);
   if (usesUnsupported && !lenient) return { applicable: false, filters: [], query: null };
@@ -246,7 +245,7 @@ export async function toPoolFilters(
   const filters: PoolFilter[] = [];
   const industries = filterValues(f, "industries");
   if (industries.length) {
-    const hs = catalog.industryTaxonomy === "lemlist" ? await mapIndustriesToHubspot(db, industries, props) : industries;
+    const hs = catalog.industryTaxonomy === "lemlist" ? await mapIndustriesToHubspot(db, industries, props, clientId) : industries;
     if (!hs.length) return { applicable: false, filters: [], query: null };
     filters.push({ property: "industry", op: "in", values: hs });
   }
@@ -282,6 +281,7 @@ export async function runUnifiedSearch(
     lemlistKey: string | null;
     catalog: Pick<FilterCatalog, "industryTaxonomy">;
     lenient?: boolean;
+    clientId?: string | null; // solo para registrar el costo de IA por cliente
   }
 ): Promise<{ cards: CompanyCard[]; next: SearchCursor; needsFilters: boolean }> {
   const props = await listPoolProperties(db);
@@ -290,7 +290,7 @@ export async function runUnifiedSearch(
   let needsFilters = false;
 
   if (cursor.phase === "hubspot") {
-    const pool = await toPoolFilters(db, opts.filters, opts.catalog, props, opts.lenient);
+    const pool = await toPoolFilters(db, opts.filters, opts.catalog, props, opts.lenient, opts.clientId);
     if (pool.applicable) {
       const r = await searchPool(db, {
         filters: pool.filters,

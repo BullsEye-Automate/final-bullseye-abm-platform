@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin, getUserIdFromRequest } from "@/lib/supabase";
 import { perplexitySearch } from "@/lib/perplexity";
 import { intakeContactsForCompany } from "@/lib/contactsIntake";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +26,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     return NextResponse.json({ found: 0, summary: { yes: 0, no: 0, skipped: 0 } });
   }
 
-  const msg = await anthropic().messages.create({
+  const msg = await callClaude("pros_scrape_contactos", {
     model:      CLAUDE_MODEL,
     max_tokens: 2000,
     messages: [{
@@ -39,11 +38,7 @@ Only include real named people with job titles. Return ONLY the JSON array.
 Research:
 ${results.content.slice(0, 4000)}`
     }]
-  }).catch(() => null);
-
-  if (msg) {
-    void logAiUsage({ userId, clientId: company.client_id, functionName: "company_scrape_contacts", model: CLAUDE_MODEL, inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens });
-  }
+  }, { clientId: company.client_id, userId, units: 1 }).catch(() => null);
 
   const raw = msg?.content?.find((b: { type: string }) => b.type === "text")
     ? (msg!.content.find((b: { type: string }) => b.type === "text") as { type: "text"; text: string }).text

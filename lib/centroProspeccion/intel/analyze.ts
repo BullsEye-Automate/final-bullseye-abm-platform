@@ -1,6 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { anthropic } from "@/lib/claude";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { callClaude } from "@/lib/claude";
 import type { IntelNumbers } from "./numbers";
 
 // Inteligencia de la semana — análisis con IA (mismo patrón que
@@ -174,22 +173,14 @@ ${inp.feedback || "Sin feedback."}
 
 Usa la herramienta proponer_inteligencia_semanal.`;
 
-  const msg = await anthropic().messages.create({
+  const msg = await callClaude("pros_inteligencia", {
     model,
     max_tokens: 3000,
     system: SYSTEM,
     tools: [TOOL],
     tool_choice: { type: "tool", name: TOOL.name },
     messages: [{ role: "user", content: user }],
-  });
-  void logAiUsage({
-    clientId: inp.clientId,
-    functionName: INTEL_FUNCTION,
-    model,
-    inputTokens: msg.usage.input_tokens,
-    outputTokens: msg.usage.output_tokens,
-    metadata: { semana: inp.semana },
-  });
+  }, { clientId: inp.clientId, units: 1, metadata: { semana: inp.semana } });
   const block = msg.content.find((b) => b.type === "tool_use") as Anthropic.ToolUseBlock | undefined;
   if (!block) throw new Error("La IA no devolvió la propuesta");
   const r = block.input as IntelResult;

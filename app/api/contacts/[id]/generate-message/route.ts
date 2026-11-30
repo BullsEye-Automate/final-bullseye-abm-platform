@@ -86,7 +86,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
           companySize: company?.company_size ? String(company.company_size) : undefined,
         },
         segments ?? [],
-        userId
+        userId,
+        clientId
       );
 
   const matchedSegment = routing.segmentId ? (segments ?? []).find((s) => s.id === routing.segmentId) : null;

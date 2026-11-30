@@ -1,53 +1,107 @@
 import { supabaseAdmin } from "@/lib/supabase";
+import { computeCostUsd, isKnownModel } from "@/lib/aiPricing";
 
-// Precios por millón de tokens (USD) — actualizar si Anthropic cambia tarifas
-const PRICING: Record<string, { input: number; output: number }> = {
-  "claude-sonnet-4-6":          { input: 3.00,  output: 15.00 },
-  "claude-sonnet-5":            { input: 3.00,  output: 15.00 },
-  "claude-haiku-4-5-20251001":  { input: 0.80,  output: 4.00  },
-  "claude-haiku-4-5":           { input: 0.80,  output: 4.00  },
-  "claude-opus-4-8":            { input: 15.00, output: 75.00 },
-};
+// Registro de cada llamada a Claude en ai_usage_log. Lo llama callClaude
+// (lib/claude.ts) después de cada request; no llamarlo a mano.
+// Precios en lib/aiPricing.ts (tabla oficial, con caché, batch y búsqueda web).
 
-function computeCost(model: string, inputTokens: number, outputTokens: number): number {
-  const price = PRICING[model] ?? { input: 3.00, output: 15.00 };
-  return (inputTokens / 1_000_000) * price.input + (outputTokens / 1_000_000) * price.output;
-}
-
-export async function logAiUsage({
-  clientId,
-  userId,
-  functionName,
-  model,
-  inputTokens,
-  outputTokens,
-  metadata,
-  extraCostUsd,
-}: {
+export type AiUsageEntry = {
   clientId?: string | null;
   userId?: string | null;
   functionName: string;
   model: string;
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens?: number;
+  cacheCreationTokens?: number;      // 5 min + 1 h
+  cacheCreation1hTokens?: number;    // parte de cacheCreationTokens escrita con TTL de 1 h
+  isBatch?: boolean;
+  webSearches?: number;
+  area?: string;
+  proceso?: string;
+  dueno?: string;
+  keyName?: string;                  // nombre de la llave (nunca su valor)
   metadata?: Record<string, unknown>;
-  // Costos fuera de los tokens (ej. búsquedas web: US$0,01 cada una).
+  // Costos fuera de los tokens que no sean búsqueda web (esa se calcula sola).
   extraCostUsd?: number;
-}): Promise<void> {
+};
+
+// Columnas que agrega supabase/20261201_ai_usage_log_procesos_migration.sql.
+// Mientras la migración no se corra en una base, el insert con ellas falla:
+// se reintenta sin ellas (lo nuevo queda en metadata) y no se vuelve a probar
+// hasta el próximo arranque.
+const NEW_COLUMNS = ["area", "proceso", "dueno", "key_name", "cache_read_tokens", "cache_creation_tokens", "is_batch"] as const;
+let newColumnsAvailable = true;
+
+const warnedModels = new Set<string>();
+
+export function buildUsageRow(e: AiUsageEntry) {
+  const cacheCreation = e.cacheCreationTokens ?? 0;
+  const write1h = Math.min(e.cacheCreation1hTokens ?? 0, cacheCreation);
+  const cost_usd =
+    computeCostUsd({
+      model: e.model,
+      inputTokens: e.inputTokens,
+      outputTokens: e.outputTokens,
+      cacheReadTokens: e.cacheReadTokens ?? 0,
+      cacheWrite5mTokens: cacheCreation - write1h,
+      cacheWrite1hTokens: write1h,
+      isBatch: e.isBatch,
+      webSearches: e.webSearches,
+    }) + (e.extraCostUsd ?? 0);
+
+  const metadata: Record<string, unknown> = { ...(e.metadata ?? {}) };
+  if (write1h) metadata.cache_creation_1h_tokens = write1h;
+  if (e.webSearches) metadata.web_searches = e.webSearches;
+
+  return {
+    client_id: e.clientId ?? null,
+    user_id: e.userId ?? null,
+    function_name: e.functionName,
+    model: e.model,
+    input_tokens: e.inputTokens,
+    output_tokens: e.outputTokens,
+    cost_usd,
+    metadata: Object.keys(metadata).length ? metadata : null,
+    area: e.area ?? null,
+    proceso: e.proceso ?? null,
+    dueno: e.dueno ?? null,
+    key_name: e.keyName ?? null,
+    cache_read_tokens: e.cacheReadTokens ?? 0,
+    cache_creation_tokens: cacheCreation,
+    is_batch: e.isBatch ?? false,
+  };
+}
+
+function withoutNewColumns(row: ReturnType<typeof buildUsageRow>) {
+  const legacy: Record<string, unknown> = { ...row };
+  const extra: Record<string, unknown> = {};
+  for (const c of NEW_COLUMNS) {
+    if (row[c] !== null && row[c] !== 0 && row[c] !== false) extra[c] = row[c];
+    delete legacy[c];
+  }
+  legacy.metadata = Object.keys(extra).length ? { ...(row.metadata ?? {}), ...extra } : row.metadata;
+  return legacy;
+}
+
+export async function logAiUsage(e: AiUsageEntry): Promise<void> {
   try {
-    const cost_usd = computeCost(model, inputTokens, outputTokens) + (extraCostUsd ?? 0);
-    await supabaseAdmin()
-      .from("ai_usage_log")
-      .insert({
-        client_id:    clientId ?? null,
-        user_id:      userId ?? null,
-        function_name: functionName,
-        model,
-        input_tokens:  inputTokens,
-        output_tokens: outputTokens,
-        cost_usd,
-        metadata:     metadata ?? null,
-      });
+    if (!isKnownModel(e.model) && !warnedModels.has(e.model)) {
+      warnedModels.add(e.model);
+      console.warn(`[aiUsageLogger] Modelo sin precio en lib/aiPricing.ts: ${e.model} (se usa el de Sonnet 4.6)`);
+    }
+    const row = buildUsageRow(e);
+    const db = supabaseAdmin();
+    if (newColumnsAvailable) {
+      const { error } = await db.from("ai_usage_log").insert(row);
+      if (!error) return;
+      // 42703 = columna inexistente (Postgres); PGRST204 = PostgREST no la conoce.
+      if (error.code !== "42703" && error.code !== "PGRST204" && !/column/i.test(error.message)) throw error;
+      newColumnsAvailable = false;
+      console.warn("[aiUsageLogger] ai_usage_log sin las columnas nuevas: correr supabase/20261201_ai_usage_log_procesos_migration.sql");
+    }
+    const { error } = await db.from("ai_usage_log").insert(withoutNewColumns(row));
+    if (error) throw error;
   } catch (err) {
     // El logging nunca debe romper el flujo principal
     console.warn("[aiUsageLogger] Error al registrar uso:", err);

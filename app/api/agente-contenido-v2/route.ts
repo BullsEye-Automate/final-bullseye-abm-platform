@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
+import { callClaude } from "@/lib/claude";
 import { getClientContext } from "@/lib/getClientContext";
 import { supabaseAdmin } from "@/lib/supabase";
-import { supabaseServer } from "@/lib/supabase/server";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { requireAgentAccess } from "@/lib/agentAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -219,8 +218,6 @@ ${channelInfo.hasSubject && !isMeetingBrief
 export async function POST(req: NextRequest) {
   try {
     // Leer user_id desde la sesión de cookies (SSR auth)
-    const { data: { user } } = await supabaseServer().auth.getUser();
-    const userId = user?.id ?? null;
     const body = await req.json();
     const {
       clientId, messages, emailType, channel, segmentId,
@@ -233,6 +230,9 @@ export async function POST(req: NextRequest) {
     if (!clientId || !messages?.length) {
       return NextResponse.json({ error: "clientId y messages son requeridos" }, { status: 400 });
     }
+    const access = await requireAgentAccess(clientId);
+    if (access.response) return access.response;
+    const userId = access.userId;
 
     let segmentStyleGuide: string | undefined;
     let segmentContextMode: "all" | "icp_only" | "segment_only" = "all";
@@ -315,21 +315,13 @@ export async function POST(req: NextRequest) {
       return { role: m.role as "user" | "assistant", content: m.content };
     });
 
-    const response = await anthropic().messages.create({
+    const response = await callClaude("cont_agente_v2", {
       model: AGENTE_MODEL,
       max_tokens: 1500,
       system: systemPrompt,
       messages: chatMessages,
-    });
+    }, { clientId, userId, units: 1, metadata: { channel, emailType, hubspotContactId: !!hubspotContactId } });
 
-    void logAiUsage({
-      userId, clientId,
-      functionName: "agente_contenido_v2",
-      model: AGENTE_MODEL,
-      inputTokens: response.usage.input_tokens,
-      outputTokens: response.usage.output_tokens,
-      metadata: { channel, emailType, hubspotContactId: !!hubspotContactId },
-    });
 
     const assistantText = (response.content[0] as { type: string; text: string }).text ?? "";
 

@@ -1,6 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { anthropic } from "./claude";
-import { logAiUsage } from "./aiUsageLogger";
+import { callClaude } from "./claude";
 
 // ─── Tipos ──────────────────────────────────────────────────────────────────
 
@@ -210,23 +209,15 @@ ${transcript}
 
 Analiza la llamada usando la herramienta extraer_senales_comerciales.`;
 
-  const message = await anthropic().messages.create({
+  const message = await callClaude("sdr_senales_llamadas", {
     model,
     max_tokens: 1536,
     system: SYSTEM_PROMPT,
     tools: [TOOL],
     tool_choice: { type: "tool", name: "extraer_senales_comerciales" },
     messages: [{ role: "user", content: userPrompt }],
-  });
+  }, { clientId, userId, units: 1 });
 
-  void logAiUsage({
-    userId,
-    clientId,
-    functionName: "allo_call_signal_analysis",
-    model,
-    inputTokens: message.usage.input_tokens,
-    outputTokens: message.usage.output_tokens,
-  });
 
   const toolUse = message.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
   if (!toolUse) {

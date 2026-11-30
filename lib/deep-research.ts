@@ -1,8 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { anthropic, CLAUDE_MODEL } from "./claude";
+import { callClaude } from "./claude";
 import { perplexitySearch } from "./perplexity";
-import { logAiUsage } from "./aiUsageLogger";
 
 export type DeepResearchResult = {
   trigger: string;
@@ -71,7 +70,7 @@ Prioriza fuentes verificables: LinkedIn, notas de prensa, reportes financieros, 
   });
 
   // Claude extrae el ángulo de personalización con el ICP como contexto cacheado
-  const message = await anthropic().messages.create({
+  const message = await callClaude("pros_deep_research", {
     model:      "claude-haiku-4-5-20251001",
     max_tokens: 1024,
     system: [
@@ -94,9 +93,8 @@ ${research.content}
 Extrae el ángulo de personalización para el outreach de BullsEye hacia esta empresa. Devuelve JSON estricto.`
       }
     ]
-  });
+  }, { clientId: opts.clientId, userId: opts.userId, units: 1, metadata: { companyName } });
 
-  void logAiUsage({ userId: opts.userId, clientId: opts.clientId, functionName: "deep_research", model: "claude-haiku-4-5-20251001", inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens, metadata: { companyName } });
 
   const text = message.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")

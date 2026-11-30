@@ -97,7 +97,7 @@ export async function runRecommendationRound(db: any, clientId: string, opts: { 
       cursor = { ...FIRST_CURSOR };
     }
   } else {
-    const catalog = await buildFilterCatalog(db, lemlistKey);
+    const catalog = await buildFilterCatalog(db, lemlistKey, clientId);
     filters = await icpToUnifiedFilters(db, clientId, icpText, catalog);
   }
 
@@ -106,6 +106,7 @@ export async function runRecommendationRound(db: any, clientId: string, opts: { 
     cursor,
     pageSize: ROUND_SIZE,
     exclusions,
+    clientId,
     lemlistKey,
     catalog: { industryTaxonomy: lemlistKey ? "lemlist" : "hubspot" },
     lenient: true,
