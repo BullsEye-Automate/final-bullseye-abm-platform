@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState, useEffect } from "react";
-import {
+import { IconUserPlus,
   IconMail,
   IconLayoutDashboard,
   IconPhone,
@@ -61,6 +61,7 @@ const SECTIONS: Section[] = [
     items: [
       { href: "/sdr/dashboard", label: "Dashboard SDR",       icon: IconLayoutDashboard },
       { href: "/sdr/formulario-reunion", label: "Formulario de reuniones", icon: IconCalendarPlus },
+      { href: "/sdr/asignacion", label: "Asignación de cuentas", icon: IconUserPlus },
       { href: "/telefonos",     label: "Teléfonos",           icon: IconPhone },
       { href: "/llamadas",      label: "Llamadas",            icon: IconHeadset },
       { href: "/sdr/entrenamiento", label: "Entrenamiento cliente", icon: IconSchool },
