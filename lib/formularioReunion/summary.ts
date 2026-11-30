@@ -33,7 +33,7 @@ export type SummaryAi = {
   recomendaciones: string[]; // 3-5 viñetas para preparar la reunión
 };
 
-const MAX_WEB_SEARCHES = 6;
+const MAX_WEB_SEARCHES = 5;
 const MAX_ROUNDS = 4; // pause_turn de la búsqueda web
 
 const SUMMARY_TOOL = {
