@@ -148,6 +148,15 @@ create table client_ai_context (
 
 ---
 
+## Costos de IA (Claude) — dic-2026
+
+- **Toda llamada a Claude pasa por `callClaude(proceso, params, { clientId, userId, units })`** (`lib/claude.ts`). No crear `new Anthropic(...)` ni llamar `messages.create` en otros archivos.
+- **Procesos** en `lib/aiProcesses.ts`: proceso → área (Prospección, Contenido, SDR, Reporting, Plataforma; RRHH sin procesos), dueño, nombre de la llave en la consola (`area-proceso-dueño`) y variable de entorno (`ANTHROPIC_KEY_<AREA>_<PROCESO>`). La llave es `process.env[envVar]` y, si no está, `ANTHROPIC_API_KEY` (fallback obligatorio). Un cliente del SDK por llave. Proceso nuevo = entrada nueva en el registro (con el `function_name` que se verá en `ai_usage_log`).
+- **Registro** en `ai_usage_log` (`lib/aiUsageLogger.ts`): área, proceso, dueño, cliente, modelo, tokens de input/output, `cache_read_tokens`, `cache_creation_tokens` (el 1 h va en `metadata`), `is_batch`, `key_name` (nombre, nunca el valor) y `metadata.units` (unidades de trabajo para el costo por unidad). Migración `supabase/20261201_ai_usage_log_procesos_migration.sql` (también activa RLS en la tabla); sin ella el logger reintenta con las columnas antiguas.
+- **Precios** en `lib/aiPricing.ts` (tabla oficial de platform.claude.com/docs/en/about-claude/pricing): caché lectura 0,1x (0,05x Opus/Sonnet 5.5, 0,025x Fable/Mythos 5.1–5.2), escritura 1,25x (5 min) o 2x (1 h), batch 50%, búsqueda web US$0,01, Haiku 5.5 con tarifa alta sobre 100K tokens. Actualizar ahí si cambian.
+- **Pantalla** `/admin/uso-ia` → «Costos por área, proceso, dueño y cliente» (últimos 30 días / mes en curso): por área, proceso, dueño, cliente, llave y costo por unidad (P01 por contacto, P03 por empresa evaluada…). API `GET /api/admin/ai-usage/costos?periodo=30d|mes`.
+- Inventario de procesos y decisiones: `docs/costos-ia/`.
+
 ## Lo que se intentó y NO funcionó
 
 _(Sección para registrar aprendizajes negativos — no recrear estas rutas)_
