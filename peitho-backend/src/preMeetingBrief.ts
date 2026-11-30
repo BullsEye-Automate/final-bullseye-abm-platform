@@ -1,4 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk';
+import { callClaude } from './claude';
 import { pool } from './db';
 import { PRE_REUNION_SYSTEM_PROMPT, buildPreReunionUserMessage, HistorialPeitho } from './prompts/preReunion';
 import { resolveMeetingClientAndContact } from './metasSheet';
@@ -44,8 +44,7 @@ async function runPreReunionPrompt(input: {
   clienteBullsEye: string | null;
   contactoLinkedinUrl: string | null;
   baseConocimiento: string | null;
-}): Promise<unknown> {
-  const anthropic = new Anthropic();
+}, ctx: { meetingId: string; clientId: string | null }): Promise<unknown> {
 
   const userMessage = buildPreReunionUserMessage({
     ejecutivo: input.ejecutivo,
@@ -61,7 +60,8 @@ async function runPreReunionPrompt(input: {
     baseConocimiento: input.baseConocimiento,
   });
 
-  const response = await anthropic.messages.create(
+  const response = await callClaude(
+    'peitho_brief',
     {
       model: 'claude-sonnet-5',
       max_tokens: 4096,
@@ -83,7 +83,8 @@ async function runPreReunionPrompt(input: {
     // Subido de 3 a 4 min junto con el max_uses de arriba — más búsquedas
     // permitidas significa más llamadas de red + razonamiento secuencial
     // potencial dentro del mismo timeout.
-    { timeout: 240_000 }
+    { timeout: 240_000 },
+    ctx
   );
 
   // Log de qué buscó realmente el modelo — sin esto, cuando el research
@@ -161,7 +162,7 @@ export async function generatePreMeetingBrief(meetingId: string): Promise<void> 
       clienteBullsEye: meeting.cliente_bullseye,
       contactoLinkedinUrl: meeting.contacto_linkedin_url,
       baseConocimiento,
-    });
+    }, { meetingId, clientId: meeting.client_id ?? null });
 
     await pool.query(
       `update meetings set pre_brief = $1, pre_brief_status = 'done', updated_at = now() where id = $2`,

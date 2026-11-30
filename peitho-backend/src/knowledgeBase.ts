@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'crypto';
 import { OfficeParser } from 'officeparser';
-import Anthropic from '@anthropic-ai/sdk';
+import { callClaude } from './claude';
 import { pool } from './db';
 import { getSupabaseAdminClient } from './supabaseAdmin';
 
@@ -191,8 +191,8 @@ export async function fetchAndStoreWebsiteContent(
   }
 
   try {
-    const anthropic = new Anthropic();
-    const response = await anthropic.messages.create(
+    const response = await callClaude(
+      'peitho_sitio_web',
       {
         model: 'claude-sonnet-5',
         max_tokens: 4096,
@@ -205,7 +205,8 @@ export async function fetchAndStoreWebsiteContent(
           },
         ],
       },
-      { timeout: WEBSITE_FETCH_TIMEOUT_MS }
+      { timeout: WEBSITE_FETCH_TIMEOUT_MS },
+      { clientId }
     );
 
     // Con la tool activa la respuesta trae varios bloques intercalados
