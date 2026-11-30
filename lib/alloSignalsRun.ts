@@ -110,8 +110,12 @@ export async function runAlloSignals(opts: { deadline: number; clientId?: string
       const model = await getClientModel(db, clientId);
       const hsMatches = await searchHSContactsByPhones(Array.from(new Set(pending.map((c) => c.contact_number)))).catch(() => new Map());
 
-      for (const call of pending) {
-        if (Date.now() > opts.deadline) { st.skippedByTime = pending.length - st.analyzed - st.noTranscript - st.errors; summary.outOfTime = true; break; }
+      // 4 llamadas a la vez (cada una ~8 s entre Allo y la IA): así una corrida alcanza para todos los clientes
+      const queue = [...pending];
+      const worker = async () => {
+      while (queue.length) {
+        if (Date.now() > opts.deadline) { st.skippedByTime = queue.length; summary.outOfTime = true; return; }
+        const call = queue.shift()!;
         try {
           const detail = await getAlloCallDetail(call.id);
           const hs = hsMatches.get(call.contact_number);
@@ -142,6 +146,8 @@ export async function runAlloSignals(opts: { deadline: number; clientId?: string
           fail((e as Error).message ?? String(e));
         }
       }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker));
     } catch (e) {
       st.error = ((e as Error).message ?? String(e)).slice(0, 300);
     }
