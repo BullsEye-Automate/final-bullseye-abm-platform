@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { pool } from '../db';
 import { getSupabaseAdminClient } from '../supabaseAdmin';
 import { resolveClientGroupIds } from '../knowledgeBase';
-import { authenticateIntegration, IntegrationClient } from '../bullseyeIntegration';
+import { authenticateIntegration, hasValidIntegrationKey, IntegrationClient } from '../bullseyeIntegration';
 
 // Rutas propias de la integración con el portal de BullsEye (ver
 // bullseyeIntegration.ts). El resto de lo que muestra el portal (panel,
@@ -38,6 +38,48 @@ async function requireIntegration(req: Request, res: Response, next: NextFunctio
 }
 
 integrationRouter.use('/integration', requireIntegration);
+
+// Costo de Claude de Peitho para /admin/uso-ia del portal (dic-2026). Va
+// fuera de /integration porque es de todos los clientes: solo exige la clave
+// de integración (sin cliente). Devuelve agregados por proceso, llave, modelo
+// y cliente (con su external_id = ID Cliente de BullsEye); nunca datos de las
+// reuniones ni de los prospectos. ?from=&to= en ISO (máx. 400 días).
+integrationRouter.get('/integration-usage', async (req, res) => {
+  if (!hasValidIntegrationKey(req)) {
+    res.status(401).json({ error: 'Clave de integración inválida' });
+    return;
+  }
+  const to = req.query.to ? new Date(String(req.query.to)) : new Date();
+  const from = req.query.from ? new Date(String(req.query.from)) : new Date(to.getTime() - 30 * 86_400_000);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to || to.getTime() - from.getTime() > 400 * 86_400_000) {
+    res.status(400).json({ error: 'Rango de fechas inválido' });
+    return;
+  }
+  try {
+    const { rows } = await pool.query(
+      `select l.proceso, l.area, l.dueno, l.key_name, l.model,
+              c.external_id as client_external_id, c.name as client_name,
+              count(*)::int as calls,
+              count(distinct l.meeting_id)::int as meetings,
+              sum(l.input_tokens)::bigint as input_tokens,
+              sum(l.output_tokens)::bigint as output_tokens,
+              sum(l.cache_read_tokens)::bigint as cache_read_tokens,
+              sum(l.cache_creation_tokens)::bigint as cache_creation_tokens,
+              sum(l.web_searches)::int as web_searches,
+              sum(l.cost_usd)::float8 as cost_usd
+       from ai_usage_log l
+       left join clients c on c.id = l.client_id
+       where l.created_at >= $1 and l.created_at < $2
+       group by 1, 2, 3, 4, 5, 6, 7`,
+      [from.toISOString(), to.toISOString()]
+    );
+    res.json({ from: from.toISOString(), to: to.toISOString(), rows });
+  } catch (error) {
+    // Sin la migración 041 la tabla no existe: se informa, no se cae.
+    console.error('Error en GET /integration-usage', error);
+    res.status(500).json({ error: error instanceof Error ? error.message : 'Error consultando el uso' });
+  }
+});
 
 function inviteRedirectUrl(): string {
   return process.env.PEITHO_INVITE_REDIRECT_URL ?? 'https://app.peithob2b.com/invitacion';
