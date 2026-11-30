@@ -603,7 +603,17 @@ export async function meetingPrefill(clientId: string, sub: string | null, hsCom
 // (/api/agente-contenido-v2): correo (Gmail del SDR), celular (WhatsApp
 // asistido) y LinkedIn (perfil, asistido). Solo para quien puede trabajar la
 // empresa (la ruta lo valida); no se guardan ni se muestran en otra parte.
-export type ContactChannels = { email: string | null; whatsapp: string | null; phone: string | null; linkedin: string | null; own: boolean; name: string; cargo: string | null; company: string };
+// details: datos de contacto que la ficha muestra (1-dic-2026, pedido de BullsEye: cargo, correos,
+// cada campo de teléfono con su nombre y LinkedIn). Solo para quien puede trabajar la empresa.
+export type ContactDetail = { label: string; value: string; kind: "phone" | "email" | "linkedin" | "text"; href?: string };
+export type ContactChannels = { email: string | null; whatsapp: string | null; phone: string | null; linkedin: string | null; own: boolean; name: string; cargo: string | null; company: string; details: ContactDetail[] };
+const FIELD_LABEL: Record<string, string> = {
+  phone: "Número de teléfono", mobilephone: "Móvil", telefono_lemlist: "Teléfono Lemlist", bullseye_telefono_lemlist: "Teléfono Lemlist (antiguo)",
+  bullseye_telefono_lusha: "Teléfono Lusha BullsEye", telefono_lusha: "Teléfono Lusha", telefono_lusha_2: "Teléfono Lusha 2",
+  bullseye_telefono_clay: "Teléfono Clay", hs_whatsapp_phone_number: "WhatsApp", numero_de_telefono_2: "Teléfono 2", phone_3: "Teléfono 3",
+  phone_4: "Teléfono 4", phone_5: "Teléfono 5", email: "Correo", correo_secundario: "Correo secundario", hs_additional_emails: "Otros correos",
+  hs_linkedin_url: "LinkedIn", url_linkedin_bullseye: "LinkedIn (BullsEye)", linkedin_url_sales_nav: "LinkedIn (Sales Navigator)",
+};
 export async function contactChannels(clientId: string, sub: string | null, hsCompanyId: string, hsContactId: string): Promise<ContactChannels> {
   if (!/^\d+$/.test(hsCompanyId) || !/^\d+$/.test(hsContactId)) throw new Error("Id de HubSpot inválido.");
   const x = await context(clientId, sub);
@@ -611,7 +621,7 @@ export async function contactChannels(clientId: string, sub: string | null, hsCo
   if (!ofCo.includes(hsContactId)) throw new Error("El contacto no está asociado a esta empresa.");
   const [[co], [ct]] = await Promise.all([
     batchRead("companies", [hsCompanyId], ["name", "pais_g", "country"], x.token),
-    batchRead("contacts", [hsContactId], Array.from(new Set(["firstname", "lastname", "jobtitle", "country", "pais_g", ...CONTACT_EMAIL_FIELDS, ...CONTACT_LINKEDIN_FIELDS, ...DIAL_PHONE_PROPS])), x.token),
+    batchRead("contacts", [hsContactId], Array.from(new Set(["firstname", "lastname", "jobtitle", "country", "pais_g", ...CONTACT_EMAIL_FIELDS, ...CONTACT_LINKEDIN_FIELDS, ...DIAL_PHONE_PROPS, "city", "seniority", "hs_seniority", "hs_role"])), x.token),
   ]);
   if (!ct) throw new Error("No se encontró el contacto en HubSpot.");
   const p = ct.properties;
@@ -626,5 +636,35 @@ export async function contactChannels(clientId: string, sub: string | null, hsCo
     linkedin: CONTACT_LINKEDIN_FIELDS.map((k) => p[k]).find(Boolean) ?? null, own: x.own,
     name: [p.firstname, p.lastname].filter(Boolean).join(" ") || `Contacto ${hsContactId}`, cargo: p.jobtitle || null,
     company: co?.properties.name ?? "",
+    details: contactDetails(p, hint),
   };
+}
+
+function contactDetails(p: Record<string, string | null>, hint: string | null): ContactDetail[] {
+  const out: ContactDetail[] = [];
+  const seen = new Set<string>();
+  if (p.jobtitle) out.push({ label: "Cargo", value: p.jobtitle, kind: "text" });
+  for (const k of CONTACT_EMAIL_FIELDS) for (const v of String(p[k] ?? "").split(";").map((x) => x.trim()).filter((x) => x.includes("@"))) {
+    if (seen.has(v.toLowerCase())) continue;
+    seen.add(v.toLowerCase());
+    out.push({ label: FIELD_LABEL[k] ?? k, value: v, kind: "email", href: `mailto:${v}` });
+  }
+  // Cada campo de teléfono con su nombre (el mismo número en dos campos se muestra una vez)
+  for (const k of DIAL_PHONE_PROPS) {
+    const v = String(p[k] ?? "").trim();
+    const d = v.replace(/\D/g, "");
+    if (d.length < 8 || seen.has(d.slice(-9))) continue;
+    seen.add(d.slice(-9));
+    const e164 = classifyPhone(v, hint)?.number ?? (v.startsWith("+") ? `+${d}` : d);
+    out.push({ label: FIELD_LABEL[k] ?? k, value: v, kind: "phone", href: `tel:${e164}` });
+  }
+  for (const k of CONTACT_LINKEDIN_FIELDS) {
+    const v = String(p[k] ?? "").trim();
+    if (!v || seen.has(v.toLowerCase())) continue;
+    seen.add(v.toLowerCase());
+    out.push({ label: FIELD_LABEL[k] ?? k, value: v.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, ""), kind: "linkedin", href: /^https?:\/\//i.test(v) ? v : `https://${v}` });
+  }
+  const pais = p.pais_g || p.country;
+  if (pais || p.city) out.push({ label: "Ubicación", value: [p.city, pais].filter(Boolean).join(", "), kind: "text" });
+  return out;
 }
