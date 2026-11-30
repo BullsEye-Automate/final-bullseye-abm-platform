@@ -16,7 +16,7 @@
 // sumar sub-procesos (ej. P01 = secuencia + revisión + ruteo). `unidad` =
 // qué cuenta `units` al llamar, para el costo por unidad.
 
-export type AiArea = "Prospección" | "Contenido" | "SDR" | "Reporting" | "Plataforma";
+export type AiArea = "Prospección" | "Contenido" | "SDR" | "Reporting" | "Plataforma" | "Peitho";
 
 export type AiProcessDef = {
   area: AiArea;
@@ -89,6 +89,18 @@ export const AI_PROCESSES = {
 } satisfies Record<string, AiProcessDef>;
 
 export type AiProcess = keyof typeof AI_PROCESSES;
+
+// Procesos de Claude que NO corren en el portal sino en el backend de Peitho
+// (Railway, peitho-backend/src/claude.ts, rama claude/peitho-backend-skeleton-4cin0n).
+// Sus llaves (ANTHROPIC_KEY_PEITHO_*) van en Railway, no en Vercel; aquí solo
+// sirven para mostrar su costo en /admin/uso-ia (lib/peithoUsage.ts). No usar
+// con callClaude.
+const PEITHO = { area: "Peitho", dueno: "jkarmy", grupo: "PEITHO", unidad: "reunión" } as const;
+export const EXTERNAL_PROCESSES = {
+  peitho_brief:     { ...PEITHO, keyName: "peitho-brief-jkarmy", envVar: "ANTHROPIC_KEY_PEITHO_BRIEF", functionName: "peitho:peitho_brief", descripcion: "Peitho: brief previo a la reunión" },
+  peitho_analisis:  { ...PEITHO, keyName: "peitho-analisis-jkarmy", envVar: "ANTHROPIC_KEY_PEITHO_ANALISIS", functionName: "peitho:peitho_analisis", descripcion: "Peitho: análisis post-reunión" },
+  peitho_sitio_web: { ...PEITHO, unidad: undefined, keyName: "peitho-sitio-web-jkarmy", envVar: "ANTHROPIC_KEY_PEITHO_SITIO_WEB", functionName: "peitho:peitho_sitio_web", descripcion: "Peitho: sitio web del cliente" },
+} satisfies Record<string, AiProcessDef>;
 
 export function processDef(p: AiProcess): AiProcessDef {
   return AI_PROCESSES[p];
