@@ -47,6 +47,52 @@
     }, 250);
   }
 
+  // ── 1b. Agendar desde la ficha del Dashboard SDR ──────────────────────
+  // (30-nov-2026) Con datos de la empresa y el contacto (CFG.prefill) abre
+  // «Registrar reunión nueva» con los campos completos; el SDR revisa, elige
+  // fecha, hora y origen, y envía como siempre. Solo completa campos vacíos.
+  function pickOption(ts, wants) {
+    if (!ts || !ts.options) return false;
+    var keys = Object.keys(ts.options).filter(function (k) { return k; });
+    for (var i = 0; i < wants.length; i++) {
+      var w = norm(wants[i]).replace(/\b(s\.?a\.?|spa|ltda)\b/g, "").trim();
+      if (!w) continue;
+      var hit = keys.filter(function (k) { return norm(k) === w; })[0]
+        || keys.filter(function (k) { var n = norm(k); return n.length >= 3 && (n.indexOf(w) === 0 || w.indexOf(n) === 0); })[0]
+        || keys.filter(function (k) { var n = norm(k).replace(/ /g, ""); return n === w.replace(/ /g, ""); })[0];
+      if (hit) { if (!ts.getValue()) ts.setValue(hit); return true; }
+    }
+    return false;
+  }
+  function setInput(name, value) {
+    var el = document.querySelector('#mode-new [name="' + name + '"]');
+    if (!el || !value || el.value) return;
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  var PF = CFG.prefill;
+  if (PF) {
+    var ptries = 0, piv = setInterval(function () {
+      ptries++;
+      var c = tom("s-cliente");
+      if (c && Object.keys(c.options).length) {
+        clearInterval(piv);
+        if (typeof setMode === "function") setMode("new");
+        setInput("empresa", PF.empresa);
+        setInput("contactos", PF.contacto);
+        setInput("cargo", PF.cargo);
+        setInput("linkedin_contacto", PF.linkedin);
+        setInput("correo", PF.correo);
+        setInput("telefono", PF.telefono);
+        pickOption(c, PF.clientes || []);
+        if (PF.pais) pickOption(tom("s-pais"), [PF.pais]);
+        if (PF.industria) pickOption(tom("s-industria"), [PF.industria]);
+      }
+      if (ptries > 120) clearInterval(piv);
+    }, 250);
+  }
+
   // ── 2. Feriados ────────────────────────────────────────────────────────
   // "25/11/2026" → "2026-11-25"
   function isoOf(dmy) {
