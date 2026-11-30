@@ -1,6 +1,42 @@
 import { supabaseAdmin } from "./supabase";
 import { getSheetRows } from "./googleSheets";
 import { cleanReconfDate, isYes } from "./reconfirmacion/rules";
+import { sendMail } from "./mailer";
+
+// Columna del SDR en la planilla. Si desaparece (30-nov-2026 la borraron de
+// "API Reuniones - IA"), el sync NO debe dejar sin SDR las reuniones ya
+// guardadas: se conserva el valor de la base y se avisa por correo.
+const RESPONSABLE_COL = "Responsable de la reunión";
+const MISSING_COL_TO = ["amadriz@bullseye-abm.com", "ihincapie@bullseye-abm.com"];
+
+async function warnMissingResponsable(): Promise<void> {
+  const supabase = supabaseAdmin();
+  const day = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
+  const key = `meetings_sync_sin_responsable:${day}`;
+  try {
+    const { data } = await supabase.from("allo_response_cache").select("cache_key").eq("cache_key", key).maybeSingle();
+    if (data) return; // un aviso por día
+    const from = process.env.CELULAS_ALERTS_FROM || "alertas@notificaciones.bullseye-abm.com";
+    await sendMail({
+      from,
+      fromName: "BullsEye · Sync de reuniones",
+      to: MISSING_COL_TO,
+      subject: `Planilla de reuniones sin la columna "${RESPONSABLE_COL}"`,
+      html:
+        `<p>La pestaña <b>API Reuniones - IA</b> ya no tiene la columna <b>"${RESPONSABLE_COL}"</b>.</p>` +
+        `<p>El portal está conservando el SDR que ya tenía cada reunión, pero las reuniones nuevas entran <b>sin SDR</b> ` +
+        `(Reporte SDR, Células SDR y Dashboard SDR las muestran como "Sin SDR").</p>` +
+        `<p>Para corregirlo, vuelve a agregar la columna con ese nombre exacto (por ejemplo desde Archivo → Historial de versiones). ` +
+        `La sincronización siguiente completa todo sola.</p>`,
+    });
+    await supabase.from("allo_response_cache").upsert(
+      { cache_key: key, response: { at: new Date().toISOString() }, expires_at: new Date(Date.now() + 2 * 86_400_000).toISOString() },
+      { onConflict: "cache_key" }
+    );
+  } catch (err: any) {
+    console.error("Sync de reuniones: no se pudo avisar la columna faltante:", err?.message || err);
+  }
+}
 
 export function normalizeName(s: string): string {
   return s.toLowerCase().trim()
@@ -132,6 +168,15 @@ export async function runMeetingsSync(preview = false, sinceDays?: number): Prom
   // la columna existe en la base Y en la planilla (si no, no se toca)
   const { error: recColErr } = await supabase.from("meetings").select("reconfirmada, reconfirmada_para").limit(1);
   const withReconf = !recColErr && rows.some((r) => "Reconfirmada" in r);
+  // Sin la columna del SDR en la planilla no se toca `responsable` (en toda
+  // la tanda: en un upsert por lote una columna ausente quedaría en null).
+  const withResponsable = rows.some((r) => RESPONSABLE_COL in r);
+  const responsable = (row: Record<string, string>) =>
+    withResponsable ? { responsable: row[RESPONSABLE_COL] || null } : {};
+  const missingColWarnings: string[] = withResponsable
+    ? []
+    : [`La planilla no tiene la columna "${RESPONSABLE_COL}": se conservó el SDR ya guardado de cada reunión.`];
+  if (!withResponsable && !preview) await warnMissingResponsable();
   const reconf = (row: Record<string, string>) => {
     if (!withReconf) return {};
     const yes = isYes(row["Reconfirmada"]);
@@ -188,7 +233,7 @@ export async function runMeetingsSync(preview = false, sinceDays?: number): Prom
 
   let skipped_sin_cliente = 0;
   let feedbacks_protegidos = 0;
-  const errors: string[] = [];
+  const errors: string[] = [...missingColWarnings];
   const previewItems: SyncPreviewItem[] = [];
   // Se acumula en un Map (no un array) para que, si dos filas de la
   // planilla llegaran a calcular la misma sheet_row_key, la última gane —
@@ -243,7 +288,7 @@ export async function runMeetingsSync(preview = false, sinceDays?: number): Prom
           // responsable y origen también siguen a la planilla: si se
           // corrige el SDR de una reunión que ya tiene feedback, antes
           // quedaba atribuida al SDR anterior en la reportería
-          responsable:           row["Responsable de la reunión"] || null,
+          ...responsable(row),
           origen:                row["Origen"]                    || null,
           empresa,
           contacto_nombre:       row["Contacto"]                  || null,
@@ -277,7 +322,7 @@ export async function runMeetingsSync(preview = false, sinceDays?: number): Prom
       pais:                  row["País"]                     || null,
       realizado:             normalizeRealizado(row["Realizado"] ?? ""),
       origen:                row["Origen"]                   || null,
-      responsable:           row["Responsable de la reunión"] || null,
+      ...responsable(row),
       propuesta_oportunidad: row["Propuesta/Oportunidad"]    || null,
       sales_manager:         row["Sales Manager"]            || null,
       telefono:              row["Teléfono"]                 || null,
