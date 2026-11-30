@@ -41,6 +41,9 @@ const PROS_CONTACTOS  = { area: "Prospección", dueno: "amadriz", keyName: "pros
 const PROS_RESEARCH   = { area: "Prospección", dueno: "jkarmy", keyName: "pros-research-empresas-jkarmy", envVar: "ANTHROPIC_KEY_PROS_RESEARCH" } as const;
 const PROS_FILTROS    = { area: "Prospección", dueno: "jkarmy", keyName: "pros-filtros-busqueda-jkarmy", envVar: "ANTHROPIC_KEY_PROS_FILTROS", grupo: "P20" } as const;
 const SDR_LLAMADAS    = { area: "SDR", dueno: "jkarmy", keyName: "sdr-senales-llamadas-jkarmy", envVar: "ANTHROPIC_KEY_SDR_LLAMADAS", unidad: "llamada" } as const;
+// P02 pasó a Prospección con amadriz (dic-2026, pedido de BullsEye): las señales de las
+// llamadas alimentan la inteligencia del Centro de prospección.
+const PROS_SENALES    = { area: "Prospección", dueno: "amadriz", keyName: "pros-senales-llamadas-amadriz", envVar: "ANTHROPIC_KEY_PROS_SENALES", unidad: "llamada" } as const;
 const PLAT_CONFIG     = { area: "Plataforma", dueno: "jkarmy", keyName: "plat-config-cliente-jkarmy", envVar: "ANTHROPIC_KEY_PLAT_CONFIG", grupo: "P18" } as const;
 
 export const AI_PROCESSES = {
@@ -70,10 +73,10 @@ export const AI_PROCESSES = {
   pros_research_fast:       { ...PROS_RESEARCH, grupo: "P15", unidad: "empresa", functionName: "company_research_fast", descripcion: "Investigación rápida de empresa (fit de contacto)" },
   pros_scrape_contactos:    { ...PROS_RESEARCH, grupo: "P16", unidad: "empresa", functionName: "company_scrape_contacts", descripcion: "Extracción de contactos desde la web de la empresa" },
   pros_filtros_traduccion:  { ...PROS_FILTROS, functionName: "portal_translate_filters", descripcion: "Traducción de valores de filtros de Lemlist" },
+  pros_senales_llamadas:    { ...PROS_SENALES, grupo: "P02", functionName: "allo_call_signal_analysis", descripcion: "Señales comerciales en llamadas de Allo" },
   pros_filtros_industrias:  { ...PROS_FILTROS, functionName: "portal_industry_map", descripcion: "Mapeo de industrias Lemlist → HubSpot" },
 
   // ── SDR ──────────────────────────────────────────────────────────────────
-  sdr_senales_llamadas:     { ...SDR_LLAMADAS, grupo: "P02", functionName: "allo_call_signal_analysis", descripcion: "Señales comerciales en llamadas de Allo" },
   sdr_llamadas_hubspot:     { ...SDR_LLAMADAS, grupo: "P22", retirar: true, functionName: "hubspot_calls_analyze", descripcion: "Análisis de llamadas HubSpot (antiguo)" },
   sdr_resumen_reunion:      { area: "SDR", dueno: "ihincapie", keyName: "sdr-resumen-reunion-ihincapie", envVar: "ANTHROPIC_KEY_SDR_RESUMEN", grupo: "P05", unidad: "reunión", functionName: "formulario_reunion_resumen", descripcion: "Resumen de reunión para WhatsApp (con búsqueda web)" },
   sdr_respuestas_lemlist:   { area: "SDR", dueno: "amadriz", keyName: "sdr-respuestas-lemlist-amadriz", envVar: "ANTHROPIC_KEY_SDR_RESPUESTAS", grupo: "P11", unidad: "respuesta", functionName: "lemlist_reply_classify", descripcion: "Clasificación de respuestas de Lemlist" },

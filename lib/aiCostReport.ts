@@ -107,11 +107,16 @@ export function buildCostReport(
   for (const r of data) {
     const cost = Number(r.cost_usd) || 0;
     const c = classifyFunction(r.function_name);
-    const p = r.proceso ?? c.proceso;
+    // Proceso: el guardado en la fila si sigue en el registro; si se renombró
+    // (ej. sdr_senales_llamadas → pros_senales_llamadas), por function_name.
+    const p = r.proceso && defOf(r.proceso) ? r.proceso : defOf(c.proceso) ? c.proceso : r.proceso ?? c.proceso;
     const def = defOf(p);
     const meta = {
-      area: r.area ?? def?.area ?? c.area,
-      dueno: r.dueno ?? def?.dueno ?? c.dueno,
+      // Área y dueño = los vigentes del registro (si un proceso cambia de área o
+      // de dueño, su historial se muestra con los nuevos); lo guardado en la
+      // fila solo cuenta si el proceso ya no está en el registro.
+      area: def?.area ?? r.area ?? c.area,
+      dueno: def?.dueno ?? r.dueno ?? c.dueno,
       grupo: def?.grupo ?? c.grupo,
     };
     procMeta.set(p, meta);

@@ -57,6 +57,10 @@ export async function GET(req: NextRequest) {
       to: now.toISOString(),
       clientNames: { ...clientNames, ...peitho.clientNames },
     });
+    // Peitho conectado pero aún sin llamadas registradas: igual se muestra su área.
+    if (peitho.ok && !report.byArea.some((a) => a.key === "Peitho")) {
+      report.byArea.push({ key: "Peitho", label: "Peitho (sin llamadas registradas en el período)", calls: 0, cost: 0, input: 0, output: 0, cacheRead: 0, share: 0 });
+    }
     const hasNewColumns = data.length === 0 || data.some((r) => "proceso" in r);
     return NextResponse.json({
       periodo,
