@@ -1,5 +1,5 @@
 import { hsFetchWithRetry, hsHeaders, fetchHSOwners } from "@/lib/hubspot";
-import { CONTACT_PHONE_FIELDS } from "@/lib/hubspotContactFields";
+import { CONTACT_EMAIL_FIELDS, CONTACT_LINKEDIN_FIELDS, CONTACT_PHONE_FIELDS } from "@/lib/hubspotContactFields";
 import { CO_ORDER, CT_ORDER } from "@/lib/radarAbm/dictionaries";
 import { batchAssociations, batchRead, detectProperties, loadPropertyCatalog, normLabel, type DetectedProperty } from "@/lib/radarAbm/server/hubspot";
 import { effectiveProperties, hubspotTokenFor, loadClientSettings, loadRadarConfig, subMapping, universeMode } from "@/lib/radarAbm/server/store";
@@ -134,7 +134,8 @@ export async function loadFicha(clientId: string, sub: string | null, hsCompanyI
 
   // Contactos de la empresa (solo los de esta cuenta si se puede saber)
   const ctIds = (await batchAssociations("companies", "contacts", [hsCompanyId], token)).get(hsCompanyId) ?? [];
-  const ctProps = ["firstname", "lastname", "jobtitle", "phone", "mobilephone", "email", "hs_linkedin_url", ...(ctStProp ? [ctStProp] : []), ...(x.ctClientProp ? [x.ctClientProp] : [])];
+  // Teléfono / correo / LinkedIn en cualquiera de los campos que existen para lo mismo (lib/hubspotContactFields.ts)
+  const ctProps = Array.from(new Set(["firstname", "lastname", "jobtitle", ...CONTACT_PHONE_FIELDS, ...CONTACT_EMAIL_FIELDS, ...CONTACT_LINKEDIN_FIELDS, ...(ctStProp ? [ctStProp] : []), ...(x.ctClientProp ? [x.ctClientProp] : [])]));
   const ctRows = ctIds.length ? await batchRead("contacts", ctIds.slice(0, 500), ctProps, token) : [];
   const ctLabel = labeler(P.contactStatus);
   const contacts: FichaContact[] = ctRows
@@ -148,7 +149,9 @@ export async function loadFicha(clientId: string, sub: string | null, hsCompanyI
       return {
         hs: r.id, n: [p.firstname, p.lastname].filter(Boolean).join(" ").trim() || `Contacto ${r.id}`, cargo: p.jobtitle ?? "",
         st: canonical(ctStProp ? ctLabel(p[ctStProp]) : null, CT_ORDER, x.ctAliases),
-        ph: !!(p.phone || p.mobilephone), ml: !!p.email?.includes("@"), lk: !!p.hs_linkedin_url,
+        ph: CONTACT_PHONE_FIELDS.some((k) => String(p[k] ?? "").replace(/\D/g, "").length >= 8),
+        ml: CONTACT_EMAIL_FIELDS.some((k) => String(p[k] ?? "").includes("@")),
+        lk: CONTACT_LINKEDIN_FIELDS.some((k) => !!p[k]),
       };
     });
   const ctName = new Map(contacts.map((c) => [c.hs, c.n]));
@@ -608,7 +611,7 @@ export async function contactChannels(clientId: string, sub: string | null, hsCo
   if (!ofCo.includes(hsContactId)) throw new Error("El contacto no está asociado a esta empresa.");
   const [[co], [ct]] = await Promise.all([
     batchRead("companies", [hsCompanyId], ["name", "pais_g", "country"], x.token),
-    batchRead("contacts", [hsContactId], ["firstname", "lastname", "jobtitle", "email", "hs_linkedin_url", "country", "pais_g", ...DIAL_PHONE_PROPS], x.token),
+    batchRead("contacts", [hsContactId], Array.from(new Set(["firstname", "lastname", "jobtitle", "country", "pais_g", ...CONTACT_EMAIL_FIELDS, ...CONTACT_LINKEDIN_FIELDS, ...DIAL_PHONE_PROPS])), x.token),
   ]);
   if (!ct) throw new Error("No se encontró el contacto en HubSpot.");
   const p = ct.properties;
@@ -616,11 +619,11 @@ export async function contactChannels(clientId: string, sub: string | null, hsCo
   const cands = DIAL_PHONE_PROPS.map((k) => classifyPhone(p[k], hint)).filter((c): c is NonNullable<typeof c> => !!c && c.number.replace(/\D/g, "").length >= 10);
   const mobile = cands.find((c) => c.kind === "mobile") ?? cands.find((c) => c.kind === "maybe") ?? null;
   return {
-    email: p.email?.includes("@") ? p.email.trim() : null,
+    email: CONTACT_EMAIL_FIELDS.map((k) => String(p[k] ?? "").split(";")[0].trim()).find((v) => v.includes("@")) ?? null,
     whatsapp: mobile ? mobile.number.replace(/\D/g, "") : null,
     // Para llamar: el celular y, si no hay, cualquier teléfono (E.164)
     phone: (mobile ?? cands[0])?.number ?? null,
-    linkedin: p.hs_linkedin_url || null, own: x.own,
+    linkedin: CONTACT_LINKEDIN_FIELDS.map((k) => p[k]).find(Boolean) ?? null, own: x.own,
     name: [p.firstname, p.lastname].filter(Boolean).join(" ") || `Contacto ${hsContactId}`, cargo: p.jobtitle || null,
     company: co?.properties.name ?? "",
   };
