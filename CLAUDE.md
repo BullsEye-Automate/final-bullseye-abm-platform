@@ -43,6 +43,7 @@ El dominio anterior `https://bullseye-abm-platform-eq6f.vercel.app` sigue funcio
 - **Toda tabla nueva debe activar RLS** en su migración (`alter table ... enable row level security;`). La app consulta con service role desde el servidor; la anon key es pública y solo se usa para el login. Ver `supabase/enable_rls_all_tables_migration.sql`.
 - Propiedades HubSpot usan prefijo `bullseye_` (no `wecad_`)
 - IDs de Clay usan `bullseye_company_id` y `bullseye_contact_id`
+- **Las decisiones sobre la app las toma Ingri (ihincapie@)**: al proponer algo o dejar una decisión pendiente, preguntarle a ella; no derivarla a otras personas del equipo (Adolfo u otros) como quienes deciden.
 
 ---
 
