@@ -26,7 +26,9 @@ const SUSPECT = { calls: 6, days: 3 };
 export type PhoneQ = { st?: "ok" | "sospechoso" | "malo"; why?: string; src?: string; at?: string; calls: number; days: number; conn: number; last?: string };
 export type EmailQ = { st: "malo"; why: string; src: string; at: string };
 export type LeftQ = { at: string; why: string; src: string };
-type QState = { alloDay: string | null; backfillDone: boolean; lemlistSince: string | null; repliesSince: string | null; at?: string; error?: string | null };
+type QState = { alloDay: string | null; backfillDone: boolean; lemlistSince: string | null; repliesSince: string | null; at?: string; error?: string | null; v?: number };
+// v2 (30-nov-2026): contadores rehechos con el filtro de fecha corregido
+const QUALITY_VERSION = 2;
 
 const WRONG_NUMBER = /(n[uú]mero (equivocado|incorrecto|err[oó]neo|errado|no corresponde|no existe|inexistente|fuera de servicio|no v[aá]lido|deshabilitado)|equivocad[oa] de n[uú]mero|wrong number|no (corresponde|pertenece) a (la persona|el contacto|quien|nombre)|no (es|era) (la persona|el contacto|quien buscaba)|no conoce a|nadie con ese nombre|fuera de servicio|no existe el n[uú]mero)/i;
 const LEFT_COMPANY = /(ya no (trabaja|labora|est[aá] trabajando|forma parte|pertenece)|dej[oó] (la empresa|de trabajar|la compa[nñ][ií]a)|ya no (trabajo|laboro) (en|para)|no longer (work|with)|left the company|se (retir[oó]|desvincul[oó]|fue de la empresa))/i;
@@ -82,7 +84,9 @@ async function processAlloDay(day: string, deadline: number): Promise<boolean> {
   for (let page = 1; page < 400; page++) {
     if (Date.now() > deadline) return false;
     const r = await searchAlloCallsPage({ date_from: day, date_to: day, page, direction: "OUTBOUND" });
-    calls.push(...r.items);
+    // Solo las llamadas de ese día (hora de Chile): hasta el 30-nov-2026 Allo
+    // ignoraba el filtro de fecha y cada día contaba todo el historial
+    calls.push(...r.items.filter((c) => chileDay(new Date(c.date)) === day));
     if (!r.hasMore) break;
   }
   type Agg = { calls: number; conn: number; wrong: string | null; left: string | null; last: string };
@@ -191,6 +195,12 @@ async function leftFromReplies(since: string | null): Promise<number> {
 export async function qualityChunk(opts: { deadline: number; force?: boolean }) {
   if (!(await qualityColumnsReady())) return { skipped: true, reason: QUALITY_MIGRATION_HINT };
   const state = await readQualityState();
+  if ((state.v ?? 1) < QUALITY_VERSION) {
+    // Los contadores de llamadas venían inflados (cada día contaba todo el
+    // historial): se vuelven a contar los últimos 90 días. Las marcas de
+    // «malo» y «verificado» (del resumen real de cada llamada) se conservan.
+    state.alloDay = null; state.backfillDone = false; state.v = QUALITY_VERSION;
+  }
   const yesterday = addDays(chileDay(), -1);
   if (state.backfillDone && !isSundayInChile() && !opts.force) return { skipped: true, reason: "Solo los domingos", state };
   let day = state.alloDay ? addDays(state.alloDay, 1) : addDays(yesterday, -BACKFILL_DAYS + 1);

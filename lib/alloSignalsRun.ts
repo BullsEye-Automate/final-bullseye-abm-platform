@@ -90,7 +90,9 @@ export async function runAlloSignals(opts: { deadline: number; clientId?: string
       ]);
       if (connectedIds) summary.conversationData = true; else if (summary.conversationData === null) summary.conversationData = false;
       const seen = new Set<string>();
-      const all = callsByNumber.flat().filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true)));
+      // Solo la ventana de los últimos días (Allo devolvía el historial completo)
+      const since = new Date(now.getTime() - LOOKBACK_DAYS * 86400000).toISOString();
+      const all = callsByNumber.flat().filter((c) => String(c.date) >= since && (seen.has(c.id) ? false : (seen.add(c.id), true)));
       st.calls = all.length;
       const calls = all.filter((c) => {
         const conv = !!connectedIds?.has(c.id);
