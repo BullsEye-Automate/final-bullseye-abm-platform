@@ -23,7 +23,7 @@ describe("informe de costos de IA", () => {
 
   it("totales y agrupación por área (las filas antiguas se clasifican por function_name)", () => {
     expect(r.total.cost).toBeCloseTo(0.2);
-    expect(Object.fromEntries(r.byArea.map((a) => [a.key, +a.cost.toFixed(4)]))).toEqual({ Contenido: 0.1, Prospección: 0.08, SDR: 0.01, "Sin clasificar": 0.01 });
+    expect(Object.fromEntries(r.byArea.map((a) => [a.key, +a.cost.toFixed(4)]))).toEqual({ Contenido: 0.1, Prospección: 0.09, "Sin clasificar": 0.01 });
     expect(r.sinClasificar).toBeCloseTo(0.01);
     expect(r.sinCliente).toBeCloseTo(0.01);
   });
@@ -74,5 +74,17 @@ describe("informe con filas de Peitho (agregadas)", () => {
     expect(g.costPerUnit).toBeCloseTo(0.1);
     expect(r.byCliente.map((c) => c.label)).toEqual(["Cliente Uno", "Cliente X (Peitho)"]);
     expect(r.sinClasificar).toBe(0);
+  });
+});
+
+describe("cambio de área o dueño de un proceso", () => {
+  it("el historial de P02 guardado como SDR/jkarmy se muestra en Prospección/amadriz", () => {
+    const r = buildCostReport([
+      { created_at: "2026-11-30T00:00:00Z", client_id: null, function_name: "allo_call_signal_analysis", proceso: "sdr_senales_llamadas", area: "SDR", dueno: "jkarmy", model: "claude-sonnet-4-6", input_tokens: 0, output_tokens: 0, cost_usd: 0.03, metadata: null },
+      { created_at: "2026-11-01T00:00:00Z", client_id: null, function_name: "allo_call_signal_analysis", model: "claude-sonnet-4-6", input_tokens: 0, output_tokens: 0, cost_usd: 0.02, metadata: null },
+    ], { from: "a", to: "b", clientNames: {} });
+    expect(r.byArea.map((a) => a.key)).toEqual(["Prospección"]);
+    expect(r.byDueno.map((d) => d.key)).toEqual(["amadriz"]);
+    expect(r.byProceso.map((p) => p.key)).toEqual(["pros_senales_llamadas"]);
   });
 });

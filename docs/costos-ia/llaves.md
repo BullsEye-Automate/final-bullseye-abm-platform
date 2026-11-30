@@ -17,7 +17,8 @@ indicada. Mientras una variable no exista, el proceso usa `ANTHROPIC_API_KEY`.
 | Prospección | `pros-prefiltro-contactos-jkarmy` | `ANTHROPIC_KEY_PROS_PREFILTRO` | Pre-filtro de contactos (Clay / importación) |
 | Prospección | `pros-research-empresas-jkarmy` | `ANTHROPIC_KEY_PROS_RESEARCH` | Deep research, discovery, research de empresa, scrape de contactos |
 | Prospección | `pros-filtros-busqueda-jkarmy` | `ANTHROPIC_KEY_PROS_FILTROS` | Traducción de filtros y mapeo de industrias |
-| SDR | `sdr-senales-llamadas-jkarmy` | `ANTHROPIC_KEY_SDR_LLAMADAS` | Señales en llamadas Allo + análisis de llamadas HubSpot (a retirar) |
+| Prospección | `pros-senales-llamadas-amadriz` | `ANTHROPIC_KEY_PROS_SENALES` | Señales comerciales en llamadas de Allo (P02; pasó de SDR/jkarmy a Prospección/amadriz en dic-2026) |
+| SDR | `sdr-senales-llamadas-jkarmy` | `ANTHROPIC_KEY_SDR_LLAMADAS` | Análisis de llamadas HubSpot (a retirar) |
 | SDR | `sdr-resumen-reunion-ihincapie` | `ANTHROPIC_KEY_SDR_RESUMEN` | Resumen de reunión para WhatsApp |
 | SDR | `sdr-respuestas-lemlist-amadriz` | `ANTHROPIC_KEY_SDR_RESPUESTAS` | Clasificación de respuestas de Lemlist |
 | Reporting | `rep-insights-kam-ihincapie` | `ANTHROPIC_KEY_REP_KAM` | Insights KAM |

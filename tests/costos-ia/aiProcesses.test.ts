@@ -32,10 +32,10 @@ describe("registro de procesos de IA", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it("decisiones de BullsEye: P01 de jguajardo, P02 en SDR, P18 en Plataforma", () => {
+  it("decisiones de BullsEye: P01 de jguajardo, P02 en Prospección (amadriz), P18 en Plataforma", () => {
     expect(AI_PROCESSES.cont_secuencias.dueno).toBe("jguajardo");
     expect(AI_PROCESSES.cont_secuencias_revision.grupo).toBe("P01");
-    expect(AI_PROCESSES.sdr_senales_llamadas.area).toBe("SDR");
+    expect(AI_PROCESSES.pros_senales_llamadas).toMatchObject({ area: "Prospección", dueno: "amadriz", grupo: "P02" });
     expect(AI_PROCESSES.plat_config_clay.area).toBe("Plataforma");
     expect(AI_PROCESSES.plat_config_clay.keyName.startsWith("plat-")).toBe(true);
   });

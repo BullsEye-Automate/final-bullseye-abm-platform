@@ -209,7 +209,7 @@ ${transcript}
 
 Analiza la llamada usando la herramienta extraer_senales_comerciales.`;
 
-  const message = await callClaude("sdr_senales_llamadas", {
+  const message = await callClaude("pros_senales_llamadas", {
     model,
     max_tokens: 1536,
     system: SYSTEM_PROMPT,
