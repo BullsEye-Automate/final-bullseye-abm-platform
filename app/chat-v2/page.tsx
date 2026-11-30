@@ -55,12 +55,6 @@ type HSContact = {
   num_contacted: string; last_contacted: string;
 };
 
-type AlloCall = {
-  id: string; date: string; direction: string; duration: number;
-  result: string | null; summary: string | null; user: string | null;
-  recording_url: string | null;
-};
-
 type HSMeeting = { id: string; title: string | null; start: string; end: string | null; outcome: string | null };
 
 type Client  = { id: string; name: string };
@@ -382,10 +376,6 @@ export default function ChatV2Page() {
   const [selectedContact, setSelectedContact]   = useState<HSContact | null>(null);
   const [contactDropOpen, setContactDropOpen]   = useState(false);
 
-  const [alloCalls, setAlloCalls]         = useState<AlloCall[]>([]);
-  const [alloLoading, setAlloLoading]     = useState(false);
-  const [selectedCallId, setSelectedCallId] = useState<string | null>(null);
-  const [alloPhoneOverride, setAlloPhoneOverride] = useState("");
   const [contactMeetings, setContactMeetings] = useState<HSMeeting[]>([]);
 
   const [emailType, setEmailType]           = useState<EmailType>("cold");
@@ -471,22 +461,6 @@ export default function ChatV2Page() {
   }, [contactQuery]);
 
   useEffect(() => {
-    const phone = alloPhoneOverride.trim() || selectedContact?.phone;
-    setAlloCalls([]);
-    setSelectedCallId(null);
-    if (!phone) return;
-    setAlloLoading(true);
-    fetch(`/api/allo/contact-calls?phone=${encodeURIComponent(phone)}`)
-      .then(r => r.json()).then(j => {
-        const calls: AlloCall[] = j.calls ?? [];
-        setAlloCalls(calls);
-        const withSummary = calls.find(c => c.summary);
-        if (withSummary) setSelectedCallId(withSummary.id);
-      }).catch(() => {})
-      .finally(() => setAlloLoading(false));
-  }, [selectedContact?.phone, alloPhoneOverride]);
-
-  useEffect(() => {
     setContactMeetings([]);
     if (!selectedContact?.id) return;
     fetch(`/api/hubspot/contact-meetings?contactId=${selectedContact.id}&clientId=${encodeURIComponent(clientId)}`)
@@ -511,9 +485,6 @@ export default function ChatV2Page() {
     setContactQuery("");
     setRecipientName("");
     setTitle("");
-    setAlloCalls([]);
-    setSelectedCallId(null);
-    setAlloPhoneOverride("");
     setContactMeetings([]);
   }
 
@@ -533,8 +504,6 @@ export default function ChatV2Page() {
         else if (lower.includes("email") || lower.includes("correo")) effectiveChannel = "email";
       }
 
-      const selectedCall = alloCalls.find(c => c.id === selectedCallId);
-
       const res = await fetch("/api/agente-contenido-v2", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -549,7 +518,6 @@ export default function ChatV2Page() {
           meetingCountry: ["meeting","meeting_brief"].includes(emailType) ? meetingCountry : undefined,
           contextNotes,
           hubspotContactId: selectedContact?.id,
-          alloCallSummary: selectedCall?.summary ?? undefined,
           save: isFirst,
           image: image ? { base64: image.base64, mediaType: image.mediaType } : undefined,
           previousMessage: emailType === "followup" ? (followupPreviousText || undefined) : undefined,
@@ -751,8 +719,6 @@ export default function ChatV2Page() {
                   </div>
                 )}
               </div>}
-
-              {/* Llamadas Allo — ocultas en la UI, lógica activa por detrás */}
 
               {/* Tipo de mensaje */}
               {clientId && (

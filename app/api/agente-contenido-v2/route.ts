@@ -141,7 +141,7 @@ function buildSystemPrompt(
     name?: string; company?: string; title?: string; emailType?: string;
     channel?: string; referrerName?: string; meetingDate?: string; meetingCountry?: string;
     contextNotes?: string; segmentStyleGuide?: string;
-    contactBlock?: string; alloCallSummary?: string; newsBlock?: string;
+    contactBlock?: string; newsBlock?: string;
     previousMessage?: string; previousMessageSource?: "hubspot" | "manual";
     contextMode?: "all" | "icp_only" | "segment_only";
   }
@@ -173,10 +173,6 @@ function buildSystemPrompt(
     recipient.contextNotes ? `Contexto adicional: ${recipient.contextNotes}` : "",
   ].filter(Boolean).join("\n");
 
-  const alloBlock = recipient.alloCallSummary
-    ? `\n\nResumen de la última llamada (Allo):\n${recipient.alloCallSummary}`
-    : "";
-
   const previousMessageBlock = recipient.previousMessage
     ? `\n\n── Último mensaje enviado a este contacto (${recipient.previousMessageSource === "hubspot" ? "desde HubSpot" : "proporcionado por el SDR"}) ──\n${recipient.previousMessage}`
     : "";
@@ -204,7 +200,7 @@ function buildSystemPrompt(
 
 ${channelInstruction}Comienza siempre con un saludo apropiado (Hola [Nombre], Buenos días [Nombre], etc.). No incluyas firma, despedida con nombre ni datos de contacto — el SDR añadirá su propia firma. Nunca uses el carácter — (guión largo). PROHIBICIÓN ABSOLUTA: Nunca uses la palabra "colega" en ningún mensaje, bajo ninguna circunstancia.
 
-${recipientLines ? `Datos del destinatario:\n${recipientLines}` : ""}${contactSection}${newsSection}${alloBlock}${previousMessageBlock}
+${recipientLines ? `Datos del destinatario:\n${recipientLines}` : ""}${contactSection}${newsSection}${previousMessageBlock}
 
 ${contextBlock ? `Contexto sobre ${ctx.clientName}:\n${contextBlock}` : ""}${icpBlock}${styleBlock}${extraInstruction}
 
@@ -230,7 +226,7 @@ export async function POST(req: NextRequest) {
       clientId, messages, emailType, channel, segmentId,
       recipientName, recipientCompany, recipientTitle,
       referrerName, meetingDate, meetingCountry, contextNotes,
-      hubspotContactId, alloCallSummary, save, image,
+      hubspotContactId, save, image,
       previousMessage: manualPreviousMessage,
     } = body;
 
@@ -295,7 +291,7 @@ export async function POST(req: NextRequest) {
       name: recipientName, company: recipientCompany, title: recipientTitle,
       emailType, channel: channel ?? "email",
       referrerName, meetingDate, meetingCountry, contextNotes,
-      segmentStyleGuide, contactBlock, alloCallSummary,
+      segmentStyleGuide, contactBlock,
       newsBlock: newsBlock ?? undefined,
       previousMessage: previousMessage ?? undefined,
       previousMessageSource: "manual" as const,
