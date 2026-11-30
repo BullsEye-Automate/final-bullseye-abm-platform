@@ -4,8 +4,8 @@
 // sus contactos leído en vivo de HubSpot, seguimientos pendientes y registro
 // de notas, WhatsApp, LinkedIn, correos y seguimientos (lib/dashboardSdr/ficha.ts).
 import { useCallback, useEffect, useState } from "react";
-import { IconArrowLeft, IconCalendarPlus, IconBrandLinkedin, IconChevronRight, IconBrandWhatsapp, IconCalendarEvent, IconCheck, IconChecklist, IconExternalLink, IconLoader2, IconMail, IconNote, IconPhone, IconRefresh, IconX } from "@tabler/icons-react";
-import type { Ficha, FichaContact, FichaItem, FichaKind } from "@/lib/dashboardSdr/ficha";
+import { IconArrowLeft, IconCalendarPlus, IconCopy, IconBrandLinkedin, IconChevronRight, IconBrandWhatsapp, IconCalendarEvent, IconCheck, IconChecklist, IconExternalLink, IconLoader2, IconMail, IconNote, IconPhone, IconRefresh, IconX } from "@tabler/icons-react";
+import type { ContactDetail, Ficha, FichaContact, FichaItem, FichaKind } from "@/lib/dashboardSdr/ficha";
 import Composer from "./Composer";
 import { ALLO_LINKS_HELP, callNow } from "./callNow";
 
@@ -116,6 +116,19 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
       setDialMsg({ ok: !!j.added, t: sk.length ? `${t} Omitidos: ${sk.map((x) => `${x.n} (${x.why})`).join(", ")}.` : t });
     } catch (e) { setDialMsg({ ok: false, t: (e as Error).message }); } finally { setDialing(false); }
   };
+  // Datos de contacto del contacto enfocado (solo para quien puede trabajar la empresa)
+  const [details, setDetails] = useState<ContactDetail[] | null>(null);
+  const [detErr, setDetErr] = useState<string | null>(null);
+  const writableNow = canWrite && !!data?.writable;
+  useEffect(() => {
+    setDetails(null); setDetErr(null);
+    if (!focus || !acct || !writableNow) return;
+    let alive = true;
+    fetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, action: "channels", contact: focus.hs }) })
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); if (alive) setDetails(j.details ?? []); })
+      .catch((e) => { if (alive) setDetErr((e as Error).message); });
+    return () => { alive = false; };
+  }, [focus, acct, writableNow, rec.hs]);
   const callContact = async (ct: { hs: string; n: string }) => {
     if (!acct) return;
     setDialMsg(null);
@@ -174,7 +187,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
           {data && (
             <>
               {focus ? (
-                focusCt && <ContactCard c={focusCt} onCall={writable && focusCt.ph ? () => callContact({ hs: focusCt.hs, n: focusCt.n }) : undefined} onDial={writable && focusCt.ph ? () => dial([focusCt.hs]) : undefined} dialing={dialing} dialMsg={dialMsg} hasIcp={data.icp.has} probBase={data.icp.probBase} status={renderStatus("contact", { c: rec.c, hs: focusCt.hs, st: focusCt.st ?? "Sin status" }, (st) => setData((d) => (d ? { ...d, contacts: d.contacts.map((k) => (k.hs === focusCt.hs ? { ...k, st } : k)) } : d)))} />
+                focusCt && <ContactCard c={focusCt} details={details} detErr={detErr} canSee={writableNow} onCall={writable && focusCt.ph ? () => callContact({ hs: focusCt.hs, n: focusCt.n }) : undefined} onDial={writable && focusCt.ph ? () => dial([focusCt.hs]) : undefined} dialing={dialing} dialMsg={dialMsg} hasIcp={data.icp.has} probBase={data.icp.probBase} status={renderStatus("contact", { c: rec.c, hs: focusCt.hs, st: focusCt.st ?? "Sin status" }, (st) => setData((d) => (d ? { ...d, contacts: d.contacts.map((k) => (k.hs === focusCt.hs ? { ...k, st } : k)) } : d)))} />
               ) : (
                 <>
                   {/* Datos de la empresa */}
@@ -347,7 +360,33 @@ function HistoryItem({ i }: { i: FichaItem }) {
   );
 }
 
-function ContactCard({ c, hasIcp, probBase, status, onDial, onCall, dialing, dialMsg }: { c: FichaContact; hasIcp: boolean; probBase: string | null; status: React.ReactNode; onDial?: () => void; onCall?: () => void; dialing: boolean; dialMsg: { ok: boolean; t: string } | null }) {
+function ContactDetails({ details, detErr, canSee }: { details: ContactDetail[] | null; detErr: string | null; canSee: boolean }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  if (!canSee) return null;
+  if (detErr) return <p className="text-xs text-danger-fg">{detErr}</p>;
+  if (!details) return <p className="text-xs text-ink-muted flex items-center gap-1.5"><IconLoader2 size={12} className="animate-spin" /> Leyendo los datos de contacto…</p>;
+  if (!details.length) return <p className="text-xs text-ink-muted">HubSpot no tiene datos de contacto de esta persona.</p>;
+  const copy = async (v: string) => { try { await navigator.clipboard.writeText(v); setCopied(v); setTimeout(() => setCopied(null), 1500); } catch { /* sin permiso */ } };
+  return (
+    <div className="rounded-lg border bg-white p-3">
+      <div className="text-xs text-ink-muted mb-2">Datos de contacto (HubSpot)</div>
+      <dl className="grid sm:grid-cols-2 gap-x-4 gap-y-2">
+        {details.map((d, i) => (
+          <div key={`${d.label}-${i}`} className="min-w-0">
+            <dt className="text-[11px] text-ink-muted">{d.label}</dt>
+            <dd className="text-sm flex items-center gap-1.5 min-w-0">
+              {d.href ? <a href={d.href} target={d.kind === "linkedin" ? "_blank" : undefined} rel="noopener noreferrer" className="text-brand hover:underline truncate" title={d.kind === "phone" ? "Llamar con Allo" : undefined}>{d.value}</a> : <span className="truncate">{d.value}</span>}
+              {d.kind !== "text" && <button type="button" onClick={() => copy(d.value)} title="Copiar" className="text-ink-muted hover:text-ink shrink-0"><IconCopy size={12} /></button>}
+              {copied === d.value && <span className="text-[11px] text-success-fg">Copiado</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function ContactCard({ c, hasIcp, probBase, status, onDial, onCall, dialing, dialMsg, details, detErr, canSee }: { c: FichaContact; hasIcp: boolean; probBase: string | null; status: React.ReactNode; onDial?: () => void; onCall?: () => void; dialing: boolean; dialMsg: { ok: boolean; t: string } | null; details: ContactDetail[] | null; detErr: string | null; canSee: boolean }) {
   const other = (c.prev ?? []).filter((m) => !m.same), here = (c.prev ?? []).filter((m) => m.same);
   return (
     <section className="card space-y-3">
@@ -364,6 +403,7 @@ function ContactCard({ c, hasIcp, probBase, status, onDial, onCall, dialing, dia
       </div>
       {dialMsg && <p className={`text-xs ${dialMsg.ok ? "text-success-fg" : "text-danger-fg"}`}>{dialMsg.t}</p>}
       {onCall && <p className="text-[11px] text-ink-muted">¿No se abre Allo? Actívalo una vez en Allo web: «Use Allo for phone links» (Chrome o Edge). <a href={ALLO_LINKS_HELP} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">Cómo hacerlo</a>. Elige en Allo la línea de este cliente.</p>}
+      <ContactDetails details={details} detErr={detErr} canSee={canSee} />
       <div className="grid sm:grid-cols-2 gap-3">
         <div className="rounded-lg border bg-white p-3">
           <div className="text-xs text-ink-muted">Calce con el ICP del cliente</div>
