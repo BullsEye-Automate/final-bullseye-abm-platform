@@ -302,8 +302,11 @@ export async function POST(req: NextRequest) {
       contextMode: segmentContextMode,
     });
 
-    const chatMessages: any[] = messages.map((m: { role: string; content: string }, idx: number) => {
-      const isLastUser = m.role === "user" && idx === messages.length - 1;
+    // Enviar solo los últimos 6 mensajes (3 intercambios) para controlar costos
+    const AGENTE_MODEL = "claude-haiku-5-5";
+    const recentMessages = messages.slice(-6);
+    const chatMessages: any[] = recentMessages.map((m: { role: string; content: string }, idx: number) => {
+      const isLastUser = m.role === "user" && idx === recentMessages.length - 1;
       if (isLastUser && image?.base64) {
         return {
           role: "user",
@@ -317,7 +320,7 @@ export async function POST(req: NextRequest) {
     });
 
     const response = await anthropic().messages.create({
-      model: CLAUDE_MODEL,
+      model: AGENTE_MODEL,
       max_tokens: 1500,
       system: systemPrompt,
       messages: chatMessages,
@@ -326,7 +329,7 @@ export async function POST(req: NextRequest) {
     void logAiUsage({
       userId, clientId,
       functionName: "agente_contenido_v2",
-      model: CLAUDE_MODEL,
+      model: AGENTE_MODEL,
       inputTokens: response.usage.input_tokens,
       outputTokens: response.usage.output_tokens,
       metadata: { channel, emailType, hubspotContactId: !!hubspotContactId },

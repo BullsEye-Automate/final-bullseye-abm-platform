@@ -988,6 +988,23 @@ export default function ChatV2Page() {
             </div>
           ) : (
             <div className="flex-1 overflow-y-auto px-6 py-6">
+              {messages.length >= 8 && (
+                <div className="mb-4 flex items-start gap-2 rounded-xl px-4 py-3 text-xs"
+                  style={{ background: "#fff8e1", border: "1px solid #ffe082", color: "#7a5c00" }}>
+                  <span style={{ fontSize: 16, lineHeight: 1 }}>💡</span>
+                  <span>
+                    Esta conversación ya tiene {messages.length} mensajes. Para ahorrar costos, abre una{" "}
+                    <button
+                      onClick={() => { setMessages([]); setInput(""); setPendingImage(null); }}
+                      className="font-semibold underline"
+                      style={{ color: "#5c4200" }}
+                    >
+                      conversación nueva
+                    </button>{" "}
+                    cuando cambies de contacto.
+                  </span>
+                </div>
+              )}
               {messages.map((msg, i) => (
                 <Bubble key={i} msg={msg} channel={channel}
                   contactEmail={selectedContact?.email ?? ""}
