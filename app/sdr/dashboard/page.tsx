@@ -10,10 +10,14 @@
 // lib/dashboardSdr/compute.ts (el mismo del correo semanal). Por ahora no
 // suma actividades. ?sdr=<clave>&estancadas=1 / ?vista=celula (links del correo).
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { IconAlertCircle, IconAlertTriangle, IconChevronDown, IconChevronRight, IconLoader2, IconRefresh, IconSearch, IconUserCircle, IconUsersGroup } from "@tabler/icons-react";
-import type { SdrCompany, SdrContact, SdrDashboardResponse, SdrIndexRow, SdrMeeting } from "@/lib/dashboardSdr/types";
-import { analyze, CO_GROUP_LABEL, FIX_KINDS, goalStatus, monthProgress, type CoGroup, type FixKind, type Pace } from "@/lib/dashboardSdr/compute";
+import { IconAlertCircle, IconAlertTriangle, IconExternalLink, IconChevronDown, IconChevronRight, IconLoader2, IconRefresh, IconSearch, IconUserCircle, IconUsersGroup } from "@tabler/icons-react";
+import type { SdrCompany, SdrContact, SdrDashboardResponse, SdrIndexRow, SdrMeeting, SdrSlice } from "@/lib/dashboardSdr/types";
+import type { LiveResponse } from "@/lib/dashboardSdr/live";
+import { analyze, CO_GROUP_LABEL, CO_LISTS, companyList, FIX_KINDS, isPendingContact as isPendingContactUi, type CoList, goalStatus, monthProgress, type CoGroup, type FixKind, type Pace } from "@/lib/dashboardSdr/compute";
 import { STALE_BUSINESS_DAYS } from "@/lib/dashboardSdr/stale";
+import FichaDrawer from "./Ficha";
+import type { DayTask, DayTasks } from "@/lib/dashboardSdr/miDia";
+import { IconCalendarEvent, IconCheck, IconChecklist, IconPhone } from "@tabler/icons-react";
 
 const nf = new Intl.NumberFormat("es-CL");
 const fmt = (n: number) => nf.format(n);
@@ -53,12 +57,24 @@ function sortRows<T>(rows: T[], s: SortState, get: (r: T, k: string) => string |
 
 const MAX_ROWS = 500;
 
+// Link a la ficha en HubSpot (empresa 0-2, contacto 0-1) en una pestaña nueva
+function HsName({ name, hs, client, type, ed }: { name: string; hs?: string; client: string; type: "company" | "contact"; ed: Editing }) {
+  const portal = ed.accts[client]?.portal;
+  if (!portal || !hs || !/^\d+$/.test(hs)) return <>{name}</>;
+  return (
+    <a href={`https://app.hubspot.com/contacts/${portal}/record/${type === "company" ? "0-2" : "0-1"}/${hs}`} target="_blank" rel="noopener noreferrer"
+      title="Abrir en HubSpot" className="text-brand hover:underline inline-flex items-center gap-1">
+      {name}<IconExternalLink size={12} className="shrink-0 opacity-60" />
+    </a>
+  );
+}
+
 export default function DashboardSdrPage() {
   const [data, setData] = useState<SdrDashboardResponse | null>(null);
   const [sdr, setSdr] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<"sdr" | "celula" | "facturacion">("sdr");
+  const [view, setView] = useState<"dia" | "sdr" | "listas" | "celula" | "facturacion">("dia");
   const [client, setClient] = useState("");
   const [fixTab, setFixTab] = useState<FixKind>("est");
   const [detTab, setDetTab] = useState<"empresas" | "contactos">("empresas");
@@ -85,13 +101,16 @@ export default function DashboardSdrPage() {
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    if (q.get("estancadas") === "1") { setFixTab("est"); }
+    if (q.get("estancadas") === "1") { setFixTab("est"); setView("sdr"); }
+    if (q.get("vista") === "cartera") setView("sdr");
+    if (q.get("vista") === "dia") setView("dia");
     if (q.get("vista") === "celula") setView("celula");
+    if (q.get("vista") === "listas") setView("listas");
     if (q.get("vista") === "facturacion") setView("facturacion");
     load(q.get("sdr") ?? "");
   }, [load]);
 
-  const openSdr = (key: string) => { setView("sdr"); setClient(""); setSdr(key); load(key); window.scrollTo({ top: 0 }); };
+  const openSdr = (key: string) => { setView((v) => (v === "listas" || v === "dia" ? v : "sdr")); setClient(""); setSdr(key); load(key); window.scrollTo({ top: 0 }); };
 
   const slice = data?.sdr ?? null;
   const today = data?.today ?? new Date().toISOString().slice(0, 10);
@@ -119,22 +138,22 @@ export default function DashboardSdrPage() {
         <div>
           <div className="label">SDR</div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-            {view === "sdr" ? <IconUserCircle size={24} className="text-brand" /> : <IconUsersGroup size={24} className="text-brand" />}
-            {view === "celula" ? "Dashboard SDR · células" : view === "facturacion" ? "Dashboard SDR · comisionables" : slice ? (myself ? `Mi dashboard · ${slice.name}` : `Dashboard de ${slice.name}`) : "Dashboard SDR"}
+            {view === "sdr" || view === "listas" || view === "dia" ? <IconUserCircle size={24} className="text-brand" /> : <IconUsersGroup size={24} className="text-brand" />}
+            {view === "dia" ? (slice ? (myself ? `Mi día · ${slice.name}` : `Día de ${slice.name}`) : "Dashboard SDR · mi día") : view === "celula" ? "Dashboard SDR · células" : view === "listas" ? (slice ? (myself ? `Mis listas · ${slice.name}` : `Listas de ${slice.name}`) : "Dashboard SDR · listas") : view === "facturacion" ? "Dashboard SDR · comisionables" : slice ? (myself ? `Mi dashboard · ${slice.name}` : `Dashboard de ${slice.name}`) : "Dashboard SDR"}
           </h1>
           <p className="text-sm text-ink-muted mt-1">
-            {view === "sdr" ? "Empresas y contactos asignados por cliente." : view === "celula" ? "Cartera, pendientes y reuniones de cada SDR de la célula." : "Reuniones marcadas «Reunión comisionable» por cliente, con quién las marcó y cuándo."}
+            {view === "dia" ? "Lo que toca hoy: reuniones, seguimientos (en vivo de HubSpot) y a quién llamar." : view === "sdr" ? "Empresas y contactos asignados por cliente." : view === "listas" ? "Tus empresas por etapa (asignadas, en gestión, en seguimiento, nutridas…), con el status leído en vivo de HubSpot." : view === "celula" ? "Cartera, pendientes y reuniones de cada SDR de la célula." : "Reuniones marcadas «Reunión comisionable» por cliente, con quién las marcó y cuándo."}
             {data && <> Datos de Pulso ABM, calculados {timeCL(data.generated)}.</>}
           </p>
         </div>
         <div className="flex items-end gap-2 flex-wrap">
           <div role="tablist" aria-label="Vista" className="flex rounded-lg border bg-white p-0.5">
-            {([["sdr", "Mi cartera"], ["celula", "Célula"], ...(data?.me.canBill ? [["facturacion", "Comisionables"]] : [])] as [string, string][]).map(([v, l]) => (
+            {([["dia", "Mi día"], ["sdr", "Mi cartera"], ["listas", "Mis listas"], ["celula", "Célula"], ...(data?.me.canBill ? [["facturacion", "Comisionables"]] : [])] as [string, string][]).map(([v, l]) => (
               <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v as typeof view)}
                 className={`px-3 py-1.5 rounded-md text-sm ${view === v ? "bg-brand text-white" : "text-ink-muted hover:text-ink"}`}>{l}</button>
             ))}
           </div>
-          {view === "sdr" && (
+          {(view === "sdr" || view === "listas" || view === "dia") && (
             <>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
                 SDR
@@ -182,7 +201,11 @@ export default function DashboardSdrPage() {
 
       {data && <DataCheck data={data} />}
 
-      {data && view === "sdr" && !slice && !loading && (
+      {data && view === "listas" && slice && A && <ListsView key={slice.key} A={A} sdrKey={slice.key} clients={allClients} client={client} setClient={setClient} ed={ed} data={data} loading={loading} />}
+
+      {data && view === "dia" && slice && A && <DayView key={slice.key} A={A} slice={slice} today={today} ed={ed} myself={myself} onCartera={() => setView("sdr")} />}
+
+      {data && (view === "sdr" || view === "listas" || view === "dia") && !slice && !loading && (
         <div className="card text-sm text-ink-muted">
           {data.me.name
             ? `${data.me.name} no tiene empresas ni contactos asignados en los informes de Pulso ABM. Elige otro SDR arriba.`
@@ -283,7 +306,7 @@ export default function DashboardSdrPage() {
                 <tbody>
                   {A.fixBy[fixTab].slice(0, MAX_ROWS).map((f, i) => (
                     <tr key={`${f.coId}-${i}`} className="border-t">
-                      <td className="px-3 py-2 font-medium">{f.who}{f.sub && <div className="text-xs font-normal text-ink-muted">{f.sub}</div>}</td>
+                      <td className="px-3 py-2 font-medium">{f.ctHs ? <HsName name={f.who} hs={f.ctHs} client={f.client} type="contact" ed={ed} /> : <HsName name={f.who} hs={A.companies.find((x) => x.id === f.coId)?.hs} client={f.client} type="company" ed={ed} />}{f.sub && <div className="text-xs font-normal text-ink-muted">{f.sub}</div>}</td>
                       {!client && <td className="px-3 py-2">{f.client}</td>}
                       <td className="px-3 py-2">{f.what}</td>
                       <td className="px-3 py-2 whitespace-nowrap text-warning-fg font-medium">{f.since}</td>
@@ -382,6 +405,143 @@ export default function DashboardSdrPage() {
           </details>
         </div>
       )}
+    </div>
+  );
+}
+
+// ── Mis listas ────────────────────────────────────────────────────────────
+// Reemplaza las listas de HubSpot (estáticas con la licencia actual): las
+// empresas del SDR por etapa, con el status vigente del informe de Pulso ABM
+// más los cambios hechos desde el dashboard.
+function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }: { A: NonNullable<ReturnType<typeof analyze>>; sdrKey: string; clients: string[]; client: string; setClient: (c: string) => void; ed: Editing; data: SdrDashboardResponse; loading: boolean }) {
+  // Listas elegidas (se pueden combinar, como el filtro de status de HubSpot); ?lista=asignadas,en_gestion
+  const [sel, setSel] = useState<CoList[]>(() => {
+    // Por defecto las etapas de trabajo (como el filtro habitual de HubSpot)
+    const def: CoList[] = ["asignadas", "en_gestion", "seguimiento", "nutridas"];
+    if (typeof window === "undefined") return def;
+    const l = (new URLSearchParams(window.location.search).get("lista") ?? "").split(",").filter((x) => CO_LISTS.some((c) => c.id === x)) as CoList[];
+    return l.length ? l : def;
+  });
+  const toggle = (id: CoList) => setSel((p) => (p.includes(id) ? (p.length > 1 ? p.filter((x) => x !== id) : p) : CO_LISTS.map((c) => c.id).filter((x) => x === id || p.includes(x))));
+  const allSel = sel.length === CO_LISTS.length;
+  const list = sel.join(",");
+  const [tab, setTab] = useState<"empresas" | "contactos">("empresas");
+  const [onlyFix, setOnlyFix] = useState(false);
+  // Lectura en vivo de HubSpot (el informe de Pulso es del último sync)
+  const [live, setLive] = useState<LiveResponse | null>(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveErr, setLiveErr] = useState<string | null>(null);
+  const loadLive = useCallback(async () => {
+    setLiveLoading(true); setLiveErr(null);
+    try {
+      const res = await fetch(`/api/sdr/dashboard/vivo?sdr=${encodeURIComponent(sdrKey)}`);
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
+      setLive(j);
+    } catch (e) { setLiveErr((e as Error).message); } finally { setLiveLoading(false); }
+  }, [sdrKey]);
+  useEffect(() => { loadLive(); }, [loadLive]);
+
+  // Empresas = informe de Pulso + lo leído en vivo (status actual, empresas
+  // nuevas y fuera las que ya no son del SDR) en los clientes que respondieron
+  const companies = useMemo(() => {
+    if (!live) return A.companies;
+    const visible = new Set(A.clients);
+    const out: SdrCompany[] = [];
+    const seen = new Set<string>();
+    for (const co of A.companies) {
+      const lc = live.clients[co.c];
+      if (!lc || !lc.ok) { out.push(co); continue; }
+      const r = lc.rows.find((x) => x.hs === co.hs);
+      if (!r) continue;
+      seen.add(`${co.c}|${co.hs}`);
+      out.push(r.st === co.st ? co : { ...co, st: r.st });
+    }
+    for (const [c, lc] of Object.entries(live.clients)) {
+      if (!lc.ok || (client ? c !== client : !visible.has(c))) continue;
+      for (const r of lc.rows) if (!seen.has(`${c}|${r.hs}`)) out.push({ id: `live:${c}:${r.hs}`, hs: r.hs, c, n: r.n, st: r.st, pais: r.pais ?? "", ind: null, nct: 0, nmg: 0, msch: 0, mheld: 0, asg: "", lv: 1 });
+    }
+    return out;
+  }, [A.companies, A.clients, live, client]);
+  const listOf = useMemo(() => new Map(companies.map((c) => [c.id, companyList(c.st)])), [companies]);
+  const counts = useMemo(() => {
+    const m = new Map<CoList, number>();
+    for (const l of listOf.values()) m.set(l, (m.get(l) ?? 0) + 1);
+    return m;
+  }, [listOf]);
+  const byClient = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of companies) if (sel.includes(listOf.get(c.id)!)) m.set(c.c, (m.get(c.c) ?? 0) + 1);
+    return m;
+  }, [companies, listOf, sel]);
+  const rows = useMemo(() => companies.filter((c) => sel.includes(listOf.get(c.id)!)), [companies, listOf, sel]);
+  const ids = useMemo(() => new Set(rows.map((r) => r.id)), [rows]);
+  const cts = useMemo(() => A.contacts.filter((k) => ids.has(k.co)), [A.contacts, ids]);
+  const liveFail = live ? Object.entries(live.clients).filter(([c, x]) => !x.ok && (!client || c === client)) as [string, { ok: false; error: string }][] : [];
+  const newN = companies.filter((c) => c.lv).length;
+  // Un cambio de status hecho aquí actualiza también lo leído en vivo
+  const edL: Editing = {
+    ...ed,
+    onSaved: (type, c, hs, st) => {
+      ed.onSaved(type, c, hs, st);
+      if (type === "company") setLive((l) => {
+        const lc = l?.clients[c];
+        return l && lc?.ok ? { ...l, clients: { ...l.clients, [c]: { ok: true, rows: lc.rows.map((r) => (r.hs === hs ? { ...r, st } : r)) } } } : l;
+      });
+    },
+  };
+  const metas = CO_LISTS.filter((x) => sel.includes(x.id));
+  const meta = { label: allSel ? "Todas las empresas" : metas.map((m) => m.label).join(" + "), hint: metas.length === 1 ? metas[0].hint : "" };
+  // Fecha del informe más antiguo de los clientes visibles (los status vienen de ahí)
+  const synced = data.sources.filter((s) => A.clients.includes(s.client) && s.syncedAt).map((s) => s.syncedAt!).sort()[0];
+  return (
+    <div className={loading ? "opacity-50 pointer-events-none space-y-4" : "space-y-4"}>
+      <div className="flex items-center gap-2 text-xs text-ink-muted flex-wrap">
+        <span>Marca o desmarca las etapas que quieres ver (el filtro de status de abajo muestra los status de las etapas marcadas).</span>
+        <button type="button" onClick={() => setSel(CO_LISTS.map((c) => c.id))} className="text-brand hover:underline">Ver todas ({fmt(companies.length)})</button>
+        <button type="button" onClick={() => setSel(["asignadas", "en_gestion", "seguimiento", "nutridas"])} className="text-brand hover:underline">Asignadas + en gestión + seguimiento + nutridas</button>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        {CO_LISTS.map((l) => (
+          <button key={l.id} type="button" onClick={() => toggle(l.id)} title={l.hint} aria-pressed={sel.includes(l.id)}
+            className={`text-left rounded-lg border p-3 transition ${sel.includes(l.id) ? "border-brand bg-brand/5 ring-1 ring-brand" : "bg-white hover:bg-black/[0.03]"}`}>
+            <div className="text-xs text-ink-muted flex items-center gap-1.5"><input type="checkbox" readOnly checked={sel.includes(l.id)} className="pointer-events-none" tabIndex={-1} />{l.label}</div>
+            <div className="text-2xl font-semibold tabular-nums">{fmt(counts.get(l.id) ?? 0)}</div>
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-xs text-ink-muted">Cliente:</span>
+        {["", ...clients].map((c) => (
+          <button key={c || "todos"} type="button" onClick={() => setClient(c)}
+            className={`px-3 py-1 rounded-full text-sm border transition ${client === c ? "bg-brand text-white border-brand" : "bg-white hover:bg-black/[0.03]"}`}>
+            {c || "Todos"}{c && byClient.get(c) ? <span className={`ml-1.5 tabular-nums ${client === c ? "text-white/80" : "text-ink-muted"}`}>{fmt(byClient.get(c)!)}</span> : null}
+          </button>
+        ))}
+        <button type="button" onClick={loadLive} disabled={liveLoading} title="Vuelve a leer las empresas desde HubSpot"
+          className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm border hover:bg-black/5 disabled:opacity-50">
+          {liveLoading ? <IconLoader2 size={14} className="animate-spin" /> : <IconRefresh size={14} />} {liveLoading ? "Leyendo HubSpot…" : "Releer HubSpot"}
+        </button>
+      </div>
+      {liveErr && <div className="text-sm text-warning-fg bg-warning-bg rounded-lg p-2">No se pudo leer HubSpot en vivo ({liveErr}): se muestra el informe de Pulso ABM.</div>}
+      {liveFail.length > 0 && <div className="text-xs text-ink-muted">{liveFail.map(([c, x]) => <div key={c}>{c}: {x.error}</div>)}</div>}
+      <section className="card space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <h2 className="text-base font-semibold">{meta.label} · {client || "todos los clientes"}</h2>
+            <p className="text-xs text-ink-muted">{meta.hint} {live ? <>Status leído en vivo de HubSpot ({timeCL(live.at)}){newN > 0 ? `; ${fmt(newN)} empresa${newN === 1 ? "" : "s"} aún no está${newN === 1 ? "" : "n"} en el informe de Pulso (sin contactos ni reuniones hasta el próximo sync)` : ""}.</> : <>Status del informe de Pulso ABM{synced ? ` (sincronizado ${timeCL(synced)})` : ""}{liveLoading ? "; leyendo HubSpot en vivo…" : ""}.</>}</p>
+          </div>
+          <div role="tablist" className="flex rounded-lg border bg-white p-0.5">
+            {([["empresas", `Empresas (${fmt(rows.length)})`], ["contactos", `Contactos (${fmt(cts.length)})`]] as const).map(([v, l]) => (
+              <button key={v} role="tab" aria-selected={tab === v} onClick={() => setTab(v)}
+                className={`px-3 py-1.5 rounded-md text-sm ${tab === v ? "bg-brand text-white" : "text-ink-muted hover:text-ink"}`}>{l}</button>
+            ))}
+          </div>
+        </div>
+        {tab === "empresas"
+          ? <CompaniesTable key={list} rows={rows} flagOf={A.flagOf} showClient={!client} onlyFix={onlyFix} setOnlyFix={setOnlyFix} ed={edL} meetings={A.meetings} />
+          : <ContactsTable key={list} rows={cts} showClient={!client} ed={edL} />}
+      </section>
     </div>
   );
 }
@@ -750,7 +910,7 @@ type Editing = {
   canBill: boolean;
   fcReady: boolean;
   onFc: (id: string, value: boolean) => void;
-  accts: Record<string, { id: string; sub: string | null; edit: boolean }>;
+  accts: SdrSlice["accts"];
   onSaved: (type: "company" | "contact", client: string, hs: string, st: string) => void;
 };
 type StatusOpts = { writable: boolean; reason: string | null; company: { label: string; options: { value: string; label: string }[] } | null; contact: { label: string; options: { value: string; label: string }[] } | null };
@@ -1068,6 +1228,7 @@ function CompaniesTable({ rows, flagOf, showClient, onlyFix, setOnlyFix, ed, mee
   const [q, setQ] = useState("");
   const [sort, toggle] = useSort({ k: "flag", dir: -1 });
   const [openCo, setOpenCo] = useState<string | null>(null);
+  const [ficha, setFicha] = useState<SdrCompany | null>(null);
   const mtgOf = useMemo(() => {
     const m = new Map<string, SdrMeeting[]>();
     for (const x of meetings) if (x.co) m.set(x.co, [...(m.get(x.co) ?? []), x]);
@@ -1114,7 +1275,9 @@ function CompaniesTable({ rows, flagOf, showClient, onlyFix, setOnlyFix, ed, mee
               return (
                 <Fragment key={r.id}>
                 <tr className={`border-t ${flag ? "bg-warning-bg/30" : ""}`}>
-                  <td className="px-3 py-2 font-medium">{r.n}<div className="text-xs font-normal text-ink-muted">{[r.pais, r.ind].filter(Boolean).join(" · ")}</div></td>
+                  <td className="px-3 py-2 font-medium"><HsName name={r.n} hs={r.hs} client={r.c} type="company" ed={ed} />
+                    <button type="button" onClick={() => setFicha(r)} title="Ver historial y registrar notas, actividades y seguimientos"
+                      className="ml-2 align-middle text-[11px] font-medium px-1.5 py-0.5 rounded border border-brand/30 text-brand hover:bg-brand/5">Ficha</button>{r.lv && <span title="Leída en vivo de HubSpot: aún no está en el informe de Pulso ABM" className="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-info-bg text-info-fg align-middle">nueva</span>}<div className="text-xs font-normal text-ink-muted">{[r.pais, r.ind].filter(Boolean).join(" · ")}</div></td>
                   {showClient && <td className="px-3 py-2">{r.c}</td>}
                   <td className="px-3 py-2"><StatusCell type="company" rec={r} ed={ed} /></td>
                   <td className="px-3 py-2 whitespace-nowrap">{fmtDay(r.asg)}</td>
@@ -1144,12 +1307,17 @@ function CompaniesTable({ rows, flagOf, showClient, onlyFix, setOnlyFix, ed, mee
           </tbody>
         </table>
       </div>
+      {ficha && (
+        <FichaDrawer rec={ficha} acct={ed.accts[ficha.c]} canWrite={ed.can} onClose={() => setFicha(null)}
+          renderStatus={(type, r, done) => <StatusCell type={type} rec={r} ed={{ ...ed, onSaved: (t, c, hs, st) => { ed.onSaved(t, c, hs, st); done(st); } }} />} />
+      )}
     </>
   );
 }
 
 function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClient: boolean; ed: Editing }) {
   const [status, setStatus] = useState("");
+  const [ficha, setFicha] = useState<SdrContact | null>(null);
   const [q, setQ] = useState("");
   const [sort, toggle] = useSort({ k: "con", dir: 1 });
   const list = useMemo(() => {
@@ -1174,9 +1342,11 @@ function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClien
           <tbody>
             {list.slice(0, MAX_ROWS).map((r) => (
               <tr key={r.id} className="border-t">
-                <td className="px-3 py-2 font-medium">{r.n}</td>
+                <td className="px-3 py-2 font-medium"><HsName name={r.n} hs={r.hs} client={r.c} type="contact" ed={ed} />
+                  <button type="button" onClick={() => setFicha(r)} title="Ver el historial del contacto y registrar notas, actividades y seguimientos"
+                    className="ml-2 align-middle text-[11px] font-medium px-1.5 py-0.5 rounded border border-brand/30 text-brand hover:bg-brand/5">Ficha</button></td>
                 <td className="px-3 py-2">{r.cargo || "—"}</td>
-                <td className="px-3 py-2">{r.con || "—"}</td>
+                <td className="px-3 py-2">{r.con ? <HsName name={r.con} hs={r.co.split(":").pop()} client={r.c} type="company" ed={ed} /> : "—"}</td>
                 {showClient && <td className="px-3 py-2">{r.c}</td>}
                 <td className="px-3 py-2"><StatusCell type="contact" rec={r} ed={ed} /></td>
                 <td className="px-3 py-2 whitespace-nowrap">{fmtDay(r.next)}</td>
@@ -1187,6 +1357,206 @@ function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClien
           </tbody>
         </table>
       </div>
+      {ficha && (
+        <FichaDrawer rec={{ c: ficha.c, hs: ficha.co.split(":").pop() ?? "", n: ficha.con }} focus={{ hs: ficha.hs, n: ficha.n }}
+          acct={ed.accts[ficha.c]} canWrite={ed.can} onClose={() => setFicha(null)}
+          renderStatus={(type, r, done) => <StatusCell type={type} rec={r} ed={{ ...ed, onSaved: (t, c, hs, st) => { ed.onSaved(t, c, hs, st); done(st); } }} />} />
+      )}
     </>
+  );
+}
+
+// ── Mi día ────────────────────────────────────────────────────────────────
+// (27-nov-2026) Lo que toca hoy: reuniones de hoy, seguimientos (tareas de
+// HubSpot en vivo: vencidos, hoy, próximos 7 días) y a quién llamar (seguimientos
+// vencidos del contacto + contactos por gestionar con teléfono de las cuentas
+// más antiguas), con «Agregar a mi cola de Allo». lib/dashboardSdr/miDia.ts.
+const MAX_CALLS = 25;
+function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<ReturnType<typeof analyze>>; slice: SdrSlice; today: string; ed: Editing; myself: boolean; onCartera: () => void }) {
+  const [tasks, setTasks] = useState<DayTasks | null>(null);
+  const [tLoading, setTLoading] = useState(true);
+  const [tErr, setTErr] = useState<string | null>(null);
+  const [ficha, setFicha] = useState<{ c: string; hs: string; n: string; focus?: { hs: string; n: string } } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [unsel, setUnsel] = useState<Set<string>>(new Set());
+
+  const loadTasks = useCallback(async () => {
+    setTLoading(true); setTErr(null);
+    try {
+      const r = await fetch(`/api/sdr/dashboard/dia?sdr=${encodeURIComponent(slice.key)}`);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+      setTasks(j);
+    } catch (e) { setTErr((e as Error).message); } finally { setTLoading(false); }
+  }, [slice.key]);
+  useEffect(() => { loadTasks(); }, [loadTasks]);
+
+  const post = async (payload: Record<string, unknown>) => {
+    const r = await fetch("/api/sdr/dashboard/dia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdr: slice.key, ...payload }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+    return j;
+  };
+  const done = async (t: DayTask) => {
+    if (!t.c) return;
+    setBusy(t.id); setMsg(null);
+    try { await post({ action: "complete", client: t.c, task: t.id }); setTasks((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== t.id) } : d)); }
+    catch (e) { setMsg({ ok: false, t: (e as Error).message }); } finally { setBusy(null); }
+  };
+
+  // Reuniones de hoy y por actualizar
+  const mtgToday = A.meetings.filter((m) => m.f === today).sort((a, b) => (a.hora ?? "").localeCompare(b.hora ?? ""));
+  const mtgFix = A.fixBy.reu;
+
+  // Seguimientos (HubSpot en vivo) por tramo, en día de Chile
+  const dayOf = (iso: string | null) => (iso ? new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago" }).format(new Date(/^\d+$/.test(iso) ? Number(iso) : iso)) : "");
+  const hourOf = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit" }).format(new Date(/^\d+$/.test(iso) ? Number(iso) : iso)) : "");
+  const visible = (tasks?.tasks ?? []).filter((t) => !A.clients.length || !t.c || A.clients.includes(t.c));
+  const late = visible.filter((t) => dayOf(t.due) < today);
+  const now = visible.filter((t) => dayOf(t.due) === today);
+  const soon = visible.filter((t) => dayOf(t.due) > today);
+
+  // A quién llamar hoy
+  const coById = new Map(A.companies.map((c) => [c.id, c]));
+  const callList = useMemo(() => {
+    const out: { k: SdrContact; why: string; rank: number }[] = [];
+    const seen = new Set<string>();
+    for (const k of A.contacts) {
+      if (k.ph !== 1 || !k.next || k.next > today) continue;
+      // Vencido: solo si el contacto sigue abierto (está en «Por corregir»); hoy: si sigue por gestionar o en gestión
+      if (k.next < today ? !A.fixes.some((x) => x.kind === "seg" && x.ctHs === k.hs) : !["por_gestionar", "en_gestion"].includes(A.group.get(k.co) ?? "")) continue;
+      out.push({ k, why: `Seguimiento ${k.next < today ? `vencido el ${fmtDay(k.next)}` : "para hoy"}`, rank: Number(k.next.replace(/-/g, "")) });
+      seen.add(k.id);
+    }
+    const pend = A.contacts.filter((k) => !seen.has(k.id) && k.ph === 1 && k.st && ["por_gestionar", "en_gestion"].includes(A.group.get(k.co) ?? "") && isPendingContactUi(k))
+      .map((k) => ({ k, co: coById.get(k.co) }))
+      .sort((a, b) => (a.co?.asg ?? "9").localeCompare(b.co?.asg ?? "9"));
+    for (const { k, co } of pend) out.push({ k, why: `Por gestionar · cuenta asignada el ${fmtDay(co?.asg)}`, rank: 1e9 });
+    return out.slice(0, MAX_CALLS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [A, today]);
+  const chosen = callList.filter((x) => !unsel.has(x.k.id));
+  const dialAll = async () => {
+    const by = new Map<string, { client: string; hs: string; contacts: string[] }>();
+    for (const { k } of chosen) {
+      const hs = k.co.split(":").pop() ?? "";
+      const key = `${k.c}|${hs}`;
+      const g = by.get(key) ?? { client: k.c, hs, contacts: [] };
+      g.contacts.push(k.hs); by.set(key, g);
+    }
+    setBusy("dial"); setMsg(null);
+    try {
+      const j = await post({ action: "dial", items: [...by.values()] });
+      const sk = (j.skipped ?? []) as { n: string; why: string }[];
+      const t = j.added ? `${j.added} agregado${j.added === 1 ? "" : "s"} a tu cola de marcación de Allo${j.queue ? ` («${j.queue}»)` : ""}: ábrela en el Power Dialer.` : "No se agregó ningún número.";
+      setMsg({ ok: !!j.added, t: sk.length ? `${t} Omitidos: ${sk.slice(0, 8).map((x) => `${x.n} (${x.why})`).join(", ")}${sk.length > 8 ? "…" : ""}.` : t });
+    } catch (e) { setMsg({ ok: false, t: (e as Error).message }); } finally { setBusy(null); }
+  };
+
+  const g = A.goal;
+  const kpi = (label: string, value: React.ReactNode, sub?: React.ReactNode, tone = "") => (
+    <div className="card"><div className="text-xs text-ink-muted">{label}</div><div className={`text-2xl font-semibold mt-1 ${tone}`}>{value}</div>{sub && <div className="text-xs text-ink-muted mt-1">{sub}</div>}</div>
+  );
+  const TaskRow = ({ t }: { t: DayTask }) => (
+    <li className="flex items-start gap-3 py-2">
+      <IconChecklist size={16} className="mt-0.5 text-warning-fg shrink-0" />
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium">{t.title}</div>
+        <div className="text-xs text-ink-muted">{fmtDay(dayOf(t.due))} {hourOf(t.due)}{t.con ? ` · ${t.con}` : ""}{t.ctn ? ` · ${t.ctn}` : ""}{t.c ? ` · ${t.c}` : ""}</div>
+        {t.body && <p className="text-xs mt-0.5 text-ink">{t.body}</p>}
+      </div>
+      {t.c && t.coHs && <button type="button" onClick={() => setFicha({ c: t.c!, hs: t.coHs!, n: t.con ?? "Empresa", ...(t.ctHs ? { focus: { hs: t.ctHs, n: t.ctn ?? "Contacto" } } : {}) })} className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5">Ficha</button>}
+      {ed.can && t.c && <button type="button" disabled={busy === t.id} onClick={() => done(t)} className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5 flex items-center gap-1 disabled:opacity-50">{busy === t.id ? <IconLoader2 size={12} className="animate-spin" /> : <IconCheck size={12} />} Hecho</button>}
+    </li>
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {kpi("Meta del mes", g.total ? `${g.done} / ${g.total}` : "Sin meta", g.total ? `${pct(g.done, g.total)} · ${g.pace === "ok" ? "al día" : g.pace === "risk" ? "en riesgo" : "atrasado"} (${g.elapsed} de ${g.days} días hábiles)` : undefined,
+          g.pace === "late" ? "text-danger-fg" : g.pace === "risk" ? "text-warning-fg" : "")}
+        {kpi("Reuniones hoy", mtgToday.length, mtgFix.length ? `${mtgFix.length} por actualizar en la planilla` : "Ninguna por actualizar")}
+        {kpi("Seguimientos vencidos", tLoading ? "…" : late.length, "Tareas de HubSpot sin completar", late.length ? "text-danger-fg" : "")}
+        {kpi("Seguimientos para hoy", tLoading ? "…" : now.length, soon.length ? `${soon.length} en los próximos 7 días` : undefined)}
+      </div>
+
+      {/* Reuniones */}
+      <section className="card space-y-2">
+        <h2 className="text-base font-semibold flex items-center gap-2"><IconCalendarEvent size={18} className="text-success-fg" /> Reuniones de hoy</h2>
+        {!mtgToday.length && <p className="text-sm text-ink-muted">No tienes reuniones hoy.</p>}
+        <ul className="divide-y">
+          {mtgToday.map((m, i) => (
+            <li key={m.id ?? i} className="py-2 text-sm flex flex-wrap gap-x-3">
+              <b className="tabular-nums">{m.hora || "—"}</b><span>{m.con}</span><span className="text-ink-muted">{m.ctn}{m.cargo ? ` · ${m.cargo}` : ""} · {m.c}</span>
+              <span className={`text-xs px-1.5 py-0.5 rounded ${pillClass(m.st)}`}>{m.st}</span>
+            </li>
+          ))}
+        </ul>
+        {!!mtgFix.length && (
+          <p className="text-sm text-warning-fg">{mtgFix.length} reunión{mtgFix.length === 1 ? "" : "es"} pasada{mtgFix.length === 1 ? "" : "s"} sigue{mtgFix.length === 1 ? "" : "n"} en Pendiente: márcalas en el <a href="/sdr/formulario-reunion" className="underline">formulario de reuniones</a>.
+            {" "}{mtgFix.slice(0, 5).map((f) => `${f.who} (${f.what.replace("Reunión del ", "").replace(" sigue en Pendiente", "")})`).join(", ")}{mtgFix.length > 5 ? "…" : ""}</p>
+        )}
+      </section>
+
+      {/* Seguimientos */}
+      <section className="card space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-base font-semibold flex items-center gap-2"><IconChecklist size={18} className="text-warning-fg" /> Seguimientos (HubSpot en vivo)</h2>
+          <button type="button" onClick={loadTasks} disabled={tLoading} className="text-xs px-2.5 py-1.5 rounded-lg border hover:bg-black/5 flex items-center gap-1 disabled:opacity-50">{tLoading ? <IconLoader2 size={12} className="animate-spin" /> : <IconRefresh size={12} />} Releer HubSpot</button>
+        </div>
+        {tErr && <p className="text-sm text-danger-fg">{tErr}</p>}
+        {tasks?.noOwner.length ? <p className="text-xs text-warning-fg">No encontramos tu usuario en: {tasks.noOwner.join("; ")}. Ahí no se pueden leer tus seguimientos.</p> : null}
+        {tasks?.errors.length ? <p className="text-xs text-danger-fg">No se pudo leer: {tasks.errors.join("; ")}</p> : null}
+        {tLoading && !tasks && <p className="text-sm text-ink-muted flex items-center gap-2"><IconLoader2 size={14} className="animate-spin" /> Leyendo tus tareas en HubSpot…</p>}
+        {tasks && !visible.length && <p className="text-sm text-ink-muted">Sin seguimientos pendientes entre hace 60 días y los próximos 7. Agéndalos desde la ficha de cada empresa.</p>}
+        {[["Vencidos", late, "text-danger-fg"], ["Hoy", now, ""], ["Próximos 7 días", soon, "text-ink-muted"]].map(([label, list, tone]) => (list as DayTask[]).length ? (
+          <div key={label as string}>
+            <div className={`text-xs font-semibold uppercase tracking-wide mt-2 ${tone}`}>{label as string} ({(list as DayTask[]).length})</div>
+            <ul className="divide-y">{(list as DayTask[]).map((t) => <TaskRow key={t.id} t={t} />)}</ul>
+          </div>
+        ) : null)}
+      </section>
+
+      {/* A quién llamar */}
+      <section className="card space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-base font-semibold flex items-center gap-2"><IconPhone size={18} className="text-brand" /> Para llamar hoy ({callList.length})</h2>
+          {ed.can && myself && !!chosen.length && (
+            <button type="button" disabled={busy === "dial"} onClick={dialAll} className="text-sm px-3 py-1.5 rounded-lg bg-brand text-white disabled:opacity-50 flex items-center gap-1.5">
+              {busy === "dial" ? <IconLoader2 size={14} className="animate-spin" /> : <IconPhone size={14} />} Agregar {chosen.length} a mi cola de Allo
+            </button>
+          )}
+        </div>
+        <p className="text-xs text-ink-muted">Primero los seguimientos vencidos del contacto; después contactos por gestionar con teléfono de tus cuentas asignadas hace más tiempo. Máximo {MAX_CALLS}. El teléfono va directo a Allo, no se muestra.{!myself ? " Solo el propio SDR puede cargarlos a su cola." : ""}</p>
+        {msg && <p className={`text-sm ${msg.ok ? "text-success-fg" : "text-danger-fg"}`}>{msg.t}</p>}
+        {!callList.length && <p className="text-sm text-ink-muted">No hay contactos con teléfono por gestionar en tus cuentas{Object.values(slice.ctData).some(Boolean) ? "" : " (el informe de Pulso aún no trae el dato de teléfono)"}.</p>}
+        <ul className="divide-y">
+          {callList.map(({ k, why }) => (
+            <li key={k.id} className="py-2 flex items-center gap-3 text-sm">
+              {ed.can && myself && <input type="checkbox" checked={!unsel.has(k.id)} aria-label={`Llamar a ${k.n}`} onChange={() => setUnsel((s) => { const n = new Set(s); if (n.has(k.id)) n.delete(k.id); else n.add(k.id); return n; })} />}
+              <div className="min-w-0 flex-1">
+                <div className="font-medium">{k.n} <span className="font-normal text-ink-muted">· {k.cargo || "sin cargo"}</span></div>
+                <div className="text-xs text-ink-muted">{k.con} · {k.c} · {why}</div>
+              </div>
+              <button type="button" onClick={() => setFicha({ c: k.c, hs: k.co.split(":").pop() ?? "", n: k.con, focus: { hs: k.hs, n: k.n } })} className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5">Ficha</button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Por corregir */}
+      {!!A.fixes.length && (
+        <section className="card flex items-center justify-between gap-3 flex-wrap">
+          <div className="text-sm"><b>Por corregir:</b> {FIX_KINDS.map((f) => `${A.fixBy[f.id].length} ${f.label.toLowerCase()}`).filter((x) => !x.startsWith("0 ")).join(" · ")}</div>
+          <button type="button" onClick={onCartera} className="text-sm text-brand hover:underline">Ver en Mi cartera →</button>
+        </section>
+      )}
+
+      {ficha && (
+        <FichaDrawer rec={{ c: ficha.c, hs: ficha.hs, n: ficha.n }} focus={ficha.focus} acct={ed.accts[ficha.c]} canWrite={ed.can} onClose={() => { setFicha(null); loadTasks(); }}
+          renderStatus={(type, r, cb) => <StatusCell type={type} rec={r} ed={{ ...ed, onSaved: (t, c, hs, st) => { ed.onSaved(t, c, hs, st); cb(st); } }} />} />
+      )}
+    </div>
   );
 }

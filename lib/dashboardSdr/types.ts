@@ -17,6 +17,7 @@ export type SdrCompany = {
   asg: string;         // fecha de asignación (YYYY-MM-DD; sin propiedad en HubSpot, la de creación)
   next?: string;       // fecha de próximo seguimiento
   tr?: 1;              // tiene al menos un llamado (empresa o sus contactos)
+  lv?: 1;              // leída en vivo de HubSpot (Mis listas), aún no está en el informe de Pulso
 };
 
 export type SdrContact = {
@@ -66,7 +67,7 @@ export type SdrSlice = {
   goals: Record<string, number>;   // meta de reuniones del mes por cliente (Asignación)
   ctData: Record<string, boolean>; // cliente → el informe trae teléfono / correo / LinkedIn
   // cliente → registro en la app y cuenta dentro del HubSpot (para escribir el status); edit = se puede escribir
-  accts: Record<string, { id: string; sub: string | null; edit: boolean }>;
+  accts: Record<string, { id: string; sub: string | null; edit: boolean; portal?: number }>; // portal = cuenta de HubSpot (para los links)
   // Llamadas del mes por cliente en su cartera (Pulso): total, conectadas y contactos distintos llamados
   calls?: Record<string, { calls: number; conn: number; cts: number }>;
 };
