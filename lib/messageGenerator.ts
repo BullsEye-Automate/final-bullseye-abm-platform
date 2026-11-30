@@ -1,6 +1,5 @@
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
+import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 import type Anthropic from "@anthropic-ai/sdk";
-import { logAiUsage } from "@/lib/aiUsageLogger";
 
 const HAIKU_MODEL = "claude-haiku-4-5-20251001";
 
@@ -211,7 +210,8 @@ export async function routeContactToSegment(
     companySize?: string;
   },
   segments: Segment[],
-  userId?: string | null
+  userId?: string | null,
+  clientId?: string | null // solo para registrar el costo de IA por cliente
 ): Promise<RoutingResult> {
   if (!segments.length) {
     return { segmentId: null, segmentName: null, reasoning: "Sin segmentos configurados" };
@@ -238,7 +238,7 @@ export async function routeContactToSegment(
     .join("\n");
 
   try {
-    const message = await anthropic().messages.create({
+    const message = await callClaude("cont_secuencias_ruteo", {
       model: "claude-haiku-4-5-20251001",
       max_tokens: 200,
       system:
@@ -249,7 +249,7 @@ export async function routeContactToSegment(
           content: `Perfil del contacto:\n${contactProfile || "Sin datos específicos"}\n\nSegmentos disponibles:\n${segmentList}\n\nElige el segmento más apropiado para este contacto. Si ninguno aplica claramente, elige el más cercano pero marca confidence como "low".\n\nResponde ÚNICAMENTE con este JSON:\n{"segment_id":"<id exacto del segmento>","reasoning":"<razón breve en 1 oración>","confidence":"high|medium|low"}`,
         },
       ],
-    });
+    }, { clientId, userId });
 
     const raw = message.content
       .filter((b): b is Anthropic.TextBlock => b.type === "text")
@@ -257,7 +257,6 @@ export async function routeContactToSegment(
       .join("")
       .trim();
 
-    void logAiUsage({ userId, functionName: "segment_routing", model: HAIKU_MODEL, inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens });
     const match = raw.match(/\{[\s\S]*\}/);
     if (!match) return { segmentId: null, segmentName: null, reasoning: "No se pudo parsear la respuesta" };
 
@@ -433,16 +432,15 @@ ${includeConnectMsg ? "- 1 mensaje de invitación a conectar en LinkedIn: nota m
 
 Usa la herramienta generate_messages para entregar la secuencia estructurada.`;
 
-    const seqMessage = await anthropic().messages.create({
+    const seqMessage = await callClaude("cont_secuencias", {
       model: effectiveModel,
       max_tokens: 4096,
       system: systemPrompt,
       tools: [sequenceTool],
       tool_choice: { type: "tool", name: "generate_messages" },
       messages: [{ role: "user", content: sequencePrompt }],
-    });
+    }, { clientId, userId, units: 1, metadata: { firstName, lastName, companyName, segmentName: segmentContext?.name, num_contacts: 1, num_companies: 1 } });
 
-    void logAiUsage({ userId, clientId, functionName: "message_generation_sequence", model: effectiveModel, inputTokens: seqMessage.usage.input_tokens, outputTokens: seqMessage.usage.output_tokens, metadata: { firstName, lastName, companyName, segmentName: segmentContext?.name, num_contacts: 1, num_companies: 1 } });
     const seqToolUse = seqMessage.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
     if (!seqToolUse) {
       const raw = seqMessage.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("").trim();
@@ -478,7 +476,7 @@ Usa la herramienta generate_messages para entregar la secuencia estructurada.`;
     };
 
     console.log("[generateContactMessages:sequence] OK — emails:", emails.length, "linkedin:", linkedinMessages.length, "connect:", !!result.connectMessage);
-    return reviewMessages(result, userId);
+    return reviewMessages(result, userId, clientId);
   }
 
   // ─── MODO SIMPLE: comportamiento original (1 email, 1 icebreaker) ─────────────
@@ -526,16 +524,15 @@ ${hasValidDeepResearch
 
 Genera los mensajes de outreach personalizados para este contacto usando la herramienta generate_messages.`;
 
-  const message = await anthropic().messages.create({
+  const message = await callClaude("cont_secuencias_simple", {
     model: effectiveModel,
     max_tokens: 2048,
     system: systemPrompt,
     tools: [tool],
     tool_choice: { type: "tool", name: "generate_messages" },
     messages: [{ role: "user", content: userPrompt }],
-  });
+  }, { clientId, userId, units: 1, metadata: { firstName, lastName, companyName, segmentName: segmentContext?.name, num_contacts: 1, num_companies: 1 } });
 
-  void logAiUsage({ userId, clientId, functionName: "message_generation_simple", model: effectiveModel, inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens, metadata: { firstName, lastName, companyName, segmentName: segmentContext?.name, num_contacts: 1, num_companies: 1 } });
   // Extraer el resultado del tool_use
   const toolUse = message.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
 
@@ -552,12 +549,12 @@ Genera los mensajes de outreach personalizados para este contacto usando la herr
 
   const result = toolUse.input as ContactMessages;
   console.log("[generateContactMessages] OK — subjectLen:", result.emailSubject?.length, "bodyLen:", result.emailBody?.length);
-  return reviewMessages(result, userId);
+  return reviewMessages(result, userId, clientId);
 }
 
 // ─── Revisión y corrección automática con Haiku ───────────────────────────────
 
-async function reviewMessages(msgs: ContactMessages, userId?: string | null): Promise<ContactMessages> {
+async function reviewMessages(msgs: ContactMessages, userId?: string | null, clientId?: string | null): Promise<ContactMessages> {
   // Construir lista de campos a revisar
   const fields: Record<string, string> = {};
   if (msgs.emailSubject)              fields.emailSubject              = msgs.emailSubject;
@@ -578,14 +575,13 @@ async function reviewMessages(msgs: ContactMessages, userId?: string | null): Pr
   const userPrompt = `Revisa y corrige estos mensajes:\n\n${JSON.stringify(fields, null, 2)}\n\nDevuelve SOLO un JSON con los mismos keys y los valores corregidos. Sin texto adicional.`;
 
   try {
-    const response = await anthropic().messages.create({
+    const response = await callClaude("cont_secuencias_revision", {
       model: HAIKU_MODEL,
       max_tokens: 3000,
       system: REVIEW_SYSTEM_PROMPT,
       messages: [{ role: "user", content: userPrompt }],
-    });
+    }, { clientId, userId });
 
-    void logAiUsage({ userId, functionName: "message_review_haiku", model: HAIKU_MODEL, inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens });
     const raw = response.content
       .filter((b): b is Anthropic.TextBlock => b.type === "text")
       .map((b) => b.text)

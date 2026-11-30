@@ -15,8 +15,7 @@
 import { loadShotsByMeeting, shotsText } from "@/lib/meetingShots";
 import type Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 import { isPeithoEnabled } from "@/lib/peitho";
 import { loadPeithoClient, peithoConfigured, peithoGetJson } from "@/lib/peithoIntegration";
 import type { MeetingAnalysis, MeetingListItem } from "@/components/peitho/app/types";
@@ -266,15 +265,14 @@ ${pe.lines.join("\n") || `Sin datos (${pe.status}).`}
 
 Usa la herramienta insights_kam.`;
   const model = CLAUDE_MODEL;
-  const msg = await anthropic().messages.create({
+  const msg = await callClaude("rep_insights_kam", {
     model,
     max_tokens: 3500,
     system: SYSTEM,
     tools: [TOOL],
     tool_choice: { type: "tool", name: TOOL.name },
     messages: [{ role: "user", content: user }],
-  });
-  void logAiUsage({ clientId, functionName: KAM_FUNCTION, model, inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens, metadata: { feedback: fb.length, peitho: pe.lines.length } });
+  }, { clientId, units: 1, metadata: { feedback: fb.length, peitho: pe.lines.length } });
   const block = msg.content.find((b) => b.type === "tool_use") as Anthropic.ToolUseBlock | undefined;
   if (!block) throw new Error("La IA no devolvió los insights");
   const r = block.input as { resumen?: string; insights?: any[]; conversaciones?: any[] };

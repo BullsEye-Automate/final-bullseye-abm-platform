@@ -1,8 +1,7 @@
 import crypto from "crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { anthropic, getClientModel } from "./claude";
-import { logAiUsage } from "./aiUsageLogger";
+import { callClaude, getClientModel } from "./claude";
 import { normalizeDomain } from "./hubspotPool";
 import { getClientIcpText } from "./wishlist";
 import { safeFichaContext } from "./centroProspeccion/fichaContext";
@@ -110,7 +109,7 @@ async function getPrefilter(db: SupabaseClient, clientId: string, icpText: strin
   if (cached?.persona_hash === hash) return cached.filters as Prefilter;
 
   const model = await getClientModel(db, clientId);
-  const message = await anthropic().messages.create({
+  const message = await callClaude("pros_contactos_prefiltro", {
     model,
     max_tokens: 600,
     temperature: 0,
@@ -123,8 +122,7 @@ async function getPrefilter(db: SupabaseClient, clientId: string, icpText: strin
         content: `<icp>\n${icpText}\n</icp>\n\nSeniority disponibles: ${seniorityOpts.join(" | ") || "(no disponible)"}\nÁreas disponibles: ${departmentOpts.join(" | ")}\nPaíses disponibles: ${countryOpts.join(" | ")}`,
       },
     ],
-  });
-  void logAiUsage({ clientId, functionName: "wishlist_contacts_prefilter", model, inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens });
+  }, { clientId });
   const block = message.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
   const raw = (block?.input ?? {}) as { seniority?: unknown[]; department?: unknown[]; countries?: unknown[] };
   const pick = (vals: unknown[] | undefined, opts: string[]) => {
@@ -372,7 +370,7 @@ async function scoreTitles(
 
   await Promise.all(
     batches.map(async (batch) => {
-      const message = await anthropic().messages.create({
+      const message = await callClaude("pros_contactos_cargos", {
         model,
         max_tokens: 4000,
         temperature: 0,
@@ -393,15 +391,7 @@ async function scoreTitles(
             ],
           },
         ],
-      });
-      void logAiUsage({
-        clientId,
-        functionName: "wishlist_contacts_titles",
-        model,
-        inputTokens: message.usage.input_tokens,
-        outputTokens: message.usage.output_tokens,
-        metadata: { titles: batch.length },
-      });
+      }, { clientId, units: batch.length, metadata: { titles: batch.length } });
       const block = message.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
       const results = ((block?.input as { results?: { i: number; fit_score: number; buying_role: string; reason: string }[] })?.results ?? []);
       const rows = results

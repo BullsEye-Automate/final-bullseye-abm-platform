@@ -1,5 +1,4 @@
-import { anthropic, CLAUDE_MODEL } from "./claude";
-import { logAiUsage } from "./aiUsageLogger";
+import { callClaude, CLAUDE_MODEL } from "./claude";
 
 // Research rápido de una empresa usando SOLO Claude (sin Perplexity ni el
 // salvataje de LinkedIn corporativo). Pensado para "búsqueda manual": el SDR
@@ -45,14 +44,13 @@ export async function researchOneCompanyFast(hints: FastResearchHints, icpContex
   if (icpContext) lines.push(`\nContexto del ICP del cliente:\n${icpContext.slice(0, 2000)}`);
 
   try {
-    const msg = await anthropic().messages.create({
+    const msg = await callClaude("pros_research_fast", {
       model: CLAUDE_MODEL,
       max_tokens: 512,
       system: SYSTEM,
       messages: [{ role: "user", content: lines.join("\n") }],
-    });
+    }, { clientId, userId, units: 1 });
 
-    void logAiUsage({ userId, clientId, functionName: "company_research_fast", model: CLAUDE_MODEL, inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens });
 
     const text = msg.content.find((b: { type: string }) => b.type === "text") as
       | { type: "text"; text: string }

@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin, getUserIdFromRequest } from "@/lib/supabase";
 import { perplexitySearch, PerplexityCitation } from "@/lib/perplexity";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
+import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 import { normalizeLinkedInUrl } from "@/lib/normalizeLinkedIn";
-import { logAiUsage } from "@/lib/aiUsageLogger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -88,7 +87,7 @@ export async function POST(req: NextRequest) {
 
   // Claude extrae estructura
   const t1 = Date.now();
-  const msg = await anthropic().messages.create({
+  const msg = await callClaude("pros_research_one", {
     model: CLAUDE_MODEL,
     max_tokens: 1024,
     system: SYSTEM_ONE,
@@ -96,11 +95,7 @@ export async function POST(req: NextRequest) {
       role: "user",
       content: `Empresa a analizar: "${name}"\n\nInvestigación web:\n${research.content.slice(0, 5000)}`
     }]
-  }).catch(() => null);
-
-  if (msg) {
-    void logAiUsage({ userId, clientId: body.client_id, functionName: "company_research_one", model: CLAUDE_MODEL, inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens });
-  }
+  }, { clientId: body.client_id, userId, units: 1 }).catch(() => null);
 
   const rawText = msg?.content?.find((b: { type: string }) => b.type === "text")
     ? (msg!.content.find((b: { type: string }) => b.type === "text") as { type: "text"; text: string }).text

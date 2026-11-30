@@ -1,6 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 import { supabaseAdmin } from "@/lib/supabase";
 import { loadIcpContent } from "@/lib/icpStore";
 import { compactName } from "@/lib/academiaSdr/catalog";
@@ -35,7 +34,6 @@ export type SummaryAi = {
 };
 
 const MAX_WEB_SEARCHES = 6;
-const WEB_SEARCH_USD = 0.01;
 const MAX_ROUNDS = 4; // pause_turn de la búsqueda web
 
 const SUMMARY_TOOL = {
@@ -193,7 +191,6 @@ function textOf(content: Anthropic.ContentBlock[]): string {
 
 export async function generateMeetingSummary(input: SummaryInput, userId: string | null): Promise<SummaryAi> {
   const ctx = await clientContext(input.cliente, input.empresa);
-  const client = anthropic();
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: buildPrompt(input, ctx.text, ctx.meetings) }];
   // La versión _20260209 de la búsqueda web (filtrado dinámico) aún no está
   // tipada en el SDK instalado: se pasa tal cual.
@@ -202,52 +199,35 @@ export async function generateMeetingSummary(input: SummaryInput, userId: string
     SUMMARY_TOOL,
   ] as unknown as Anthropic.ToolUnion[];
 
-  let inTok = 0;
-  let outTok = 0;
-  let searches = 0;
-  try {
-    for (let round = 0; round < MAX_ROUNDS; round++) {
-      const res = await client.messages.create({
-        model: CLAUDE_MODEL,
-        max_tokens: 12000,
-        system: SYSTEM,
-        tools,
-        tool_choice: { type: "auto" },
-        thinking: { type: "adaptive" } as unknown as Anthropic.ThinkingConfigParam,
-        messages,
-      });
-      inTok += res.usage.input_tokens;
-      outTok += res.usage.output_tokens;
-      searches += res.usage.server_tool_use?.web_search_requests ?? 0;
-
-      if (res.stop_reason === "refusal") throw new Error("La IA no pudo generar el resumen");
-      const call = res.content.find(
-        (b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === SUMMARY_TOOL.name
-      );
-      if (call) return normalize(call.input as SummaryAi);
-      if (res.stop_reason === "pause_turn") {
-        // La búsqueda web pausó el turno: se devuelve tal cual para que siga.
-        messages.push({ role: "assistant", content: res.content });
-        continue;
-      }
-      // Terminó sin llamar a la herramienta: se le pide una vez más.
-      messages.push({ role: "assistant", content: res.content.length ? res.content : textOf(res.content) || "…" });
-      messages.push({ role: "user", content: "Entrega ahora el resumen llamando a entregar_resumen." });
-    }
-    throw new Error("La IA no entregó el resumen");
-  } finally {
-    void logAiUsage({
-      clientId: ctx.id,
-      userId,
-      functionName: "formulario_reunion_resumen",
+  // Cada ronda se registra por separado en ai_usage_log (callClaude), con
+  // sus búsquedas web (US$10 por 1.000). La reunión cuenta como unidad en la
+  // primera ronda.
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const res = await callClaude("sdr_resumen_reunion", {
       model: CLAUDE_MODEL,
-      inputTokens: inTok,
-      outputTokens: outTok,
-      metadata: { web_searches: searches, empresa: input.empresa },
-      // Búsqueda web: US$10 por 1.000 búsquedas (se cobra aparte de los tokens).
-      extraCostUsd: searches * WEB_SEARCH_USD,
-    });
+      max_tokens: 12000,
+      system: SYSTEM,
+      tools,
+      tool_choice: { type: "auto" },
+      thinking: { type: "adaptive" } as unknown as Anthropic.ThinkingConfigParam,
+      messages,
+    }, { clientId: ctx.id, userId, units: round === 0 ? 1 : 0, metadata: { empresa: input.empresa, ronda: round + 1 } });
+
+    if (res.stop_reason === "refusal") throw new Error("La IA no pudo generar el resumen");
+    const call = res.content.find(
+      (b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === SUMMARY_TOOL.name
+    );
+    if (call) return normalize(call.input as SummaryAi);
+    if (res.stop_reason === "pause_turn") {
+      // La búsqueda web pausó el turno: se devuelve tal cual para que siga.
+      messages.push({ role: "assistant", content: res.content });
+      continue;
+    }
+    // Terminó sin llamar a la herramienta: se le pide una vez más.
+    messages.push({ role: "assistant", content: res.content.length ? res.content : textOf(res.content) || "…" });
+    messages.push({ role: "user", content: "Entrega ahora el resumen llamando a entregar_resumen." });
   }
+  throw new Error("La IA no entregó el resumen");
 }
 
 function clean(s: unknown, max: number): string {

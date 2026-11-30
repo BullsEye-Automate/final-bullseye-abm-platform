@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
+import { callClaude } from "@/lib/claude";
 import { getClientContext } from "@/lib/getClientContext";
 import { supabaseAdmin } from "@/lib/supabase";
 import { requireAgentAccess } from "@/lib/agentAccess";
-import { logAiUsage } from "@/lib/aiUsageLogger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -316,21 +315,13 @@ export async function POST(req: NextRequest) {
       return { role: m.role as "user" | "assistant", content: m.content };
     });
 
-    const response = await anthropic().messages.create({
+    const response = await callClaude("cont_agente_v2", {
       model: AGENTE_MODEL,
       max_tokens: 1500,
       system: systemPrompt,
       messages: chatMessages,
-    });
+    }, { clientId, userId, units: 1, metadata: { channel, emailType, hubspotContactId: !!hubspotContactId } });
 
-    void logAiUsage({
-      userId, clientId,
-      functionName: "agente_contenido_v2",
-      model: AGENTE_MODEL,
-      inputTokens: response.usage.input_tokens,
-      outputTokens: response.usage.output_tokens,
-      metadata: { channel, emailType, hubspotContactId: !!hubspotContactId },
-    });
 
     const assistantText = (response.content[0] as { type: string; text: string }).text ?? "";
 

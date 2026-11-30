@@ -1,7 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabase";
 import { readMonthCache, writeMonthCache } from "@/lib/celulasSdr/cache";
-import { anthropic, HAIKU_MODEL } from "@/lib/claude";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { callClaude, HAIKU_MODEL } from "@/lib/claude";
 import { getClientExclusions, getClientIcpText } from "@/lib/wishlist";
 import { scoreCompanies } from "@/lib/wishlistFit";
 import { normTitle, scoreTitlesForClient } from "@/lib/wishlistContacts";
@@ -71,12 +70,11 @@ async function competitorCheck(a: { id: string; name: string }, b: { id: string;
   const [ix, iy] = await Promise.all([getClientIcpText(db, x.id), getClientIcpText(db, y.id)]);
   let comp = false, reason = "";
   try {
-    const msg = await anthropic().messages.create({
+    const msg = await callClaude("pros_receptivos", {
       model: HAIKU_MODEL, max_tokens: 200,
       system: "Decides si dos empresas clientes de una agencia de prospección B2B compiten entre sí: venden un servicio o producto sustituto al mismo tipo de comprador. Responde solo JSON {\"compiten\": true|false, \"motivo\": \"una frase\"}.",
       messages: [{ role: "user", content: `Cliente A: ${x.name}\n${ix.slice(0, 2500)}\n\nCliente B: ${y.name}\n${iy.slice(0, 2500)}` }],
-    });
-    void logAiUsage({ clientId: a.id, functionName: "receptivos_competencia", model: HAIKU_MODEL, inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens });
+    }, { clientId: a.id, units: 1 });
     const raw = (msg.content.find((b2: { type: string }) => b2.type === "text") as { text: string } | undefined)?.text ?? "";
     const j = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] ?? "{}") as { compiten?: boolean; motivo?: string };
     comp = !!j.compiten; reason = (j.motivo ?? "").slice(0, 200);

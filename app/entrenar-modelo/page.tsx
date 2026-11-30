@@ -440,7 +440,7 @@ function SegmentsTab({ clientId }: { clientId: string }) {
         const parseRes = await fetch("/api/training/parse-pdf", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ storage_path: path }),
+          body: JSON.stringify({ storage_path: path, client_id: clientId }),
         });
         const d = await parseRes.json();
         if (!parseRes.ok) throw new Error(d.error ?? "Error al procesar el PDF");
@@ -450,6 +450,7 @@ function SegmentsTab({ clientId }: { clientId: string }) {
       // Archivo pequeño: flujo directo
       const fd = new FormData();
       fd.append("file", file);
+      fd.append("client_id", clientId);
       const res = await fetch("/api/training/parse-pdf", { method: "POST", body: fd });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error ?? "Error al procesar el PDF");

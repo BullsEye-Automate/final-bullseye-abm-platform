@@ -1,8 +1,7 @@
 import crypto from "crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { anthropic, getClientModel } from "./claude";
-import { logAiUsage } from "./aiUsageLogger";
+import { callClaude, getClientModel } from "./claude";
 import type { FilterCatalog } from "./unifiedSearch";
 import type { UnifiedFilterKey, UnifiedFilters } from "./unifiedFilterDefs";
 import { safeFichaContext } from "./centroProspeccion/fichaContext";
@@ -106,7 +105,7 @@ export async function scoreCompanies(
       const companiesText = batch
         .map((c) => `<empresa key="${c.key}">\nNombre: ${c.name}\n${c.summary}\n</empresa>`)
         .join("\n\n");
-      const message = await anthropic().messages.create({
+      const message = await callClaude("pros_fit_empresas", {
         model,
         max_tokens: 3000,
         temperature: 0,
@@ -128,15 +127,7 @@ export async function scoreCompanies(
             ],
           },
         ],
-      });
-      void logAiUsage({
-        clientId: opts.clientId,
-        functionName: "portal_wishlist_fit",
-        model,
-        inputTokens: message.usage.input_tokens,
-        outputTokens: message.usage.output_tokens,
-        metadata: { source: opts.source, companies: batch.length },
-      });
+      }, { clientId: opts.clientId, units: batch.length, metadata: { source: opts.source, companies: batch.length } });
 
       const block = message.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
       const results = ((block?.input as { results?: { key: string; fit_score: number; fit_reason: string; existing_client?: boolean }[] })?.results ?? [])
@@ -204,7 +195,7 @@ export async function icpToUnifiedFilters(
   ].filter(Boolean).join("\n");
 
   const model = await getClientModel(db, clientId);
-  const message = await anthropic().messages.create({
+  const message = await callClaude("pros_fit_icp_filtros", {
     model,
     max_tokens: 1500,
     temperature: 0,
@@ -216,8 +207,7 @@ Reglas:
     tools: [ICP_FILTERS_TOOL],
     tool_choice: { type: "tool", name: ICP_FILTERS_TOOL.name },
     messages: [{ role: "user", content: `<icp>\n${icpText}\n</icp>\n\n<filtros_disponibles>\n${lines}\n</filtros_disponibles>` }],
-  });
-  void logAiUsage({ clientId, functionName: "portal_wishlist_icp_filters", model, inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens });
+  }, { clientId });
 
   const block = message.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
   const raw = (block?.input ?? {}) as Record<string, unknown>;

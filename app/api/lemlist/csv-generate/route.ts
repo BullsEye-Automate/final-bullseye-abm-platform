@@ -284,7 +284,9 @@ export async function POST(req: NextRequest) {
           if (!resolvedSegmentId) {
             const routing = await routeContactToSegment(
               { firstName: c.firstName, lastName: c.lastName, jobTitle: c.jobTitle, companyName: c.companyName, industry: c.industry, companySize: c.companySize },
-              enrichedSegments
+              enrichedSegments,
+              userId,
+              client_id
             );
             resolvedSegmentId   = routing.segmentId;
             resolvedSegmentName = routing.segmentName;

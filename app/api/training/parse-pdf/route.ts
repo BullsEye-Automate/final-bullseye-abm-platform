@@ -1,14 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { callClaude } from "@/lib/claude";
 import { getUserIdFromRequest, supabaseAdmin } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 // Los PDFs grandes pueden tardar; ampliar timeout en Vercel
 export const maxDuration = 60;
-
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const BUCKET = "training-files";
 
@@ -19,12 +16,15 @@ export async function POST(req: NextRequest) {
   let base64 = "";
   let isPdf = true;
   let plainText: string | null = null;
+  // Cliente de la pantalla de entrenamiento (solo para registrar el costo)
+  let clientId: string | null = null;
 
   try {
     if (contentType.includes("application/json")) {
       // Flujo alternativo: el archivo ya fue subido a Supabase Storage desde el browser
       const body = await req.json();
-      const { storage_path } = body as { storage_path?: string };
+      const { storage_path, client_id } = body as { storage_path?: string; client_id?: string };
+      clientId = client_id || null;
       if (!storage_path) return NextResponse.json({ error: "storage_path requerido" }, { status: 400 });
 
       const db = supabaseAdmin();
@@ -46,6 +46,7 @@ export async function POST(req: NextRequest) {
       // Flujo original: archivo enviado directamente como form-data (archivos < 4.5MB)
       const formData = await req.formData();
       const file = formData.get("file") as File | null;
+      clientId = (formData.get("client_id") as string | null) || null;
       if (!file) return NextResponse.json({ error: "No se recibió archivo" }, { status: 400 });
 
       isPdf = file.name.toLowerCase().endsWith(".pdf") || file.type === "application/pdf";
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ text: plainText.trim(), pages: 1 });
     }
 
-    const response = await anthropic.messages.create({
+    const response = await callClaude("cont_entrenamiento_pdf", {
       model: "claude-haiku-4-5-20251001",
       max_tokens: 8000,
       messages: [
@@ -85,15 +86,8 @@ export async function POST(req: NextRequest) {
           ],
         },
       ],
-    });
+    }, { clientId, userId, units: 1 });
 
-    void logAiUsage({
-      userId,
-      functionName: "training_parse_pdf",
-      model: "claude-haiku-4-5-20251001",
-      inputTokens: response.usage.input_tokens,
-      outputTokens: response.usage.output_tokens,
-    });
 
     const text = response.content
       .filter((b) => b.type === "text")
