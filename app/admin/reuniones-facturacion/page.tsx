@@ -86,8 +86,8 @@ export default function ReunionesFacturacionPage() {
         <label className="flex flex-col gap-1 text-xs text-ink-muted">Marca
           <select className="input" value={mark} onChange={(e) => setMark(e.target.value as Mark)}>
             <option value="alguna">Comisionables o por facturar</option>
-            <option value="com">Solo comisionables</option>
-            <option value="fac">Solo por facturar</option>
+            <option value="com">Solo comisionables (SDR)</option>
+            <option value="fac">Solo por facturar (cliente)</option>
             <option value="todas">Todas las reuniones</option>
           </select>
         </label>
@@ -111,7 +111,7 @@ export default function ReunionesFacturacionPage() {
             <h2 className="text-base font-semibold px-4 pt-4 pb-2">Por cliente · {label(month)}</h2>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="text-xs text-ink-muted bg-[#FAF9FD]"><tr><Th>Cliente</Th><Th n>Reuniones</Th><Th n>Realizadas</Th><Th n>Comisionables</Th><Th n>Por facturar</Th></tr></thead>
+                <thead className="text-xs text-ink-muted bg-[#FAF9FD]"><tr><Th>Cliente</Th><Th n>Reuniones</Th><Th n>Realizadas</Th><Th n>Comisionables (SDR)</Th><Th n>Por facturar (cliente)</Th></tr></thead>
                 <tbody>
                   {clients.map(([c, x]) => (
                     <tr key={c} className={`border-t hover:bg-black/[0.02] cursor-pointer ${cl === c ? "bg-brand/5" : ""}`} onClick={() => setCl(cl === c ? "" : c)}>
@@ -131,7 +131,7 @@ export default function ReunionesFacturacionPage() {
             <h2 className="text-base font-semibold px-4 pt-4 pb-2">Detalle{cl ? ` · ${cl}` : ""} ({list.length.toLocaleString("es-CL")})</h2>
             <div className="overflow-auto max-h-[600px]">
               <table className="w-full text-sm">
-                <thead className="text-xs text-ink-muted bg-[#FAF9FD] sticky top-0"><tr><Th>Fecha</Th><Th>Cliente</Th><Th>Empresa</Th><Th>Contacto</Th><Th>SDR</Th><Th>Realizado</Th><Th>Oportunidad</Th><Th>Comisionable</Th><Th>Por facturar</Th></tr></thead>
+                <thead className="text-xs text-ink-muted bg-[#FAF9FD] sticky top-0"><tr><Th>Fecha</Th><Th>Cliente</Th><Th>Empresa</Th><Th>Contacto</Th><Th>SDR</Th><Th>Realizado</Th><Th>Oportunidad</Th><Th>Comisionable (SDR)</Th><Th>Por facturar (cliente)</Th></tr></thead>
                 <tbody>
                   {list.map((r) => (
                     <tr key={r.id} className="border-t align-top">
