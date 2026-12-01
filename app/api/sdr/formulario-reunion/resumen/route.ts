@@ -3,7 +3,9 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { generateMeetingSummary, type SummaryInput } from "@/lib/formularioReunion/summary";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 90;
+// Hasta 5 min: con varias búsquedas web la IA puede pasar de 90 s (antes el
+// tope era 90 s y la función se cortaba).
+export const maxDuration = 300;
 
 // Resumen enriquecido con IA para el mensaje de WhatsApp del Formulario de
 // reuniones (lib/formularioReunion/summary.ts). Requiere sesión (middleware).
