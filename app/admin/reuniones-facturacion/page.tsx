@@ -2,6 +2,7 @@
 
 import { createContext, Fragment, useContext, useEffect, useMemo, useState } from "react";
 import { IconLoader2, IconReceipt } from "@tabler/icons-react";
+import { tariffFor, type Money, type Tariff } from "@/lib/finanzas/tarifas";
 
 // Sistema → Reuniones a facturar (dic-2026, pedido de BullsEye): solo para
 // Colomba, Cote, Ingri, Robin y las líderes (lib/finanzas/access.ts); todas
@@ -12,6 +13,8 @@ type Row = {
   sdr: string; realizado: string; oportunidad: string; origen: string;
   com: boolean; comBy: string | null; comAt: string | null;
   fac: boolean; facBy: string | null; facAt: string | null;
+  // Simplex: tramo, UF sugerida (tramo + cargo) y UF elegida a mano
+  sx?: { tramo: string | null; pais: string; sug: number | null; why: string; man: number | null; manBy: string | null; manAt: string | null };
 };
 type Mark = "todas" | "alguna" | "com" | "fac" | "sin_com" | "sin_fac";
 type Kind = "com" | "fac";
@@ -75,6 +78,112 @@ function BulkButtons({ rows }: { rows: Row[] }) {
       {ed.canFac && one("fac", "Por facturar (cliente)")}
       <span className="text-xs text-ink-muted">Aplica a las {rows.length} reuniones de esta lista.</span>
     </div>
+  );
+}
+
+type TariffRow = Tariff & { extrasQty: number; extrasBy: string | null; extrasAt: string | null };
+const fmtMoney = (m: { amt: number; cur: string }) => `${m.cur === "USD" ? "US$" : ""}${m.amt.toLocaleString("es-CL", { maximumFractionDigits: 2 })}${m.cur === "UF" ? " UF" : ""}`;
+const sumByCur = (xs: Money[]) => { const o: Record<string, number> = {}; for (const x of xs) o[x.cur] = (o[x.cur] ?? 0) + x.amt; return o; };
+const fmtTotals = (o: Record<string, number>) => Object.entries(o).filter(([, v]) => v).map(([cur, amt]) => fmtMoney({ amt, cur })).join(" + ") || "—";
+
+// Cobro del mes por cliente: fee + variable × reuniones «Por facturar» +
+// extras × cantidad ingresada a mano (tarifas en lib/finanzas/tarifas.ts).
+// Simplex: cada reunión por facturar vale lo elegido a mano o lo sugerido por
+// tramo SII + cargo (México = tramo 13).
+function CobroSection({ rows, tariffs, month, monthLabel, canEdit, onExtras, onSimplex, busy }: {
+  rows: Row[]; tariffs: TariffRow[]; month: string; monthLabel: string; canEdit: boolean; busy: boolean;
+  onExtras: (key: string, qty: number) => void; onSimplex: (id: string, uf: number | null) => void;
+}) {
+  const [openSx, setOpenSx] = useState(false);
+  const byKey = new Map<string, Row[]>();
+  for (const r of rows) { const t = tariffFor(r.cliente); if (t && r.fac) byKey.set(t.key, [...(byKey.get(t.key) ?? []), r]); }
+  const lines = tariffs.map((t) => {
+    const fac = byKey.get(t.key) ?? [];
+    let variable: Money | null = null; let pending = 0;
+    if (t.variable === "simplex") {
+      let amt = 0;
+      for (const r of fac) { const v = r.sx?.man ?? r.sx?.sug; if (v == null) pending++; else amt += v; }
+      variable = { amt, cur: "UF" };
+    } else if (t.variable) variable = { amt: t.variable.amt * fac.length, cur: t.variable.cur };
+    const extras: Money | null = t.extra ? { amt: t.extra.amt * t.extrasQty, cur: t.extra.cur } : null;
+    const total = sumByCur([t.fee, ...(variable ? [variable] : []), ...(extras ? [extras] : [])]);
+    return { t, fac, variable, extras, total, pending };
+  });
+  const grand: Record<string, number> = {};
+  for (const l of lines) for (const [c, v] of Object.entries(l.total)) grand[c] = (grand[c] ?? 0) + v;
+  const sxRows = (byKey.get("Simplex") ?? []).slice().sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const sxPending = lines.find((l) => l.t.variable === "simplex")?.pending ?? 0;
+  return (
+    <section className="card p-0 overflow-hidden">
+      <div className="px-4 pt-4 pb-2">
+        <h2 className="text-base font-semibold">Cobro del mes · {monthLabel}</h2>
+        <p className="text-xs text-ink-muted">Fee mensual + variable × reuniones marcadas «Por facturar» (por fecha de la reunión) + extras ingresados a mano. Montos en UF y USD por separado (sin conversión). Para cambiar una tarifa hay que editar <code>lib/finanzas/tarifas.ts</code>.</p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-xs text-ink-muted bg-[#FAF9FD]"><tr><Th>Cliente</Th><Th n>Fee mensual</Th><Th n>Variable por reunión</Th><Th n>Por facturar</Th><Th n>Variable del mes</Th><Th n>Extras</Th><Th n>Cobro del mes</Th></tr></thead>
+          <tbody>
+            {lines.map(({ t, fac, variable, extras, total, pending }) => (
+              <tr key={t.key} className="border-t align-top">
+                <td className="px-3 py-2 font-medium">{t.key}</td>
+                <Td n>{fmtMoney(t.fee)}</Td>
+                <Td n>{t.variable === "simplex" ? <button type="button" className="text-brand hover:underline" onClick={() => setOpenSx((v) => !v)}>1 – 2 UF según tramo y cargo {openSx ? "▾" : "▸"}</button> : t.variable ? fmtMoney(t.variable) : "—"}</Td>
+                <Td n>{t.variable ? fac.length : "—"}</Td>
+                <td className="px-3 py-2 text-right tabular-nums">{variable ? fmtMoney(variable) : "—"}{pending > 0 && <div className="text-xs text-warning-fg">{pending} sin tarifa: elegir abajo</div>}</td>
+                <td className="px-3 py-2 text-right">
+                  {t.extra ? (
+                    <div className="inline-flex flex-col items-end gap-0.5">
+                      <span className="inline-flex items-center gap-1.5">
+                        {canEdit ? <input type="number" min={0} step={1} className="input w-16 text-right py-1" defaultValue={t.extrasQty} key={`${month}-${t.key}-${t.extrasQty}`} disabled={busy}
+                          onBlur={(e) => { const q = Number(e.target.value); if (Number.isFinite(q) && q >= 0 && q !== t.extrasQty) onExtras(t.key, q); }} /> : <span className="tabular-nums">{t.extrasQty}</span>}
+                        <span className="text-xs text-ink-muted">× {fmtMoney(t.extra)}</span>
+                      </span>
+                      {extras && extras.amt > 0 && <span className="tabular-nums">{fmtMoney(extras)}</span>}
+                      {t.extrasBy && <span className="text-[11px] text-ink-muted">{t.extrasBy} · {atCL(t.extrasAt)}</span>}
+                    </div>
+                  ) : "—"}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums font-semibold text-brand whitespace-nowrap">{fmtTotals(total)}</td>
+              </tr>
+            ))}
+            <tr className="border-t bg-[#FAF9FD] font-semibold"><td className="px-3 py-2" colSpan={6}>Total del mes</td><td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{fmtTotals(grand)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      {(openSx || sxPending > 0) && (
+        <div className="px-4 py-3 border-t bg-brand/[0.03] space-y-2">
+          <div className="text-sm font-semibold">Simplex · reuniones por facturar ({sxRows.length})</div>
+          <p className="text-xs text-ink-muted">Chile, tramo 12: GG 2 UF · CMO 1,5 UF · Head / Jefatura / Subgerente 1 UF. Chile, tramo 13: Gerente y subgerente 2 UF · Champion (jefe) 1 UF. México: siempre la regla del tramo 13. El tramo SII sale del informe de Pulso ABM de Simplex; la sugerencia se puede cambiar a mano.</p>
+          {sxRows.length ? (
+            <table className="w-full text-xs bg-white rounded-lg overflow-hidden border">
+              <thead className="text-ink-muted bg-[#FAF9FD]"><tr><Th>Fecha</Th><Th>Empresa</Th><Th>Contacto</Th><Th>País</Th><Th>Tramo SII</Th><Th>Sugerido</Th><Th>Se cobra</Th></tr></thead>
+              <tbody>
+                {sxRows.map((r) => (
+                  <tr key={r.id} className="border-t align-top">
+                    <td className="px-3 py-1.5 whitespace-nowrap">{fmtDay(r.fecha)}</td>
+                    <td className="px-3 py-1.5 font-medium">{r.empresa || "—"}</td>
+                    <td className="px-3 py-1.5">{r.contacto || "—"}{r.cargo && <div className="text-ink-muted">{r.cargo}</div>}</td>
+                    <td className="px-3 py-1.5">{r.sx?.pais || "—"}</td>
+                    <td className="px-3 py-1.5">{r.sx?.tramo || "—"}</td>
+                    <td className="px-3 py-1.5" title={r.sx?.why}>{r.sx?.sug != null ? `${r.sx.sug.toLocaleString("es-CL")} UF` : <span className="text-warning-fg">Sin sugerencia</span>}<div className="text-ink-muted">{r.sx?.why}</div></td>
+                    <td className="px-3 py-1.5">
+                      {canEdit ? (
+                        <select className="input py-1" value={r.sx?.man == null ? "" : String(r.sx.man)} disabled={busy}
+                          onChange={(e) => onSimplex(r.id, e.target.value === "" ? null : Number(e.target.value))}>
+                          <option value="">{r.sx?.sug != null ? `Sugerido (${r.sx.sug.toLocaleString("es-CL")} UF)` : "Elegir…"}</option>
+                          <option value="2">2 UF</option><option value="1.5">1,5 UF</option><option value="1">1 UF</option><option value="0">No se cobra</option>
+                        </select>
+                      ) : <span>{(r.sx?.man ?? r.sx?.sug) != null ? `${(r.sx?.man ?? r.sx?.sug)!.toLocaleString("es-CL")} UF` : "—"}</span>}
+                      {r.sx?.manBy && <div className="text-[11px] text-ink-muted">{r.sx.manBy} · {atCL(r.sx.manAt)}</div>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <p className="text-xs text-ink-muted">Sin reuniones de Simplex marcadas «Por facturar» en el mes.</p>}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -172,6 +281,7 @@ export default function ReunionesFacturacionPage() {
   const [q, setQ] = useState("");
   const [onlyDone, setOnlyDone] = useState(false);
   const [can, setCan] = useState({ com: false, fac: false });
+  const [tariffs, setTariffs] = useState<TariffRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [markTouched, setMarkTouched] = useState(false);
@@ -183,6 +293,7 @@ export default function ReunionesFacturacionPage() {
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setRows(j.rows);
       setCan({ com: !!j.canCom, fac: !!j.canFac });
+      setTariffs(j.tariffs ?? []);
       // Quien aprueba parte viendo todas las reuniones (para marcar las que faltan)
       if ((j.canCom || j.canFac) && !markTouched) setMark("todas");
     }).catch((e) => setErr((e as Error).message));
@@ -207,6 +318,24 @@ export default function ReunionesFacturacionPage() {
     } catch (e) { setSaveErr((e as Error).message); } finally { setBusy(false); }
   };
 
+  // Extras del mes y UF de Simplex (se guardan al instante)
+  const saveCobro = async (body: Record<string, unknown>) => {
+    setBusy(true); setSaveErr(null);
+    try {
+      const r = await fetch("/api/finanzas/reuniones", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+      return j;
+    } catch (e) { setSaveErr((e as Error).message); return null; } finally { setBusy(false); }
+  };
+  const onExtras = async (key: string, qty: number) => {
+    const j = await saveCobro({ action: "extras", month, key, qty });
+    if (j) setTariffs((ts) => ts.map((t) => (t.key === key ? { ...t, extrasQty: j.qty, extrasBy: j.by, extrasAt: j.at } : t)));
+  };
+  const onSimplex = async (id: string, uf: number | null) => {
+    const j = await saveCobro({ action: "simplex", id, uf });
+    if (j) setRows((prev) => prev && prev.map((x) => (x.id === id && x.sx ? { ...x, sx: { ...x.sx, man: j.uf, manBy: uf === null ? null : j.by, manAt: uf === null ? null : j.at } } : x)));
+  };
   const label = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
   const all = rows ?? [];
   const sdrOf = (r: Row) => r.sdr || "Sin SDR";
@@ -267,6 +396,7 @@ export default function ReunionesFacturacionPage() {
             ))}
           </div>
 
+          {tariffs.length > 0 && <CobroSection rows={all} tariffs={tariffs} month={month} monthLabel={label(month)} canEdit={can.fac} busy={busy} onExtras={onExtras} onSimplex={onSimplex} />}
           <GroupTable title={`Por cliente · ${label(month)}`} col="Cliente" groups={clients} tot={tot} rows={all} keyOf={(r) => r.cliente} passes={passes} other={sdrOf} otherLabel="SDR" />
           <GroupTable title={`Por SDR · ${label(month)}`} col="SDR" groups={sdrs} tot={tot} rows={all} keyOf={sdrOf} passes={passes} other={(r) => r.cliente} otherLabel="Cliente" />
 
