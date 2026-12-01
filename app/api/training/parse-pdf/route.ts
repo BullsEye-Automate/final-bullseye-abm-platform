@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callClaude, HAIKU_MODEL } from "@/lib/claude";
+import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 import { getUserIdFromRequest, supabaseAdmin } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
     }
 
     const response = await callClaude("cont_entrenamiento_pdf", {
-      model: HAIKU_MODEL,
+      model: CLAUDE_MODEL,
       max_tokens: 8000,
       messages: [
         {
@@ -104,7 +104,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ text, pages: 1 });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "error desconocido";
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[parse-pdf] error:", message);
     return NextResponse.json({ error: `No se pudo procesar el PDF: ${message}` }, { status: 422 });
   }
 }
