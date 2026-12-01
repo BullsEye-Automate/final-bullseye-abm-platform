@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { IconLoader2, IconReceipt } from "@tabler/icons-react";
 
 // Sistema → Reuniones a facturar (dic-2026, pedido de BullsEye): solo para
@@ -29,6 +29,82 @@ function Badge({ on, by, at }: { on: boolean; by: string | null; at: string | nu
     : <span title={title} className="text-ink-muted">No</span>;
 }
 
+type Agg = { total: number; realizadas: number; com: number; fac: number };
+function groupBy(rows: Row[], key: (r: Row) => string): [string, Agg][] {
+  const m = new Map<string, Agg>();
+  for (const r of rows) {
+    const k = key(r);
+    const x = m.get(k) ?? { total: 0, realizadas: 0, com: 0, fac: 0 };
+    x.total++; if (norm(r.realizado) === "si") x.realizadas++; if (r.com) x.com++; if (r.fac) x.fac++;
+    m.set(k, x);
+  }
+  return [...m.entries()].sort((a, b) => (b[1].fac + b[1].com) - (a[1].fac + a[1].com) || b[1].total - a[1].total || a[0].localeCompare(b[0]));
+}
+
+// Tabla agrupada (por cliente o por SDR): al hacer clic en una fila se
+// despliegan debajo sus reuniones (con la marca y la búsqueda elegidas).
+function GroupTable({ title, col, groups, tot, rows, keyOf, passes, other, otherLabel }: {
+  title: string; col: string; groups: [string, Agg][]; tot: Agg; rows: Row[];
+  keyOf: (r: Row) => string; passes: (r: Row) => boolean; other: (r: Row) => string; otherLabel: string;
+}) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (k: string) => setOpen((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  return (
+    <section className="card p-0 overflow-hidden">
+      <h2 className="text-base font-semibold px-4 pt-4 pb-1">{title}</h2>
+      <p className="text-xs text-ink-muted px-4 pb-2">Haz clic en una fila para ver sus reuniones.</p>
+      <div className="overflow-x-auto max-h-[700px] overflow-y-auto">
+        <table className="w-full text-sm">
+          <thead className="text-xs text-ink-muted bg-[#FAF9FD] sticky top-0"><tr><Th>{col}</Th><Th n>Reuniones</Th><Th n>Realizadas</Th><Th n>Comisionables (SDR)</Th><Th n>Por facturar (cliente)</Th></tr></thead>
+          <tbody>
+            {groups.map(([c, x]) => {
+              const isOpen = open.has(c);
+              const mine = isOpen ? rows.filter((r) => keyOf(r) === c && passes(r)) : [];
+              return (
+                <Fragment key={c}>
+                  <tr className={`border-t hover:bg-black/[0.02] cursor-pointer ${isOpen ? "bg-brand/5" : ""}`} onClick={() => toggle(c)}>
+                    <td className="px-3 py-2 font-medium"><span className="inline-block w-4 text-ink-muted">{isOpen ? "▾" : "▸"}</span>{c}</td>
+                    <Td n>{x.total}</Td><Td n>{x.realizadas}</Td><Td n b>{x.com}</Td><Td n b>{x.fac}</Td>
+                  </tr>
+                  {isOpen && (
+                    <tr className="bg-brand/[0.03]">
+                      <td colSpan={5} className="px-3 pb-3 pt-1">
+                        {mine.length ? (
+                          <table className="w-full text-xs bg-white rounded-lg overflow-hidden border">
+                            <thead className="text-ink-muted bg-[#FAF9FD]"><tr><Th>Fecha</Th><Th>{otherLabel}</Th><Th>Empresa</Th><Th>Contacto</Th><Th>Realizado</Th><Th>Oportunidad</Th><Th>Comisionable (SDR)</Th><Th>Por facturar (cliente)</Th></tr></thead>
+                            <tbody>
+                              {mine.map((r) => (
+                                <tr key={r.id} className="border-t align-top">
+                                  <td className="px-3 py-1.5 whitespace-nowrap">{fmtDay(r.fecha)}{r.hora ? ` · ${r.hora}` : ""}</td>
+                                  <td className="px-3 py-1.5">{other(r)}</td>
+                                  <td className="px-3 py-1.5 font-medium">{r.empresa || "—"}</td>
+                                  <td className="px-3 py-1.5">{r.contacto || "—"}{r.cargo && <div className="text-ink-muted">{r.cargo}</div>}</td>
+                                  <td className="px-3 py-1.5">{r.realizado || "—"}</td>
+                                  <td className="px-3 py-1.5">{r.oportunidad || "—"}</td>
+                                  <td className="px-3 py-1.5"><Badge on={r.com} by={r.comBy} at={r.comAt} /></td>
+                                  <td className="px-3 py-1.5"><Badge on={r.fac} by={r.facBy} at={r.facAt} /></td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        ) : <p className="text-xs text-ink-muted py-2">Sin reuniones con la marca y búsqueda elegidas (cambia «Marca» a «Todas las reuniones» para verlas todas).</p>}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+            {!groups.length && <tr><td colSpan={5} className="px-3 py-4 text-ink-muted">Sin reuniones en el mes.</td></tr>}
+            {groups.length > 1 && (
+              <tr className="border-t bg-[#FAF9FD] font-semibold"><td className="px-3 py-2">Total</td><Td n>{tot.total}</Td><Td n>{tot.realizadas}</Td><Td n>{tot.com}</Td><Td n>{tot.fac}</Td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export default function ReunionesFacturacionPage() {
   const months = useMemo(() => {
     const out: string[] = [];
@@ -41,6 +117,7 @@ export default function ReunionesFacturacionPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [cl, setCl] = useState("");
+  const [sd, setSd] = useState("");
   const [mark, setMark] = useState<Mark>("alguna");
   const [q, setQ] = useState("");
 
@@ -55,18 +132,15 @@ export default function ReunionesFacturacionPage() {
 
   const label = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
   const all = rows ?? [];
-  const byClient = new Map<string, { total: number; realizadas: number; com: number; fac: number }>();
-  for (const r of all) {
-    const x = byClient.get(r.cliente) ?? { total: 0, realizadas: 0, com: 0, fac: 0 };
-    x.total++; if (norm(r.realizado) === "si") x.realizadas++; if (r.com) x.com++; if (r.fac) x.fac++;
-    byClient.set(r.cliente, x);
-  }
-  const clients = [...byClient.entries()].sort((a, b) => (b[1].fac + b[1].com) - (a[1].fac + a[1].com) || a[0].localeCompare(b[0]));
+  const sdrOf = (r: Row) => r.sdr || "Sin SDR";
+  const clients = groupBy(all, (r) => r.cliente);
+  const sdrs = groupBy(all, sdrOf);
   const qn = norm(q);
-  const list = all.filter((r) =>
-    (!cl || r.cliente === cl) &&
+  // Marca y búsqueda (sin cliente ni SDR): lo usan las reuniones que se despliegan en cada fila
+  const passes = (r: Row) =>
     (mark === "todas" || (mark === "alguna" && (r.com || r.fac)) || (mark === "com" && r.com) || (mark === "fac" && r.fac)) &&
-    (!qn || norm(`${r.empresa} ${r.contacto} ${r.sdr}`).includes(qn)));
+    (!qn || norm(`${r.empresa} ${r.contacto} ${r.sdr}`).includes(qn));
+  const list = all.filter((r) => (!cl || r.cliente === cl) && (!sd || sdrOf(r) === sd) && passes(r));
   const tot = { total: all.length, realizadas: all.filter((r) => norm(r.realizado) === "si").length, com: all.filter((r) => r.com).length, fac: all.filter((r) => r.fac).length };
 
   return (
@@ -82,6 +156,9 @@ export default function ReunionesFacturacionPage() {
         </label>
         <label className="flex flex-col gap-1 text-xs text-ink-muted">Cliente
           <select className="input min-w-[180px]" value={cl} onChange={(e) => setCl(e.target.value)}><option value="">Todos</option>{clients.map(([c]) => <option key={c} value={c}>{c}</option>)}</select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-ink-muted">SDR
+          <select className="input min-w-[180px]" value={sd} onChange={(e) => setSd(e.target.value)}><option value="">Todos</option>{[...sdrs.map(([c]) => c)].sort((a, b) => a.localeCompare(b)).map((c) => <option key={c} value={c}>{c}</option>)}</select>
         </label>
         <label className="flex flex-col gap-1 text-xs text-ink-muted">Marca
           <select className="input" value={mark} onChange={(e) => setMark(e.target.value as Mark)}>
@@ -107,28 +184,11 @@ export default function ReunionesFacturacionPage() {
             ))}
           </div>
 
-          <section className="card p-0 overflow-hidden">
-            <h2 className="text-base font-semibold px-4 pt-4 pb-2">Por cliente · {label(month)}</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="text-xs text-ink-muted bg-[#FAF9FD]"><tr><Th>Cliente</Th><Th n>Reuniones</Th><Th n>Realizadas</Th><Th n>Comisionables (SDR)</Th><Th n>Por facturar (cliente)</Th></tr></thead>
-                <tbody>
-                  {clients.map(([c, x]) => (
-                    <tr key={c} className={`border-t hover:bg-black/[0.02] cursor-pointer ${cl === c ? "bg-brand/5" : ""}`} onClick={() => setCl(cl === c ? "" : c)}>
-                      <td className="px-3 py-2 font-medium">{c}</td><Td n>{x.total}</Td><Td n>{x.realizadas}</Td><Td n b>{x.com}</Td><Td n b>{x.fac}</Td>
-                    </tr>
-                  ))}
-                  {!clients.length && <tr><td colSpan={5} className="px-3 py-4 text-ink-muted">Sin reuniones en el mes.</td></tr>}
-                  {clients.length > 1 && (
-                    <tr className="border-t bg-[#FAF9FD] font-semibold"><td className="px-3 py-2">Total</td><Td n>{tot.total}</Td><Td n>{tot.realizadas}</Td><Td n>{tot.com}</Td><Td n>{tot.fac}</Td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <GroupTable title={`Por cliente · ${label(month)}`} col="Cliente" groups={clients} tot={tot} rows={all} keyOf={(r) => r.cliente} passes={passes} other={sdrOf} otherLabel="SDR" />
+          <GroupTable title={`Por SDR · ${label(month)}`} col="SDR" groups={sdrs} tot={tot} rows={all} keyOf={sdrOf} passes={passes} other={(r) => r.cliente} otherLabel="Cliente" />
 
           <section className="card p-0 overflow-hidden">
-            <h2 className="text-base font-semibold px-4 pt-4 pb-2">Detalle{cl ? ` · ${cl}` : ""} ({list.length.toLocaleString("es-CL")})</h2>
+            <h2 className="text-base font-semibold px-4 pt-4 pb-2">Detalle{cl ? ` · ${cl}` : ""}{sd ? ` · ${sd}` : ""} ({list.length.toLocaleString("es-CL")})</h2>
             <div className="overflow-auto max-h-[600px]">
               <table className="w-full text-sm">
                 <thead className="text-xs text-ink-muted bg-[#FAF9FD] sticky top-0"><tr><Th>Fecha</Th><Th>Cliente</Th><Th>Empresa</Th><Th>Contacto</Th><Th>SDR</Th><Th>Realizado</Th><Th>Oportunidad</Th><Th>Comisionable (SDR)</Th><Th>Por facturar (cliente)</Th></tr></thead>
