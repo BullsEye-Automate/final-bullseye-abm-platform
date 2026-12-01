@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callClaude } from "@/lib/claude";
+import { callClaude, HAIKU_MODEL } from "@/lib/claude";
 import { getUserIdFromRequest, supabaseAdmin } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
     }
 
     const response = await callClaude("cont_entrenamiento_pdf", {
-      model: "claude-haiku-4-5-20251001",
+      model: HAIKU_MODEL,
       max_tokens: 8000,
       messages: [
         {
