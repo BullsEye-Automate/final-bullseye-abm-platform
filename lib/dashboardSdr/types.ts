@@ -90,6 +90,7 @@ export type SdrIndexRow = {
 export type SdrDashboardResponse = {
   generated: string;
   today: string;
+  month?: string;      // mes de las metas, reuniones y llamadas (YYYY-MM; por defecto el de hoy)
   me: { key: string | null; name: string | null; canEditAll?: boolean; canBill?: boolean }; // canBill = ve y marca «Reunión comisionable» // SDR de la sesión (por correo); canEditAll = líder / Ingri
   index: SdrIndexRow[];
   cells: string[];                                         // líderes de célula

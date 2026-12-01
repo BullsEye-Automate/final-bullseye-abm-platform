@@ -73,6 +73,15 @@ export function monthProgress(today: string) {
   const elapsed = businessDaysBetween(`${month}-01`, today).length;
   return { elapsed, total, share: total ? elapsed / total : 0 };
 }
+// Mes elegido (dic-2026, pedido de BullsEye: ver cómo cerraron los SDR el mes
+// pasado): para un mes ya cerrado el «hoy» de la meta es su último día (todos
+// los días hábiles transcurridos); para el mes en curso, hoy.
+export function monthRef(today: string, month?: string | null): string {
+  const cur = today.slice(0, 7);
+  if (!month || month >= cur) return today;
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}
 export function goalStatus(goal: number | null, done: number, share: number) {
   if (!goal) return { pct: null as number | null, expected: null as number | null, pace: "none" as Pace };
   const expected = Math.round(goal * share * 10) / 10;
@@ -94,11 +103,13 @@ export type FixItem = { kind: FixKind; coId: string; ctHs?: string; who: string;
 export type Analysis = ReturnType<typeof analyze>;
 
 // client: "" = todos los clientes
-export function analyze(slice: SdrSlice, today: string, client = "") {
+// month: mes de las reuniones, la meta y las llamadas (por defecto el de hoy).
+// La cartera y «Por corregir» son siempre el estado actual.
+export function analyze(slice: SdrSlice, today: string, client = "", monthArg?: string) {
   const companies = slice.companies.filter((c) => !client || c.c === client);
   const contacts = slice.contacts.filter((k) => !client || k.c === client);
   const meetings = slice.meetings.filter((m) => !client || m.c === client);
-  const month = today.slice(0, 7);
+  const month = monthArg && monthArg < today.slice(0, 7) ? monthArg : today.slice(0, 7);
   const coById = new Map(companies.map((c) => [c.id, c]));
   const group = new Map(companies.map((c) => [c.id, companyGroup(c.st)]));
 
@@ -151,7 +162,7 @@ export function analyze(slice: SdrSlice, today: string, client = "") {
   const withMtg = (cs: SdrCompany[]) => cs.filter((c) => group.get(c.id) === "reunion" || c.msch > 0).length;
 
   // Por cliente
-  const prog = monthProgress(today);
+  const prog = monthProgress(monthRef(today, month));
   // Clientes del SDR: con empresas, contactos o reuniones en Pulso, o con meta en Asignación
   const clients = [...new Set([...companies.map((c) => c.c), ...contacts.map((k) => k.c), ...meetings.map((m) => m.c),
     ...Object.keys(slice.goals).filter((c) => !client || c === client)])].sort();
@@ -231,8 +242,8 @@ export function analyze(slice: SdrSlice, today: string, client = "") {
 }
 
 // Resumen por SDR para la vista de la líder
-export function summarize(slice: SdrSlice, today: string): SdrSummary {
-  const a = analyze(slice, today);
+export function summarize(slice: SdrSlice, today: string, month?: string): SdrSummary {
+  const a = analyze(slice, today, "", month);
   return {
     cos: a.totals.cos, unw: a.totals.unw,
     est: a.fixBy.est.length, seg: a.fixBy.seg.length, sta: a.fixBy.sta.length, reu: a.fixBy.reu.length, hs: a.fixBy.hs.length,
