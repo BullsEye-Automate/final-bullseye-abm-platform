@@ -29,12 +29,14 @@ import { IconUserPlus,
   IconMessageReply,
   IconRoad,
   IconCalendarPlus,
+  IconReceipt,
 } from "@tabler/icons-react";
 import { useClient, ALL_CLIENTS } from "@/lib/clientContext";
 import { useGeneration } from "@/lib/generationContext";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
-type Item = { href: string; label: string; icon: any; disabled?: boolean; also?: string[] };
+// gate: el ítem solo se muestra si /api/finanzas/reuniones?check=1 lo permite
+type Item = { href: string; label: string; icon: any; disabled?: boolean; also?: string[]; gate?: "finanzas" };
 type Section = { label: string; items: Item[] };
 
 const SECTIONS: Section[] = [
@@ -99,6 +101,8 @@ const SECTIONS: Section[] = [
       { href: "/configuracion/contexto",  label: "Contexto IA",      icon: IconFileText },
       { href: "/configuracion/icp",       label: "ICP",              icon: IconSettings },
       { href: "/admin/uso-ia",            label: "Uso de IA",        icon: IconChartBar },
+      // Solo Colomba y Cote (lib/finanzas/access.ts)
+      { href: "/admin/reuniones-facturacion", label: "Reuniones a facturar", icon: IconReceipt, gate: "finanzas" },
     ]
   },
   {
@@ -245,6 +249,10 @@ function ClientSelector() {
 export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const pathname = usePathname();
   const { isGenerating, genProgress, contacts } = useGeneration();
+  const [finanzas, setFinanzas] = useState(false);
+  useEffect(() => {
+    fetch("/api/finanzas/reuniones?check=1").then((r) => (r.ok ? r.json() : null)).then((j) => setFinanzas(!!j?.allowed)).catch(() => {});
+  }, []);
 
   async function handleLogout() {
     await supabaseBrowser().auth.signOut();
@@ -285,7 +293,7 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
         {SECTIONS.map((section) => (
           <div key={section.label}>
             <div className="sb-section-label">{section.label}</div>
-            {section.items.map((item) => {
+            {section.items.filter((item) => !item.gate || finanzas).map((item) => {
               const active = pathname?.startsWith(item.href) || !!item.also?.some((p) => pathname?.startsWith(p));
               const Icon = item.icon;
               if (item.disabled) {

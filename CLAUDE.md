@@ -252,6 +252,10 @@ Primer ítem del menú SDR (nov-2026, diseño aprobado por BullsEye a partir de 
 - **Diagnóstico «¿Falta una SDR o un cliente?»** (plegable bajo las vistas): clientes activos sin informe de Pulso, clientes con informe pero sin Status Cliente = Activo, y valores de SDR de HubSpot que no quedan en una SDR activa (cliente, valor, cómo se interpreta, motivo, empresas y contactos). Para un apodo nuevo, agregarlo en `PERSON_NICKNAMES` (`lib/celulasSdr/sheets.ts`).
 - **Caché:** se calcula una vez para todos los SDR y se guarda por SDR en `allo_response_cache` (`dashboard_sdr:v15:<día>:index` con el resumen de cada SDR y las células, y `…:sdr:<clave>`, 3 h); "Actualizar" = `?fresh=1`. API con sesión `GET /api/sdr/dashboard?sdr=<clave>`.
 
+### Reuniones a facturar (Sistema, `/admin/reuniones-facturacion`, dic-2026)
+
+Pedido de BullsEye: vista **solo para Colomba (finanzas) y Cote Karmy** con las reuniones del mes (por fecha de la reunión, todos los clientes) y sus dos marcas: «Reunión comisionable» (Dashboard SDR, `dashboard_sdr_facturar:`) y «Por facturar» al cliente (Pulso ABM, `pulso_facturar:`), con quién y cuándo. Solo lectura (las marcas se siguen haciendo donde estaban). KPIs, tabla por cliente, detalle con filtros de mes (12 meses), cliente, marca y búsqueda. Sin teléfono ni correo del prospecto. Acceso en `lib/finanzas/access.ts` (`canSeeFinanzas`; por defecto cruiz@ —deducido, confirmar— y jkarmy@; `FINANZAS_REUNIONES_EMAILS` reemplaza la lista). API con sesión `GET /api/finanzas/reuniones?month=` (403 al resto); el menú pide `?check=1` y solo muestra el ítem (`gate: "finanzas"` en `Sidebar.tsx`) si corresponde.
+
 ### Formulario de reuniones (`/sdr/formulario-reunion`, nov-2026)
 
 El formulario con que los SDR registran una reunión nueva o actualizan una pendiente (antes solo en GitHub Pages: https://bullseye-automate.github.io/Hubspot-y-SDR-Dashboard/, repo `Hubspot-y-SDR-Dashboard`, `docs/index.html`), ahora también en el menú SDR, debajo de Dashboard SDR. Mismo diseño y misma lógica: sigue escribiendo en la planilla de reuniones por su Apps Script (`SCRIPT_URL`); la app no toca la planilla.
