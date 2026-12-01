@@ -13,7 +13,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { IconAlertCircle, IconAlertTriangle, IconExternalLink, IconChevronDown, IconChevronRight, IconLoader2, IconRefresh, IconSearch, IconUserCircle, IconUsersGroup } from "@tabler/icons-react";
 import type { SdrCompany, SdrContact, SdrDashboardResponse, SdrIndexRow, SdrMeeting, SdrSlice } from "@/lib/dashboardSdr/types";
 import type { LiveResponse } from "@/lib/dashboardSdr/live";
-import { analyze, CO_GROUP_LABEL, CO_LISTS, companyList, FIX_KINDS, isPendingContact as isPendingContactUi, type CoList, goalStatus, monthProgress, type CoGroup, type FixKind, type Pace } from "@/lib/dashboardSdr/compute";
+import { analyze, monthRef, CO_GROUP_LABEL, CO_LISTS, companyList, FIX_KINDS, isPendingContact as isPendingContactUi, type CoList, goalStatus, monthProgress, type CoGroup, type FixKind, type Pace } from "@/lib/dashboardSdr/compute";
 import { STALE_BUSINESS_DAYS } from "@/lib/dashboardSdr/stale";
 import FichaDrawer from "./Ficha";
 import { ALLO_LINKS_HELP, callNow } from "./callNow";
@@ -80,14 +80,18 @@ export default function DashboardSdrPage() {
   const [fixTab, setFixTab] = useState<FixKind>("est");
   const [detTab, setDetTab] = useState<"empresas" | "contactos">("empresas");
   const [onlyFix, setOnlyFix] = useState(false);
+  // Mes de las metas, reuniones y llamadas ("" = el actual). Dic-2026, pedido de
+  // BullsEye: ver cómo cerraron los SDR el mes pasado.
+  const [month, setMonth] = useState("");
 
-  const load = useCallback(async (key: string, fresh = false) => {
+  const load = useCallback(async (key: string, fresh = false, m = "") => {
     setLoading(true);
     setError(null);
     try {
       const qs = new URLSearchParams();
       if (key) qs.set("sdr", key);
       if (fresh) qs.set("fresh", "1");
+      if (m) qs.set("month", m);
       const res = await fetch(`/api/sdr/dashboard?${qs}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
@@ -108,14 +112,24 @@ export default function DashboardSdrPage() {
     if (q.get("vista") === "celula") setView("celula");
     if (q.get("vista") === "listas") setView("listas");
     if (q.get("vista") === "facturacion") setView("facturacion");
-    load(q.get("sdr") ?? "");
+    const qm = q.get("mes") ?? "";
+    if (/^\d{4}-\d{2}$/.test(qm)) setMonth(qm);
+    load(q.get("sdr") ?? "", false, /^\d{4}-\d{2}$/.test(qm) ? qm : "");
   }, [load]);
 
-  const openSdr = (key: string) => { setView((v) => (v === "listas" || v === "dia" ? v : "sdr")); setClient(""); setSdr(key); load(key); window.scrollTo({ top: 0 }); };
+  const openSdr = (key: string) => { setView((v) => (v === "listas" || v === "dia" ? v : "sdr")); setClient(""); setSdr(key); load(key, false, month); window.scrollTo({ top: 0 }); };
+  const changeMonth = (m: string) => { setMonth(m); load(sdr, false, m); };
 
   const slice = data?.sdr ?? null;
   const today = data?.today ?? new Date().toISOString().slice(0, 10);
-  const A = useMemo(() => (slice ? analyze(slice, today, client) : null), [slice, today, client]);
+  const curMonth = today.slice(0, 7);
+  const selMonth = data?.month ?? curMonth;
+  const pastMonth = selMonth < curMonth;
+  const monthOpts = useMemo(() => Array.from({ length: 6 }, (_, i) => {
+    const [y, m] = curMonth.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1 - i, 1)).toISOString().slice(0, 7);
+  }), [curMonth]);
+  const A = useMemo(() => (slice ? analyze(slice, today, client, selMonth) : null), [slice, today, client, selMonth]);
   const allClients = useMemo(() => (slice ? analyze(slice, today).clients : []), [slice, today]);
   const myself = !!data?.me.key && data.me.key === slice?.key;
   // Cambiar status: el SDR en su propia cartera, o líder / Ingri en cualquiera
@@ -131,7 +145,7 @@ export default function DashboardSdrPage() {
       contacts: type === "contact" ? d.sdr.contacts.map((x) => (x.c === c && x.hs === hs ? { ...x, st } : x)) : d.sdr.contacts,
     } } : d)),
   };
-  const monthName = MONTHS_L[Number(today.slice(5, 7)) - 1];
+  const monthName = MONTHS_L[Number(selMonth.slice(5, 7)) - 1] + (selMonth.slice(0, 4) !== curMonth.slice(0, 4) ? ` ${selMonth.slice(0, 4)}` : "");
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -150,10 +164,18 @@ export default function DashboardSdrPage() {
         <div className="flex items-end gap-2 flex-wrap">
           <div role="tablist" aria-label="Vista" className="flex rounded-lg border bg-white p-0.5">
             {([["dia", "Mi día"], ["sdr", "Mi cartera"], ["listas", "Mis listas"], ["celula", "Célula"], ...(data?.me.canBill ? [["facturacion", "Comisionables"]] : [])] as [string, string][]).map(([v, l]) => (
-              <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v as typeof view)}
+              <button key={v} role="tab" aria-selected={view === v} onClick={() => { setView(v as typeof view); if ((v === "dia" || v === "listas") && pastMonth) changeMonth(""); }}
                 className={`px-3 py-1.5 rounded-md text-sm ${view === v ? "bg-brand text-white" : "text-ink-muted hover:text-ink"}`}>{l}</button>
             ))}
           </div>
+          {(view === "sdr" || view === "celula") && (
+            <label className="flex flex-col gap-1 text-xs text-ink-muted">
+              Mes
+              <select className="input min-w-[150px]" value={selMonth} onChange={(e) => changeMonth(e.target.value === curMonth ? "" : e.target.value)} disabled={!data || loading}>
+                {monthOpts.map((m) => <option key={m} value={m}>{MONTHS_L[Number(m.slice(5, 7)) - 1]} {m.slice(0, 4)}{m === curMonth ? " (en curso)" : ""}</option>)}
+              </select>
+            </label>
+          )}
           {(view === "sdr" || view === "listas" || view === "dia") && (
             <>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -175,7 +197,7 @@ export default function DashboardSdrPage() {
             </>
           )}
           <button
-            onClick={() => load(sdr, true)}
+            onClick={() => load(sdr, true, month)}
             disabled={loading}
             title="Vuelve a leer los informes de Pulso ABM"
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border hover:bg-black/5 transition disabled:opacity-50"
@@ -194,6 +216,14 @@ export default function DashboardSdrPage() {
       {loading && !data && (
         <div className="flex items-center justify-center py-16 text-ink-muted gap-2">
           <IconLoader2 size={18} className="animate-spin" /> Leyendo los informes de Pulso ABM de todos los clientes (la primera vez del día puede tardar un par de minutos)…
+        </div>
+      )}
+
+      {data && pastMonth && (view === "sdr" || view === "celula") && (
+        <div className="flex items-center gap-2 text-sm p-3 rounded-lg bg-warning-bg text-warning-fg border border-warning-bg">
+          <IconCalendarEvent size={16} className="shrink-0" />
+          <span>Estás viendo el cierre de <b>{monthName}</b>: SDR con meta ese mes, su meta, reuniones (por fecha de la reunión) y llamadas de ese mes. Empresas, contactos y «Por corregir» son el estado de hoy.</span>
+          <button type="button" onClick={() => changeMonth("")} className="ml-auto underline whitespace-nowrap">Volver al mes en curso</button>
         </div>
       )}
 
@@ -377,7 +407,7 @@ export default function DashboardSdrPage() {
           </section>
 
           {/* 5. Reuniones */}
-          <MeetingsSection A={A} client={client} monthName={monthName} ed={ed} today={today} />
+          <MeetingsSection A={A} client={client} monthName={monthName} ed={ed} month={selMonth} />
 
           {/* 6. Detalle */}
           <section className="card space-y-3">
@@ -548,10 +578,9 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
 }
 
 // ── Reuniones ─────────────────────────────────────────────────────────────
-function MeetingsSection({ A, client, monthName, ed, today }: { A: NonNullable<ReturnType<typeof analyze>>; client: string; monthName: string; ed: Editing; today: string }) {
+function MeetingsSection({ A, client, monthName, ed, month }: { A: NonNullable<ReturnType<typeof analyze>>; client: string; monthName: string; ed: Editing; month: string }) {
   const [dim, setDim] = useState<"sen" | "area">("sen");
   const [openCl, setOpenCl] = useState<string | null>(null);
-  const month = today.slice(0, 7);
   const m = A.mtg;
   const occurred = m.re + m.ns;
   return (
@@ -656,7 +685,7 @@ function MeetingsSection({ A, client, monthName, ed, today }: { A: NonNullable<R
 // ── Vista de la líder ─────────────────────────────────────────────────────
 function CellView({ data, onOpen }: { data: SdrDashboardResponse; onOpen: (key: string) => void }) {
   const meCell = data.index.find((r) => r.key === data.me.key)?.cell ?? null;
-  const prog = monthProgress(data.today);
+  const prog = monthProgress(monthRef(data.today, data.month));
   const [cell, setCell] = useState<string>(meCell && data.cells.includes(meCell) ? meCell : "");
   const [sort, toggle] = useSort({ k: "est", dir: -1 });
   const rows = data.index.filter((r) => r.key !== "sin-sdr" && (!cell || r.cell === cell));
