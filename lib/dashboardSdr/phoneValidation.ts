@@ -80,7 +80,8 @@ export function ensureHsValidationProps(token?: string): Promise<string | null> 
           options: PHONE_STATUSES.map((s, i) => ({ label: s.label, value: s.value, displayOrder: i, hidden: false })),
         }),
       });
-      if (!c.ok) { ensured.delete(k); return `No se pudo crear la propiedad «${label}» en HubSpot (${c.status}): falta permiso de esquema de contactos (crm.schemas.contacts.write) o créala a mano con las 6 opciones.`; }
+      // Sin permiso no se reintenta en cada ficha (queda el aviso hasta el próximo despliegue)
+      if (!c.ok) { return `No se pudo crear la propiedad «${label}» en HubSpot (${c.status}): falta permiso de esquema de contactos (crm.schemas.contacts.write) o créala a mano con las 6 opciones.`; }
     }
     return null;
   })());

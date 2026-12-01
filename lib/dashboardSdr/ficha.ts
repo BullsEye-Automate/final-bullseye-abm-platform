@@ -130,6 +130,9 @@ export async function loadFicha(clientId: string, sub: string | null, hsCompanyI
   const prop = (k: string) => P[k]?.property ?? null;
   const coExtra = Array.from(new Set(["industry", "pais_g", "country", "city", "numberofemployees", "annualrevenue", "website", "linkedin_company_page", "description", "createdate",
     ...[prop("companyIndustry"), prop("companyCountry"), prop("companySdr"), prop("companyAssignedAt"), prop("companyNextFollowUp"), prop("companyWishlist")].filter(Boolean) as string[]]));
+  // Propiedades de validación de teléfonos en HubSpot: se crean la primera vez que se abre una ficha
+  // (así se pueden poner en la vista predeterminada del contacto antes de la primera validación)
+  await ensureHsValidationProps(token).catch(() => null);
   const [coRow] = await batchRead("companies", [hsCompanyId], ["name", "domain", ...(stProp ? [stProp] : []), ...coExtra], token);
   if (!coRow) throw new Error("No se encontró la empresa en HubSpot.");
 

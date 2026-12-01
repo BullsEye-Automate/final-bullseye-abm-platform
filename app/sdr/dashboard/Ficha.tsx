@@ -120,16 +120,18 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
   // Datos de contacto del contacto enfocado (solo para quien puede trabajar la empresa)
   const [details, setDetails] = useState<ContactDetail[] | null>(null);
   const [detErr, setDetErr] = useState<string | null>(null);
-  const writableNow = canWrite && !!data?.writable;
+  // Todo el equipo ve los datos de contacto y la validación; validar solo quien puede trabajar la empresa
+  const [canEditPhones, setCanEditPhones] = useState(false);
   useEffect(() => {
-    setDetails(null); setDetErr(null);
-    if (!focus || !acct || !writableNow) return;
+    setDetails(null); setDetErr(null); setCanEditPhones(false);
+    if (!focus || !acct) return;
     let alive = true;
-    fetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, action: "channels", contact: focus.hs }) })
-      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); if (alive) setDetails(j.details ?? []); })
+    const qs = new URLSearchParams({ client_id: acct.id, hs: rec.hs, details: focus.hs, ...(acct.sub ? { sub: acct.sub } : {}) });
+    fetch(`/api/sdr/dashboard/ficha?${qs}`)
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); if (alive) { setDetails(j.details ?? []); setCanEditPhones(!!j.canEdit); } })
       .catch((e) => { if (alive) setDetErr((e as Error).message); });
     return () => { alive = false; };
-  }, [focus, acct, writableNow, rec.hs]);
+  }, [focus, acct, rec.hs]);
   const [valMsg, setValMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const validate = async (d: ContactDetail, status: PhoneStatus) => {
     if (!acct || !focus || !d.e164) return;
@@ -200,7 +202,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
           {data && (
             <>
               {focus ? (
-                focusCt && <ContactCard c={focusCt} details={details} detErr={detErr} canSee={writableNow} onValidate={validate} valMsg={valMsg} onCall={writable && focusCt.ph ? () => callContact({ hs: focusCt.hs, n: focusCt.n }) : undefined} onDial={writable && focusCt.ph ? () => dial([focusCt.hs]) : undefined} dialing={dialing} dialMsg={dialMsg} hasIcp={data.icp.has} probBase={data.icp.probBase} status={renderStatus("contact", { c: rec.c, hs: focusCt.hs, st: focusCt.st ?? "Sin status" }, (st) => setData((d) => (d ? { ...d, contacts: d.contacts.map((k) => (k.hs === focusCt.hs ? { ...k, st } : k)) } : d)))} />
+                focusCt && <ContactCard c={focusCt} details={details} detErr={detErr} canSee onValidate={canEditPhones ? validate : undefined} valMsg={valMsg} onCall={writable && focusCt.ph ? () => callContact({ hs: focusCt.hs, n: focusCt.n }) : undefined} onDial={writable && focusCt.ph ? () => dial([focusCt.hs]) : undefined} dialing={dialing} dialMsg={dialMsg} hasIcp={data.icp.has} probBase={data.icp.probBase} status={renderStatus("contact", { c: rec.c, hs: focusCt.hs, st: focusCt.st ?? "Sin status" }, (st) => setData((d) => (d ? { ...d, contacts: d.contacts.map((k) => (k.hs === focusCt.hs ? { ...k, st } : k)) } : d)))} />
               ) : (
                 <>
                   {/* Datos de la empresa */}
