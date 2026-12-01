@@ -12,6 +12,27 @@ export const dynamic = "force-dynamic";
 // GET ?month=YYYY-MM → reuniones del mes (por fecha de la reunión) de todos
 // los clientes con sus dos marcas: comisionable (Dashboard SDR) y por
 // facturar (Pulso ABM), con quién y cuándo. Nunca teléfono ni correo del prospecto.
+// Nombre del cliente = el del registro de clientes de la app (pedido de
+// Ingri, dic-2026), salvo Nisum, que va separado por cuenta: «Nisum Chile /
+// Colombia / Perú» según la columna Cliente de la planilla o, si no está, el
+// país de la reunión (sin país = Nisum Chile, como en Pulso ABM). CChC y sus
+// cuentas (ej. CChC - Valle) quedan agrupadas bajo el nombre de la app.
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+function clientLabel(appName: string | undefined, sheetName: string | null, pais: string | null): string {
+  const base = appName || sheetName || "Sin cliente";
+  if (!fold(base).startsWith("nisum") && !fold(sheetName ?? "").startsWith("nisum")) return base;
+  const sheet = fold(sheetName ?? "");
+  // Otra cuenta dentro del HubSpot de Nisum (ej. KI Technologies): su propio nombre
+  if (sheet && !sheet.startsWith("nisum")) return sheetName as string;
+  if (/colombia/.test(sheet)) return "Nisum Colombia";
+  if (/peru/.test(sheet)) return "Nisum Perú";
+  if (/chile/.test(sheet)) return "Nisum Chile";
+  const c = fold(pais ?? "");
+  if (c.includes("colombia")) return "Nisum Colombia";
+  if (c.includes("peru")) return "Nisum Perú";
+  return "Nisum Chile";
+}
+
 export async function GET(req: NextRequest) {
   try {
     const allowed = canSeeFinanzas(await currentUserEmail());
@@ -23,7 +44,7 @@ export async function GET(req: NextRequest) {
     const from = `${month}-01`;
     const to = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
     const db = supabaseAdmin();
-    const base = ["id", "client_id", "cliente_nombre", "fecha_reunion", "hora", "empresa", "contacto_nombre", "contacto_cargo", "responsable", "sdr_nombre", "realizado", "propuesta_oportunidad", "origen"];
+    const base = ["id", "client_id", "cliente_nombre", "fecha_reunion", "hora", "empresa", "contacto_nombre", "contacto_cargo", "responsable", "sdr_nombre", "realizado", "propuesta_oportunidad", "origen", "pais"];
     const [clients, res, com, fac] = await Promise.all([
       db.from("clients").select("id, name"),
       selectMeetingsInRange(db, base, from, to),
@@ -36,7 +57,7 @@ export async function GET(req: NextRequest) {
       const c = com.get(id), f = fac.get(id);
       return {
         id,
-        cliente: String(r.cliente_nombre || nameOf.get(String(r.client_id)) || "Sin cliente"),
+        cliente: clientLabel(nameOf.get(String(r.client_id)), r.cliente_nombre as string | null, r.pais as string | null),
         fecha: r.fecha_reunion as string, hora: ((r.hora as string) || "").slice(0, 5),
         empresa: (r.empresa as string) || "", contacto: (r.contacto_nombre as string) || "", cargo: (r.contacto_cargo as string) || "",
         sdr: String(r.responsable || r.sdr_nombre || ""), realizado: (r.realizado as string) || "",
