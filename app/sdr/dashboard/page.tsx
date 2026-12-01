@@ -663,7 +663,7 @@ function MeetingsSection({ A, client, monthName, ed, month }: { A: NonNullable<R
                     <tr className="bg-[#FAF9FD]">
                       <td colSpan={10} className="px-4 py-3">
                         <div className="text-xs font-medium text-ink-muted mb-2">Reuniones de {p.client} con fecha en {monthName} (planilla de reuniones)</div>
-                        <MeetingsTable ms={A.meetings.filter((m) => m.c === p.client && m.f.startsWith(month)).sort((x, y) => x.f.localeCompare(y.f))} ed={ed} showCompany />
+                        <MeetingsTable ms={A.meetings.filter((m) => m.c === p.client && m.f.startsWith(month)).sort((x, y) => x.f.localeCompare(y.f))} ed={ed} showCompany hideNotes />
                       </td>
                     </tr>
                   )}
@@ -997,12 +997,13 @@ function loadOpts(id: string, sub: string | null): Promise<StatusOpts> {
   return optsCache.get(k)!;
 }
 // Reuniones (planilla) con su comentario y la marca «Reunión comisionable»
-function MeetingsTable({ ms, ed, showCompany }: { ms: SdrMeeting[]; ed: Editing; showCompany?: boolean }) {
+// hideNotes: sin la columna Comentario (Meta y reuniones por cliente, pedido de BullsEye dic-2026)
+function MeetingsTable({ ms, ed, showCompany, hideNotes }: { ms: SdrMeeting[]; ed: Editing; showCompany?: boolean; hideNotes?: boolean }) {
   if (!ms.length) return <p className="text-sm text-ink-muted">Sin reuniones.</p>;
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm bg-white border rounded-lg">
-        <thead className="text-xs text-ink-muted"><tr><Th>Fecha</Th><Th>Agendada el</Th>{showCompany && <Th>Empresa</Th>}<Th>Contacto</Th><Th>Estado</Th><Th>Origen</Th><Th>Oportunidad</Th><Th>Comentario</Th>{ed.canBill && <Th>Comisionable</Th>}</tr></thead>
+        <thead className="text-xs text-ink-muted"><tr><Th>Fecha</Th><Th>Agendada el</Th>{showCompany && <Th>Empresa</Th>}<Th>Contacto</Th><Th>Estado</Th><Th>Origen</Th><Th>Oportunidad</Th>{!hideNotes && <Th>Comentario</Th>}{ed.canBill && <Th>Comisionable</Th>}</tr></thead>
         <tbody>
           {ms.map((m, i) => (
             <tr key={m.id ?? i} className="border-t align-top">
@@ -1013,7 +1014,7 @@ function MeetingsTable({ ms, ed, showCompany }: { ms: SdrMeeting[]; ed: Editing;
               <td className="px-3 py-2"><Pill st={m.st === "Realizada" ? "Reunión realizada" : m.st} /></td>
               <td className="px-3 py-2">{m.org || "—"}</td>
               <td className="px-3 py-2">{m.opp || "—"}</td>
-              <td className="px-3 py-2 max-w-[340px] whitespace-pre-line">{m.nt || <span className="text-ink-subtle">Sin comentario</span>}</td>
+              {!hideNotes && <td className="px-3 py-2 max-w-[340px] whitespace-pre-line">{m.nt || <span className="text-ink-subtle">Sin comentario</span>}</td>}
               {ed.canBill && <td className="px-3 py-2"><FacturarBox m={m} ed={ed} /></td>}
             </tr>
           ))}
