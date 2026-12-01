@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { IconArrowLeft, IconCalendarPlus, IconCopy, IconBrandLinkedin, IconChevronRight, IconBrandWhatsapp, IconCalendarEvent, IconCheck, IconChecklist, IconExternalLink, IconLoader2, IconMail, IconNote, IconPhone, IconRefresh, IconX } from "@tabler/icons-react";
 import type { ContactDetail, Ficha, FichaContact, FichaItem, FichaKind } from "@/lib/dashboardSdr/ficha";
 import Composer from "./Composer";
+import { PHONE_STATUSES, type PhoneStatus } from "@/lib/dashboardSdr/phoneStatus";
 import { ALLO_LINKS_HELP, callNow } from "./callNow";
 
 type Acct = { id: string; sub: string | null; edit: boolean; portal?: number };
@@ -129,6 +130,18 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
       .catch((e) => { if (alive) setDetErr((e as Error).message); });
     return () => { alive = false; };
   }, [focus, acct, writableNow, rec.hs]);
+  const [valMsg, setValMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const validate = async (d: ContactDetail, status: PhoneStatus) => {
+    if (!acct || !focus || !d.e164) return;
+    setValMsg(null);
+    try {
+      const r = await fetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, action: "validate_phone", contact: focus.hs, number: d.e164, status }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+      setDetails((ds) => ds ? ds.map((x) => (x.e164 === d.e164 ? { ...x, validation: j.validation } : x)) : ds);
+      setValMsg(j.hubspot ? { ok: false, t: j.hubspot } : { ok: true, t: `Guardado${d.field === "phone" || d.field === "telefono_lemlist" ? " en la app y en HubSpot" : " en la app"}.` });
+    } catch (e) { setValMsg({ ok: false, t: (e as Error).message }); }
+  };
   const callContact = async (ct: { hs: string; n: string }) => {
     if (!acct) return;
     setDialMsg(null);
@@ -187,7 +200,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
           {data && (
             <>
               {focus ? (
-                focusCt && <ContactCard c={focusCt} details={details} detErr={detErr} canSee={writableNow} onCall={writable && focusCt.ph ? () => callContact({ hs: focusCt.hs, n: focusCt.n }) : undefined} onDial={writable && focusCt.ph ? () => dial([focusCt.hs]) : undefined} dialing={dialing} dialMsg={dialMsg} hasIcp={data.icp.has} probBase={data.icp.probBase} status={renderStatus("contact", { c: rec.c, hs: focusCt.hs, st: focusCt.st ?? "Sin status" }, (st) => setData((d) => (d ? { ...d, contacts: d.contacts.map((k) => (k.hs === focusCt.hs ? { ...k, st } : k)) } : d)))} />
+                focusCt && <ContactCard c={focusCt} details={details} detErr={detErr} canSee={writableNow} onValidate={validate} valMsg={valMsg} onCall={writable && focusCt.ph ? () => callContact({ hs: focusCt.hs, n: focusCt.n }) : undefined} onDial={writable && focusCt.ph ? () => dial([focusCt.hs]) : undefined} dialing={dialing} dialMsg={dialMsg} hasIcp={data.icp.has} probBase={data.icp.probBase} status={renderStatus("contact", { c: rec.c, hs: focusCt.hs, st: focusCt.st ?? "Sin status" }, (st) => setData((d) => (d ? { ...d, contacts: d.contacts.map((k) => (k.hs === focusCt.hs ? { ...k, st } : k)) } : d)))} />
               ) : (
                 <>
                   {/* Datos de la empresa */}
@@ -360,7 +373,14 @@ function HistoryItem({ i }: { i: FichaItem }) {
   );
 }
 
-function ContactDetails({ details, detErr, canSee }: { details: ContactDetail[] | null; detErr: string | null; canSee: boolean }) {
+const STATUS_TONE: Record<string, string> = {
+  correcto: "bg-success-bg text-success-fg", equivocado: "bg-danger-bg text-danger-fg", no_es_persona: "bg-danger-bg text-danger-fg",
+  buzon: "bg-warning-bg text-warning-fg", no_contesta: "bg-warning-bg text-warning-fg", sin_validar: "bg-black/5 text-ink-muted",
+};
+const AUTO_LABEL: Record<string, string> = { ok: "Allo: contestó", sospechoso: "Allo: no contesta seguido", malo: "Allo: número malo" };
+const fmtAt = (iso: string) => new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", day: "numeric", month: "short" }).format(new Date(iso));
+
+function ContactDetails({ details, detErr, canSee, onValidate, valMsg }: { details: ContactDetail[] | null; detErr: string | null; canSee: boolean; onValidate?: (d: ContactDetail, s: PhoneStatus) => void; valMsg?: { ok: boolean; t: string } | null }) {
   const [copied, setCopied] = useState<string | null>(null);
   if (!canSee) return null;
   if (detErr) return <p className="text-xs text-danger-fg">{detErr}</p>;
@@ -379,14 +399,26 @@ function ContactDetails({ details, detErr, canSee }: { details: ContactDetail[] 
               {d.kind !== "text" && <button type="button" onClick={() => copy(d.value)} title="Copiar" className="text-ink-muted hover:text-ink shrink-0"><IconCopy size={12} /></button>}
               {copied === d.value && <span className="text-[11px] text-success-fg">Copiado</span>}
             </dd>
+            {d.kind === "phone" && d.e164 && (
+              <dd className="mt-1 flex items-center gap-1.5 flex-wrap">
+                <select aria-label={`Validación de ${d.label}`} value={d.validation?.status ?? "sin_validar"} disabled={!onValidate}
+                  onChange={(e) => onValidate?.(d, e.target.value as PhoneStatus)}
+                  className={`text-[11px] rounded px-1.5 py-0.5 border-0 ${STATUS_TONE[d.validation?.status ?? "sin_validar"]}`}>
+                  {PHONE_STATUSES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+                {d.validation && d.validation.status !== "sin_validar" && <span className="text-[10px] text-ink-muted" title={d.validation.log.map((l) => `${fmtAt(l.at)} · ${PHONE_STATUSES.find((o) => o.value === l.status)?.label} · ${l.by}`).join("\n")}>{fmtAt(d.validation.at)} · {d.validation.by.split("@")[0]}</span>}
+                {d.auto && <span className={`text-[10px] ${d.auto.st === "malo" ? "text-danger-fg" : d.auto.st === "ok" ? "text-success-fg" : "text-warning-fg"}`} title={d.auto.why}>{AUTO_LABEL[d.auto.st]}</span>}
+              </dd>
+            )}
           </div>
         ))}
       </dl>
+      {valMsg && <p className={`mt-2 text-xs ${valMsg.ok ? "text-success-fg" : "text-warning-fg"}`}>{valMsg.t}</p>}
     </div>
   );
 }
 
-function ContactCard({ c, hasIcp, probBase, status, onDial, onCall, dialing, dialMsg, details, detErr, canSee }: { c: FichaContact; hasIcp: boolean; probBase: string | null; status: React.ReactNode; onDial?: () => void; onCall?: () => void; dialing: boolean; dialMsg: { ok: boolean; t: string } | null; details: ContactDetail[] | null; detErr: string | null; canSee: boolean }) {
+function ContactCard({ c, hasIcp, probBase, status, onDial, onCall, dialing, dialMsg, details, detErr, canSee, onValidate, valMsg }: { c: FichaContact; hasIcp: boolean; probBase: string | null; status: React.ReactNode; onDial?: () => void; onCall?: () => void; dialing: boolean; dialMsg: { ok: boolean; t: string } | null; details: ContactDetail[] | null; detErr: string | null; canSee: boolean; onValidate?: (d: ContactDetail, s: PhoneStatus) => void; valMsg?: { ok: boolean; t: string } | null }) {
   const other = (c.prev ?? []).filter((m) => !m.same), here = (c.prev ?? []).filter((m) => m.same);
   return (
     <section className="card space-y-3">
@@ -403,7 +435,7 @@ function ContactCard({ c, hasIcp, probBase, status, onDial, onCall, dialing, dia
       </div>
       {dialMsg && <p className={`text-xs ${dialMsg.ok ? "text-success-fg" : "text-danger-fg"}`}>{dialMsg.t}</p>}
       {onCall && <p className="text-[11px] text-ink-muted">¿No se abre Allo? Actívalo una vez en Allo web: «Use Allo for phone links» (Chrome o Edge). <a href={ALLO_LINKS_HELP} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">Cómo hacerlo</a>. Elige en Allo la línea de este cliente.</p>}
-      <ContactDetails details={details} detErr={detErr} canSee={canSee} />
+      <ContactDetails details={details} detErr={detErr} canSee={canSee} onValidate={onValidate} valMsg={valMsg} />
       <div className="grid sm:grid-cols-2 gap-3">
         <div className="rounded-lg border bg-white p-3">
           <div className="text-xs text-ink-muted">Calce con el ICP del cliente</div>

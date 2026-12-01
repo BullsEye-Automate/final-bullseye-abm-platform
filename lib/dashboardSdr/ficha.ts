@@ -7,6 +7,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { sendMail } from "@/lib/mailer";
 import { readMasterPeople, resolveSdr } from "@/lib/respuestasLemlist/directory";
 import { readMonthCache } from "@/lib/celulasSdr/cache";
+import { ensureHsValidationProps, HS_VALIDATION_PROPS, readAutoQuality, readValidations, saveValidation, type AutoQuality, type PhoneStatus, type PhoneValidation } from "./phoneValidation";
 import { alloFetchRaw } from "@/lib/allo";
 import { classifyPhone, countryFromText } from "@/lib/baseContactos/phones";
 import { normTitle, scoreTitlesForClient } from "@/lib/wishlistContacts";
@@ -605,7 +606,7 @@ export async function meetingPrefill(clientId: string, sub: string | null, hsCom
 // empresa (la ruta lo valida); no se guardan ni se muestran en otra parte.
 // details: datos de contacto que la ficha muestra (1-dic-2026, pedido de BullsEye: cargo, correos,
 // cada campo de teléfono con su nombre y LinkedIn). Solo para quien puede trabajar la empresa.
-export type ContactDetail = { label: string; value: string; kind: "phone" | "email" | "linkedin" | "text"; href?: string };
+export type ContactDetail = { label: string; value: string; kind: "phone" | "email" | "linkedin" | "text"; href?: string; e164?: string; field?: string; validation?: PhoneValidation | null; auto?: AutoQuality | null };
 export type ContactChannels = { email: string | null; whatsapp: string | null; phone: string | null; linkedin: string | null; own: boolean; name: string; cargo: string | null; company: string; details: ContactDetail[] };
 const FIELD_LABEL: Record<string, string> = {
   phone: "Número de teléfono", mobilephone: "Móvil", telefono_lemlist: "Teléfono Lemlist", bullseye_telefono_lemlist: "Teléfono Lemlist (antiguo)",
@@ -627,16 +628,24 @@ export async function contactChannels(clientId: string, sub: string | null, hsCo
   const p = ct.properties;
   const hint = countryFromText(p.pais_g || p.country || co?.properties.pais_g || co?.properties.country);
   const cands = DIAL_PHONE_PROPS.map((k) => classifyPhone(p[k], hint)).filter((c): c is NonNullable<typeof c> => !!c && c.number.replace(/\D/g, "").length >= 10);
-  const mobile = cands.find((c) => c.kind === "mobile") ?? cands.find((c) => c.kind === "maybe") ?? null;
+  const details = contactDetails(p, hint);
+  const nums = details.filter((d) => d.e164).map((d) => d.e164!);
+  const [vals, auto] = await Promise.all([readValidations(nums), readAutoQuality(nums)]);
+  for (const d of details) if (d.e164) { d.validation = vals.get(d.e164) ?? null; d.auto = auto.get(d.e164) ?? null; }
+  // Para llamar: primero un número validado como correcto; nunca uno equivocado o de otra persona
+  const bad = (n: string) => ["equivocado", "no_es_persona"].includes(vals.get(n)?.status ?? "") || (!vals.get(n) && auto.get(n)?.st === "malo");
+  const good = cands.filter((c) => !bad(c.number));
+  const valid = good.find((c) => vals.get(c.number)?.status === "correcto");
+  const mobile = valid ?? good.find((c) => c.kind === "mobile") ?? good.find((c) => c.kind === "maybe") ?? null;
   return {
     email: CONTACT_EMAIL_FIELDS.map((k) => String(p[k] ?? "").split(";")[0].trim()).find((v) => v.includes("@")) ?? null,
     whatsapp: mobile ? mobile.number.replace(/\D/g, "") : null,
     // Para llamar: el celular y, si no hay, cualquier teléfono (E.164)
-    phone: (mobile ?? cands[0])?.number ?? null,
+    phone: (mobile ?? good[0])?.number ?? null,
     linkedin: CONTACT_LINKEDIN_FIELDS.map((k) => p[k]).find(Boolean) ?? null, own: x.own,
     name: [p.firstname, p.lastname].filter(Boolean).join(" ") || `Contacto ${hsContactId}`, cargo: p.jobtitle || null,
     company: co?.properties.name ?? "",
-    details: contactDetails(p, hint),
+    details,
   };
 }
 
@@ -656,7 +665,7 @@ function contactDetails(p: Record<string, string | null>, hint: string | null): 
     if (d.length < 8 || seen.has(d.slice(-9))) continue;
     seen.add(d.slice(-9));
     const e164 = classifyPhone(v, hint)?.number ?? (v.startsWith("+") ? `+${d}` : d);
-    out.push({ label: FIELD_LABEL[k] ?? k, value: v, kind: "phone", href: `tel:${e164}` });
+    out.push({ label: FIELD_LABEL[k] ?? k, value: v, kind: "phone", href: `tel:${e164}`, e164, field: k });
   }
   for (const k of CONTACT_LINKEDIN_FIELDS) {
     const v = String(p[k] ?? "").trim();
@@ -667,4 +676,35 @@ function contactDetails(p: Record<string, string | null>, hint: string | null): 
   const pais = p.pais_g || p.country;
   if (pais || p.city) out.push({ label: "Ubicación", value: [p.city, pais].filter(Boolean).join(", "), kind: "text" });
   return out;
+}
+
+// Validación de un teléfono del contacto por el SDR (ver phoneValidation.ts):
+// se guarda por número y se escribe en «Validación - Número de teléfono» /
+// «Validación - Teléfono Lemlist» si ese número está en esos campos del contacto.
+export async function validatePhone(o: { clientId: string; sub: string | null; hsCompanyId: string; hsContactId: string; e164: string; status: PhoneStatus; by: string }): Promise<{ validation: PhoneValidation; hubspot: string | null }> {
+  if (!/^\d+$/.test(o.hsCompanyId) || !/^\d+$/.test(o.hsContactId) || !/^\+\d{8,15}$/.test(o.e164)) throw new Error("Datos inválidos.");
+  const x = await context(o.clientId, o.sub);
+  const ofCo = (await batchAssociations("companies", "contacts", [o.hsCompanyId], x.token)).get(o.hsCompanyId) ?? [];
+  if (!ofCo.includes(o.hsContactId)) throw new Error("El contacto no está asociado a esta empresa.");
+  const [ct] = await batchRead("contacts", [o.hsContactId], ["country", "pais_g", ...DIAL_PHONE_PROPS], x.token);
+  if (!ct) throw new Error("No se encontró el contacto en HubSpot.");
+  const hint = countryFromText(ct.properties.pais_g || ct.properties.country);
+  const tail = o.e164.replace(/\D/g, "").slice(-9);
+  const hasNumber = DIAL_PHONE_PROPS.some((k) => String(ct.properties[k] ?? "").replace(/\D/g, "").slice(-9) === tail);
+  if (!hasNumber) throw new Error("Ese número no está en el contacto.");
+  const validation = await saveValidation(classifyPhone(o.e164, hint)?.number ?? o.e164, o.status, o.by);
+  // HubSpot: solo los campos principales que tienen este número
+  const props: Record<string, string> = {};
+  for (const [field, prop] of Object.entries(HS_VALIDATION_PROPS)) {
+    if (String(ct.properties[field] ?? "").replace(/\D/g, "").slice(-9) === tail) props[prop.name] = o.status;
+  }
+  let hubspot: string | null = null;
+  if (Object.keys(props).length) {
+    hubspot = await ensureHsValidationProps(x.token);
+    if (!hubspot) {
+      const r = await hsFetchWithRetry(`${HS}/crm/v3/objects/contacts/${o.hsContactId}`, { method: "PATCH", headers: hsHeaders(x.token), body: JSON.stringify({ properties: props }) });
+      if (!r.ok) hubspot = r.status === 403 ? "HubSpot no dio permiso de escritura en contactos: la validación quedó solo en la app." : `HubSpot ${r.status}: la validación quedó solo en la app.`;
+    }
+  }
+  return { validation, hubspot };
 }
