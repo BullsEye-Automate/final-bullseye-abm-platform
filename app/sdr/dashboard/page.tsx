@@ -1316,16 +1316,60 @@ function CompaniesTable({ rows, flagOf, showClient, onlyFix, setOnlyFix, ed, mee
   );
 }
 
+// ── Calce ICP del cargo (columna de la tabla de contactos) ───────────────
+// Misma IA y caché que la ficha (POST /api/sdr/dashboard/icp-fit). Caché en memoria
+// por cliente + cargo para no volver a pedirlo al cambiar de lista o pestaña.
+type IcpFit = { fit: number; why: string } | null;
+const icpFitCache = new Map<string, IcpFit>(); // `${clientId}|${cargo}` → calce (null = sin calce / sin ICP)
+function useIcpFits(rows: SdrContact[], accts: SdrSlice["accts"]) {
+  const [ver, setVer] = useState(0);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    const items: Record<string, string[]> = {};
+    for (const r of rows) {
+      const id = accts[r.c]?.id; const t = r.cargo?.trim();
+      if (!id || !t || icpFitCache.has(`${id}|${t}`)) continue;
+      (items[id] ??= []).includes(t) || items[id].push(t);
+    }
+    if (!Object.keys(items).length) return;
+    let alive = true;
+    setLoading(true);
+    fetch("/api/sdr/dashboard/icp-fit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) })
+      .then((r) => r.json())
+      .then((j: { fits?: Record<string, Record<string, { fit: number; why: string }>> }) => {
+        for (const [id, ts] of Object.entries(items)) for (const t of ts) icpFitCache.set(`${id}|${t}`, j.fits?.[id]?.[t] ?? null);
+      })
+      .catch(() => { /* sin calce: la columna queda con «—» */ })
+      .finally(() => { if (alive) { setLoading(false); setVer((v) => v + 1); } });
+    return () => { alive = false; };
+  }, [rows, accts]);
+  const get = useCallback((r: SdrContact): IcpFit | undefined => {
+    const id = accts[r.c]?.id; const t = r.cargo?.trim();
+    if (!id || !t) return null;
+    return icpFitCache.get(`${id}|${t}`);
+  }, [accts, ver]);
+  return { get, loading };
+}
+function FitBadge({ f, loading }: { f: IcpFit | undefined; loading: boolean }) {
+  if (f === undefined) return loading ? <IconLoader2 size={14} className="animate-spin text-ink-subtle" /> : <span className="text-ink-subtle">—</span>;
+  if (!f) return <span className="text-ink-subtle" title="Sin cargo o el cliente no tiene ICP cargado">—</span>;
+  const cls = f.fit >= 60 ? "bg-success-bg text-success-fg" : f.fit >= 40 ? "bg-warning-bg text-warning-fg" : "bg-black/5 text-ink-muted";
+  const lbl = f.fit >= 60 ? "Calza" : f.fit >= 40 ? "Parcial" : "No calza";
+  return <span title={`${lbl}: ${f.why}`} className={`inline-block text-xs font-medium px-1.5 py-0.5 rounded whitespace-nowrap ${cls}`}>{f.fit}% · {lbl}</span>;
+}
+
 function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClient: boolean; ed: Editing }) {
   const [status, setStatus] = useState("");
   const [ficha, setFicha] = useState<SdrContact | null>(null);
   const [q, setQ] = useState("");
   const [sort, toggle] = useSort({ k: "con", dir: 1 });
+  const fits = useIcpFits(rows, ed.accts);
   const list = useMemo(() => {
     const nq = norm(q.trim());
     const f = rows.filter((r) => (!status || r.st === status) && (!nq || norm(`${r.n} ${r.cargo} ${r.con}`).includes(nq)));
-    return sortRows(f, sort, (r, k) => (r as unknown as Record<string, string>)[k] ?? "");
-  }, [rows, status, q, sort]);
+    const getFit = fits.get;
+    return sortRows(f, sort, (r, k) => k === "fit" ? (getFit(r)?.fit ?? -1) : (r as unknown as Record<string, string>)[k] ?? "");
+  }, [rows, status, q, sort, fits.get]);
   const th = (k: string, l: string) => <Th onClick={() => toggle(k)} active={sort.k === k} dir={sort.dir}>{l}</Th>;
   const yn = (v: 0 | 1 | undefined) => (v === undefined ? <span className="text-ink-subtle">—</span> : v ? "Sí" : <span className="text-danger-fg">No</span>);
   return (
@@ -1338,7 +1382,7 @@ function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClien
       <div className="overflow-auto max-h-[560px] border rounded-lg">
         <table className="w-full text-sm">
           <thead className="text-xs text-ink-muted bg-white sticky top-0 shadow-[0_1px_0_rgba(0,0,0,0.06)]">
-            <tr>{th("n", "Contacto")}{th("cargo", "Cargo")}{th("con", "Empresa")}{showClient && th("c", "Cliente")}{th("st", "Status")}{th("next", "Próx. actividad")}<Th>Teléfono</Th><Th>Correo</Th><Th>LinkedIn</Th></tr>
+            <tr>{th("n", "Contacto")}{th("cargo", "Cargo")}{th("fit", "Calce ICP")}{th("con", "Empresa")}{showClient && th("c", "Cliente")}{th("st", "Status")}{th("next", "Próx. actividad")}<Th>Teléfono</Th><Th>Correo</Th><Th>LinkedIn</Th></tr>
           </thead>
           <tbody>
             {list.slice(0, MAX_ROWS).map((r) => (
@@ -1347,6 +1391,7 @@ function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClien
                   <button type="button" onClick={() => setFicha(r)} title="Ver el historial del contacto y registrar notas, actividades y seguimientos"
                     className="ml-2 align-middle text-[11px] font-medium px-1.5 py-0.5 rounded border border-brand/30 text-brand hover:bg-brand/5">Ficha</button></td>
                 <td className="px-3 py-2">{r.cargo || "—"}</td>
+                <td className="px-3 py-2"><FitBadge f={fits.get(r)} loading={fits.loading} /></td>
                 <td className="px-3 py-2">{r.con ? <HsName name={r.con} hs={r.co.split(":").pop()} client={r.c} type="company" ed={ed} /> : "—"}</td>
                 {showClient && <td className="px-3 py-2">{r.c}</td>}
                 <td className="px-3 py-2"><StatusCell type="contact" rec={r} ed={ed} /></td>
@@ -1354,7 +1399,7 @@ function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClien
                 <td className="px-3 py-2">{yn(r.ph)}</td><td className="px-3 py-2">{yn(r.ml)}</td><td className="px-3 py-2">{yn(r.lk)}</td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={9} className="px-3 py-4 text-ink-muted">Sin contactos con estos filtros.</td></tr>}
+            {!list.length && <tr><td colSpan={10} className="px-3 py-4 text-ink-muted">Sin contactos con estos filtros.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -1435,7 +1480,6 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
       .sort((a, b) => (a.co?.asg ?? "9").localeCompare(b.co?.asg ?? "9"));
     for (const { k, co } of pend) out.push({ k, why: `Por gestionar · cuenta asignada el ${fmtDay(co?.asg)}`, rank: 1e9 });
     return out.slice(0, MAX_CALLS);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [A, today]);
   const chosen = callList.filter((x) => !unsel.has(x.k.id));
   const dialAll = async () => {
