@@ -4,9 +4,8 @@ import { createContext, Fragment, useContext, useEffect, useMemo, useState } fro
 import { IconLoader2, IconReceipt } from "@tabler/icons-react";
 
 // Sistema → Reuniones a facturar (dic-2026, pedido de BullsEye): solo para
-// Colomba, Cote e Ingri (lib/finanzas/access.ts). Quien puede marcar
-// (comisionable: canMarkComisionable; por facturar: canMarkBilling) marca
-// aquí una por una o todas las visibles de un cliente / SDR; son las mismas
+// Colomba, Cote, Ingri, Robin y las líderes (lib/finanzas/access.ts); todas
+// marcan una por una o todas las visibles de un cliente / SDR; son las mismas
 // marcas del Dashboard SDR (Comisionables) y de Pulso ABM (Por facturar).
 type Row = {
   id: string; cliente: string; fecha: string; hora: string; empresa: string; contacto: string; cargo: string;
@@ -226,7 +225,7 @@ export default function ReunionesFacturacionPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-semibold flex items-center gap-2"><IconReceipt size={22} className="text-brand" /> Reuniones a facturar</h1>
-        <p className="text-sm text-ink-muted">Reuniones comisionables de los SDR y reuniones por facturar a cada cliente. Vista exclusiva de Colomba, Cote e Ingri.{(can.com || can.fac) ? " Marca aquí una por una o todas las de un cliente o SDR (clic en la fila → «Marcar»)." : " Solo lectura."}</p>
+        <p className="text-sm text-ink-muted">Reuniones comisionables de los SDR y reuniones por facturar a cada cliente. Vista exclusiva de Colomba, Cote, Ingri, Robin y las líderes de célula.{(can.com || can.fac) ? " Marca aquí una por una o todas las de un cliente o SDR (clic en la fila → «Marcar»)." : " Solo lectura."}</p>
       </div>
 
       <div className="flex items-end gap-2 flex-wrap">
