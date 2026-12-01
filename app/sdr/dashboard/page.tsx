@@ -12,7 +12,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { IconAlertCircle, IconAlertTriangle, IconExternalLink, IconChevronDown, IconChevronRight, IconLoader2, IconRefresh, IconSearch, IconUserCircle, IconUsersGroup } from "@tabler/icons-react";
 import type { SdrCompany, SdrContact, SdrDashboardResponse, SdrIndexRow, SdrMeeting, SdrSlice } from "@/lib/dashboardSdr/types";
-import type { LiveResponse } from "@/lib/dashboardSdr/live";
+import type { LiveContactsResponse, LiveResponse } from "@/lib/dashboardSdr/live";
 import { analyze, monthRef, CO_GROUP_LABEL, CO_LISTS, companyList, FIX_KINDS, isPendingContact as isPendingContactUi, type CoList, goalStatus, monthProgress, type CoGroup, type FixKind, type Pace } from "@/lib/dashboardSdr/compute";
 import { STALE_BUSINESS_DAYS } from "@/lib/dashboardSdr/stale";
 import FichaDrawer from "./Ficha";
@@ -472,6 +472,9 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
     } catch (e) { setLiveErr((e as Error).message); } finally { setLiveLoading(false); }
   }, [sdrKey]);
   useEffect(() => { loadLive(); }, [loadLive]);
+  // Contactos en vivo de las empresas que aún no están en el informe de Pulso
+  const [liveCts, setLiveCts] = useState<LiveContactsResponse | null>(null);
+  const [liveCtsLoading, setLiveCtsLoading] = useState(false);
 
   // Empresas = informe de Pulso + lo leído en vivo (status actual, empresas
   // nuevas y fuera las que ya no son del SDR) en los clientes que respondieron
@@ -494,7 +497,39 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
     }
     return out;
   }, [A.companies, A.clients, live, client]);
-  const listOf = useMemo(() => new Map(companies.map((c) => [c.id, companyList(c.st)])), [companies]);
+  // Al llegar lo leído en vivo, se piden a HubSpot los contactos de las empresas «nuevas»
+  const newCos = useMemo(() => {
+    const m: Record<string, { hs: string; n: string; id: string }[]> = {};
+    if (!live) return m;
+    for (const [c, lc] of Object.entries(live.clients)) {
+      if (!lc.ok) continue;
+      const known = new Set(A.companies.filter((x) => x.c === c).map((x) => x.hs));
+      const arr = lc.rows.filter((r) => !known.has(r.hs)).map((r) => ({ hs: r.hs, n: r.n, id: `live:${c}:${r.hs}` }));
+      if (arr.length) m[c] = arr;
+    }
+    return m;
+  }, [live, A.companies]);
+  useEffect(() => {
+    if (!Object.keys(newCos).length) { setLiveCts(null); return; }
+    let alive = true;
+    setLiveCtsLoading(true);
+    fetch("/api/sdr/dashboard/vivo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdr: sdrKey, companies: newCos }) })
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); if (alive) setLiveCts(j); })
+      .catch((e) => { if (alive) setLiveCts({ at: new Date().toISOString(), contacts: [], errors: { "": (e as Error).message } }); })
+      .finally(() => { if (alive) setLiveCtsLoading(false); });
+    return () => { alive = false; };
+  }, [newCos, sdrKey]);
+  // Empresas nuevas con sus conteos de contactos leídos en vivo
+  const companiesFull = useMemo(() => {
+    if (!liveCts?.contacts.length) return companies;
+    const by = new Map<string, SdrContact[]>();
+    for (const k of liveCts.contacts) by.set(k.co, [...(by.get(k.co) ?? []), k]);
+    return companies.map((co) => {
+      const ks = co.lv ? by.get(co.id) : undefined;
+      return ks ? { ...co, nct: ks.length, nmg: ks.filter((k) => !isPendingContactUi(k)).length } : co;
+    });
+  }, [companies, liveCts]);
+  const listOf = useMemo(() => new Map(companiesFull.map((c) => [c.id, companyList(c.st)])), [companiesFull]);
   const counts = useMemo(() => {
     const m = new Map<CoList, number>();
     for (const l of listOf.values()) m.set(l, (m.get(l) ?? 0) + 1);
@@ -502,12 +537,14 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
   }, [listOf]);
   const byClient = useMemo(() => {
     const m = new Map<string, number>();
-    for (const c of companies) if (sel.includes(listOf.get(c.id)!)) m.set(c.c, (m.get(c.c) ?? 0) + 1);
+    for (const c of companiesFull) if (sel.includes(listOf.get(c.id)!)) m.set(c.c, (m.get(c.c) ?? 0) + 1);
     return m;
-  }, [companies, listOf, sel]);
-  const rows = useMemo(() => companies.filter((c) => sel.includes(listOf.get(c.id)!)), [companies, listOf, sel]);
+  }, [companiesFull, listOf, sel]);
+  const rows = useMemo(() => companiesFull.filter((c) => sel.includes(listOf.get(c.id)!)), [companiesFull, listOf, sel]);
   const ids = useMemo(() => new Set(rows.map((r) => r.id)), [rows]);
-  const cts = useMemo(() => A.contacts.filter((k) => ids.has(k.co)), [A.contacts, ids]);
+  const cts = useMemo(() => [...A.contacts, ...(liveCts?.contacts ?? [])].filter((k) => ids.has(k.co)), [A.contacts, liveCts, ids]);
+  const liveCtsN = (liveCts?.contacts ?? []).filter((k) => ids.has(k.co)).length;
+  const liveCtsErr = Object.entries(liveCts?.errors ?? {});
   const liveFail = live ? Object.entries(live.clients).filter(([c, x]) => !x.ok && (!client || c === client)) as [string, { ok: false; error: string }][] : [];
   const newN = companies.filter((c) => c.lv).length;
   // Un cambio de status hecho aquí actualiza también lo leído en vivo
@@ -515,6 +552,7 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
     ...ed,
     onSaved: (type, c, hs, st) => {
       ed.onSaved(type, c, hs, st);
+      if (type === "contact") setLiveCts((l) => (l ? { ...l, contacts: l.contacts.map((k) => (k.c === c && k.hs === hs ? { ...k, st } : k)) } : l));
       if (type === "company") setLive((l) => {
         const lc = l?.clients[c];
         return l && lc?.ok ? { ...l, clients: { ...l.clients, [c]: { ok: true, rows: lc.rows.map((r) => (r.hs === hs ? { ...r, st } : r)) } } } : l;
@@ -555,12 +593,13 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
         </button>
       </div>
       {liveErr && <div className="text-sm text-warning-fg bg-warning-bg rounded-lg p-2">No se pudo leer HubSpot en vivo ({liveErr}): se muestra el informe de Pulso ABM.</div>}
+      {liveCtsErr.length > 0 && <div className="text-xs text-warning-fg">No se pudieron leer los contactos en vivo{liveCtsErr.map(([c, e]) => ` · ${c ? `${c}: ` : ""}${e}`).join("")}</div>}
       {liveFail.length > 0 && <div className="text-xs text-ink-muted">{liveFail.map(([c, x]) => <div key={c}>{c}: {x.error}</div>)}</div>}
       <section className="card space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div>
             <h2 className="text-base font-semibold">{meta.label} · {client || "todos los clientes"}</h2>
-            <p className="text-xs text-ink-muted">{meta.hint} {live ? <>Status leído en vivo de HubSpot ({timeCL(live.at)}){newN > 0 ? `; ${fmt(newN)} empresa${newN === 1 ? "" : "s"} aún no está${newN === 1 ? "" : "n"} en el informe de Pulso (sin contactos ni reuniones hasta el próximo sync)` : ""}.</> : <>Status del informe de Pulso ABM{synced ? ` (sincronizado ${timeCL(synced)})` : ""}{liveLoading ? "; leyendo HubSpot en vivo…" : ""}.</>}</p>
+            <p className="text-xs text-ink-muted">{meta.hint} {live ? <>Status leído en vivo de HubSpot ({timeCL(live.at)}){newN > 0 ? `; ${fmt(newN)} empresa${newN === 1 ? "" : "s"} aún no está${newN === 1 ? "" : "n"} en el informe de Pulso: ${liveCtsLoading ? "leyendo sus contactos de HubSpot…" : `sus contactos se leyeron en vivo de HubSpot${liveCtsN ? ` (${fmt(liveCtsN)})` : " (sin contactos del cliente)"}; reuniones hasta el próximo sync`}` : ""}.</> : <>Status del informe de Pulso ABM{synced ? ` (sincronizado ${timeCL(synced)})` : ""}{liveLoading ? "; leyendo HubSpot en vivo…" : ""}.</>}</p>
           </div>
           <div role="tablist" className="flex rounded-lg border bg-white p-0.5">
             {([["empresas", `Empresas (${fmt(rows.length)})`], ["contactos", `Contactos (${fmt(cts.length)})`]] as const).map(([v, l]) => (
