@@ -73,7 +73,7 @@ export default function ReunionesFacturacionPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-semibold flex items-center gap-2"><IconReceipt size={22} className="text-brand" /> Reuniones a facturar</h1>
-        <p className="text-sm text-ink-muted">Reuniones comisionables de los SDR y reuniones por facturar a cada cliente. Solo lectura; vista exclusiva de Colomba y Cote.</p>
+        <p className="text-sm text-ink-muted">Reuniones comisionables de los SDR y reuniones por facturar a cada cliente. Solo lectura; vista exclusiva de Colomba, Cote e Ingri.</p>
       </div>
 
       <div className="flex items-end gap-2 flex-wrap">

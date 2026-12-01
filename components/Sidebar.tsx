@@ -101,7 +101,7 @@ const SECTIONS: Section[] = [
       { href: "/configuracion/contexto",  label: "Contexto IA",      icon: IconFileText },
       { href: "/configuracion/icp",       label: "ICP",              icon: IconSettings },
       { href: "/admin/uso-ia",            label: "Uso de IA",        icon: IconChartBar },
-      // Solo Colomba y Cote (lib/finanzas/access.ts)
+      // Solo Colomba, Cote e Ingri (lib/finanzas/access.ts)
       { href: "/admin/reuniones-facturacion", label: "Reuniones a facturar", icon: IconReceipt, gate: "finanzas" },
     ]
   },

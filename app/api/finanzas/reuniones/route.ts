@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   try {
     const allowed = canSeeFinanzas(await currentUserEmail());
     if (req.nextUrl.searchParams.get("check")) return NextResponse.json({ allowed });
-    if (!allowed) return NextResponse.json({ error: "Vista solo para Colomba y Cote." }, { status: 403 });
+    if (!allowed) return NextResponse.json({ error: "Vista solo para Colomba, Cote e Ingri." }, { status: 403 });
     const month = req.nextUrl.searchParams.get("month") ?? "";
     if (!/^\d{4}-\d{2}$/.test(month)) return NextResponse.json({ error: "month inválido (YYYY-MM)" }, { status: 400 });
     const [y, m] = month.split("-").map(Number);
