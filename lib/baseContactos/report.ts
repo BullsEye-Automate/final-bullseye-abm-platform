@@ -58,12 +58,20 @@ export async function buildSummary(): Promise<BaseSummary> {
   let qOk = 0, qSus = 0, qBad = 0, eBad = 0, left = 0, usable = 0;
   const since = Date.now() - BACK_DAYS * 86400_000;
 
-  for (let from = 0; from < 2_000_000; from += 1000) {
-    const { data, error } = await db.from("contact_base")
+  // Recorrido por llave (person_key > última leída) y no por OFFSET: con OFFSET cada página
+  // recorría todas las anteriores y, con la base ya grande (pasada del domingo 29-nov-2026),
+  // las últimas pasaban el statement timeout de Supabase y la pestaña quedaba en error.
+  let lastKey: string | null = null;
+  for (let page = 0; page < 2_000; page++) {
+    let query = db.from("contact_base")
       .select("person_key, country, email, linkedin, company_domain, mobiles, mobiles_maybe, clients, sources" + (withQ ? ", phone_quality, email_quality, left_company" : ""))
-      .order("person_key").range(from, from + 999);
+      .order("person_key").limit(1000);
+    if (lastKey != null) query = query.gt("person_key", lastKey);
+    const { data, error } = await query;
     if (error) throw new Error(/does not exist|relation|schema cache|could not find the table/i.test(error.message) ? MIGRATION_HINT : error.message);
-    for (const r of (data ?? []) as unknown as Row[]) {
+    const rows = (data ?? []) as unknown as Row[];
+    if (rows.length) lastKey = rows[rows.length - 1].person_key;
+    for (const r of rows) {
       total++;
       if (withQ) {
         const pq = r.phone_quality ?? {};
@@ -85,7 +93,7 @@ export async function buildSummary(): Promise<BaseSummary> {
       const recentLp = r.sources.filter((x) => x.lp && x.c && new Date(x.c).getTime() >= since);
       if (recentLp.some((n) => r.sources.some((o) => o !== n && o.m && o.c && new Date(o.c).getTime() < new Date(n.c!).getTime() - 86400_000))) dup++;
     }
-    if (!data || data.length < 1000) break;
+    if (rows.length < 1000) break;
   }
 
   // Contactos IA: teléfonos pedidos a Lemlist de personas que ya teníamos con celular
@@ -137,16 +145,35 @@ export async function buildSummary(): Promise<BaseSummary> {
       state: withQ ? await readQualityState().then((q) => ({ alloDay: q.alloDay, backfillDone: q.backfillDone, at: q.at, error: q.error ?? null })) : null,
     },
   };
-  await writeMonthCache(SUMMARY_KEY, summary, 3 * 86400_000);
+  // 8 días: alcanza hasta la pasada del domingo siguiente, que lo vuelve a calcular
+  await writeMonthCache(SUMMARY_KEY, summary, SUMMARY_TTL_MS);
   return summary;
 }
+const SUMMARY_TTL_MS = 8 * 86400_000;
 
-export async function getSummary(fresh = false): Promise<BaseSummary> {
+// Último diagnóstico guardado aunque esté vencido (respaldo si el recálculo falla)
+async function readStaleSummary(): Promise<BaseSummary | undefined> {
+  try {
+    const { data } = await supabaseAdmin().from("allo_response_cache").select("response").eq("cache_key", SUMMARY_KEY).maybeSingle();
+    return (data?.response as BaseSummary | undefined) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function getSummary(fresh = false): Promise<BaseSummary & { staleError?: string }> {
   if (!fresh) {
     const c = await readMonthCache<BaseSummary>(SUMMARY_KEY);
     if (c) return c;
   }
-  return buildSummary();
+  try {
+    return await buildSummary();
+  } catch (e) {
+    // Si no se puede recalcular, se muestra el último diagnóstico con aviso en vez de dejar la pestaña en blanco
+    const stale = await readStaleSummary();
+    if (stale) return { ...stale, staleError: (e as Error).message };
+    throw e;
+  }
 }
 
 // Buscador: persona o empresa (sin mostrar el número completo)
