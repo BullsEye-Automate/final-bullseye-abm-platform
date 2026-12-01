@@ -4,8 +4,8 @@ import { getUserIdFromRequest, supabaseAdmin } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// Los PDFs grandes pueden tardar; ampliar timeout en Vercel
-export const maxDuration = 60;
+// Los PDFs grandes pueden tardar; ampliar timeout en Vercel (máx. 300 s en Pro)
+export const maxDuration = 300;
 
 const BUCKET = "training-files";
 
