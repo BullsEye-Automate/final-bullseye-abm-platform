@@ -84,6 +84,7 @@ export const AI_PROCESSES = {
   // ── Reporting ────────────────────────────────────────────────────────────
   rep_insights_kam:         { area: "Reporting", dueno: "ihincapie", keyName: "rep-insights-kam-ihincapie", envVar: "ANTHROPIC_KEY_REP_KAM", grupo: "P09", unidad: "informe", functionName: "pulso_kam_insights", descripcion: "Insights KAM de feedback y Peitho" },
   rep_pantallazos:          { area: "Reporting", dueno: "ihincapie", keyName: "rep-pantallazos-ihincapie", envVar: "ANTHROPIC_KEY_REP_PANTALLAZOS", grupo: "P10", unidad: "imagen", functionName: "pantallazo_reunion", descripcion: "Lectura IA de pantallazos de reuniones" },
+  rep_voz_mercado:          { area: "Reporting", dueno: "ihincapie", keyName: "rep-voz-mercado-ihincapie", envVar: "ANTHROPIC_KEY_REP_VOZ_MERCADO", grupo: "P24", unidad: "llamada", functionName: "pulso_voz_mercado", descripcion: "Motivos de las llamadas de Allo para Voz del mercado (Pulso ABM)" },
 
   // ── Plataforma ───────────────────────────────────────────────────────────
   plat_config_clay:         { ...PLAT_CONFIG, functionName: "client_generate_clay_config", descripcion: "Configuración Clay del cliente" },

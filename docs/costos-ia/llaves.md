@@ -23,4 +23,5 @@ indicada. Mientras una variable no exista, el proceso usa `ANTHROPIC_API_KEY`.
 | SDR | `sdr-respuestas-lemlist-amadriz` | `ANTHROPIC_KEY_SDR_RESPUESTAS` | Clasificación de respuestas de Lemlist |
 | Reporting | `rep-insights-kam-ihincapie` | `ANTHROPIC_KEY_REP_KAM` | Insights KAM |
 | Reporting | `rep-pantallazos-ihincapie` | `ANTHROPIC_KEY_REP_PANTALLAZOS` | Lectura de pantallazos de reuniones |
+| Reporting | `rep-voz-mercado-ihincapie` | `ANTHROPIC_KEY_REP_VOZ_MERCADO` | Motivos de las llamadas (Pulso ABM → Voz del mercado) |
 | Plataforma | `plat-config-cliente-jkarmy` | `ANTHROPIC_KEY_PLAT_CONFIG` | Config. Clay, textos de campaña, prompt de scoring |
