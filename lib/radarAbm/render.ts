@@ -21,7 +21,7 @@ export const PARTS: Part[] = [
   ["IV", "Reuniones", [[13, "reuniones", "Reuniones agendadas vs realizadas"], [14, "reuniones-detalle", "Detalle de reuniones"]]],
   ["V", "Feedback", [[15, "feedback-form", "Completar feedback"], [16, "feedback", "Feedback del cliente"], [17, "calidad", "Calidad de reuniones"]]],
   ["VI", "Peitho", [["P", "peitho", "Peitho · feedback automático de reuniones"]]],
-  ["VII", "Voz del mercado", [[18, "objeciones", "Objeciones"], [19, "senales", "Señales de interés"], [20, "score-sdr", "Score de desempeño SDR"], [21, "descartadas", "Empresas descartadas"], [22, "icp", "Ajuste al ICP"]]],
+  ["VII", "Voz del mercado", [["V", "voz-llamadas", "Lo que dicen los prospectos en las llamadas"], [18, "objeciones", "Objeciones"], [19, "senales", "Señales de interés"], [20, "score-sdr", "Score de desempeño SDR"], [21, "descartadas", "Empresas descartadas"], [22, "icp", "Ajuste al ICP"]]],
   ["VIII", "ICP del proyecto", [[23, "icp-vigente", "ICP y buyer persona vigentes"], [24, "icp-trabajo", "Lo que estamos trabajando"]]],
   ["IX", "Segmentos", [[25, "rol", "Análisis por rol"], [26, "industria", "Análisis por industria"], [27, "pais", "Análisis por país"], [28, "sdr", "Análisis por SDR"]]],
   ["X", "Recomendaciones", [[29, "rec-be", "Recomendaciones BullsEye"], [30, "rec-cli", "Recomendaciones para el cliente"]]],
@@ -49,7 +49,7 @@ export const FEEDBACK_TABS: { key: "form" | "resumen"; label: string; ids: strin
   { key: "resumen", label: "Resumen del feedback", ids: ["feedback", "calidad"] },
 ];
 // Secciones que arma React (no salen del HTML generado)
-export const REACT_SECTIONS = new Set(["kam-insights", "wishlist", "feedback-form", "peitho", "icp-vigente", "tm-emp", "tm-ct"]);
+export const REACT_SECTIONS = new Set(["voz-llamadas", "kam-insights", "wishlist", "feedback-form", "peitho", "icp-vigente", "tm-emp", "tm-ct"]);
 
 export const LEADS: Record<string, string> = {
   resumen: "Qué pasó con las cuentas, hasta dónde llegamos dentro de ellas y qué potencial queda abierto.",
@@ -76,6 +76,7 @@ export const LEADS: Record<string, string> = {
   seguimientos: "Empresas y contactos en seguimiento.",
   referrals: "Contactos que nos derivan al decisor: una señal de penetración ABM.",
   objeciones: "Por qué dicen que no, quién lo dice y dónde se concentra.",
+  "voz-llamadas": "Lo que responden los prospectos cuando logramos hablar con ellos, agrupado por motivo: con qué competidor trabajan, si lo resuelven internamente, qué roles no se interesan.",
   senales: "Qué tipo de interés aparece y qué perfil lo muestra.",
   descartadas: "Por qué salen las cuentas: cada motivo es un problema distinto.",
   icp: "Descarte por ICP: cuánto de la base no calza con el perfil de cliente ideal.",
