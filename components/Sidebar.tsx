@@ -76,6 +76,8 @@ const SECTIONS: Section[] = [
       // Vuelve al menú (24-nov-2026, pedido de BullsEye): total de reuniones
       // de todos los clientes sin entrar a Pulso ABM de un cliente
       { href: "/oportunidades/reuniones",              label: "Reuniones",         icon: IconCalendarPlus },
+      // KAM: pega la reunión del SDR y la IA la complementa (solo personas de canSeeFinanzas)
+      { href: "/oportunidades/resumen-reunion",        label: "Resumen de reunión", icon: IconSparkles, gate: "finanzas" },
       { href: "/oportunidades/feedback",               label: "Feedback manual",   icon: IconMessageStar },
       { href: "/oportunidades/resumen-feedback",       label: "Resumen Feedback",  icon: IconChartBar },
       { href: "/oportunidades/peitho",                 label: "Peitho",            icon: IconSparkles },
