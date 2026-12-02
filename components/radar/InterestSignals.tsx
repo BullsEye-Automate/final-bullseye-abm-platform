@@ -10,13 +10,13 @@ import { useVoiceReport } from "./useVoiceReport";
 // Allo (2-dic-2026, decisión de BullsEye: la propiedad "Señal de interés" de
 // HubSpot no se va a crear). Las señales las detecta la IA que lee cada
 // llamada conectada (allo_call_signals: presupuesto, evaluación de
-// proveedores, necesidad futura, licitación…), sin los rechazos. A la derecha
-// sigue el % de conversaciones con señal positiva del informe (posHtml /
-// indHtml, de render.ts).
+// proveedores, necesidad futura, licitación…), sin los rechazos. Los gráficos
+// de % con señal positiva por seniority / tamaño / industria (HubSpot) se
+// quitaron el 2-dic-2026 a pedido de BullsEye (repetían y costaba leerlos).
 
 const DAYS = [30, 90, 180];
 
-export default function InterestSignals({ audience, clientId, posHtml, indHtml }: { audience: "internal" | "portal"; clientId?: string | null; posHtml: string; indHtml: string }) {
+export default function InterestSignals({ audience, clientId }: { audience: "internal" | "portal"; clientId?: string | null; posHtml?: string; indHtml?: string }) {
   const [days, setDays] = useState(90);
   const [open, setOpen] = useState<string | null>(null);
   const { data, error } = useVoiceReport(audience, clientId, days);
@@ -44,7 +44,7 @@ export default function InterestSignals({ audience, clientId, posHtml, indHtml }
 
   return (
     <div>
-      <div className="grid2">
+      <div>
         <div className="rcard">
           <h4>Señales de interés en las llamadas{data ? ` (${N(data.interest.reduce((a, s) => a + s.n, 0))})` : ""}</h4>
           <div className="ra-vbar" style={{ margin: "4px 0 10px" }}>
@@ -57,9 +57,7 @@ export default function InterestSignals({ audience, clientId, posHtml, indHtml }
           {left}
           <p className="note">Fuente: conversaciones de Allo leídas con IA. Una llamada puede dejar más de una señal.</p>
         </div>
-        <div dangerouslySetInnerHTML={html(posHtml)} />
       </div>
-      <div dangerouslySetInnerHTML={html(indHtml)} />
     </div>
   );
 }
