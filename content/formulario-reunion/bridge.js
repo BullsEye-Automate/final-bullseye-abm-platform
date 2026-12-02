@@ -190,12 +190,18 @@
     var h12 = p[0] > 12 ? p[0] - 12 : p[0] === 0 ? 12 : p[0];
     return ("0" + h12).slice(-2) + ":" + ("0" + (p[1] || 0)).slice(-2) + " " + suf;
   }
-  // Teléfono legible: Chile +56 9 XXXX XXXX; el resto como venga.
+  // Teléfono legible: Chile +56 9 XXXX XXXX · Perú +51 (9XX) XXX XXX ·
+  // Colombia +57 (3XX) XXX XXXX; el resto como venga.
   function phoneLabel(t) {
     var raw = String(t || "").trim();
     var d = raw.replace(/\D/g, "");
+    var c = norm(lastData && lastData.pais);
+    if (/^9\d{8}$/.test(d) && c === "chile") d = "56" + d;
+    if (/^9\d{8}$/.test(d) && c === "peru") d = "51" + d;
+    if (/^3\d{9}$/.test(d) && c === "colombia") d = "57" + d;
     if (/^569\d{8}$/.test(d)) return "+56 9 " + d.slice(3, 7) + " " + d.slice(7);
-    if (/^9\d{8}$/.test(d) && norm(lastData && lastData.pais) === "chile") return "+56 9 " + d.slice(1, 5) + " " + d.slice(5);
+    if (/^519\d{8}$/.test(d)) return "+51 (" + d.slice(2, 5) + ") " + d.slice(5, 8) + " " + d.slice(8);
+    if (/^573\d{9}$/.test(d)) return "+57 (" + d.slice(2, 5) + ") " + d.slice(5, 8) + " " + d.slice(8);
     return raw;
   }
 
@@ -208,14 +214,22 @@
     var d = new Date(+m[3], +m[2] - 1, +m[1]);
     return DAYS[d.getDay()] + " " + ("0" + m[1]).slice(-2) + "/" + ("0" + m[2]).slice(-2) + "/" + m[3];
   }
-  function section(L, title, items) {
-    if (!items || !items.length) return;
-    L.push(""); L.push(title);
-    items.forEach(function (b) { L.push("• " + b); });
+  function plainDate(dmy) {
+    var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(dmy || "").trim());
+    return m ? ("0" + m[1]).slice(-2) + "/" + ("0" + m[2]).slice(-2) + "/" + m[3] : (dmy || "-");
+  }
+  // Texto de la IA con sus fuentes como link corto: "… (elbuho.pe/?p=1)"
+  function shortUrl(u) { return String(u).replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, ""); }
+  function sourced(t) {
+    if (!t || !t.texto) return "";
+    var f = (t.fuentes || []).map(shortUrl);
+    return t.texto + (f.length ? " (" + f.join(" · ") + ")" : "");
   }
 
-  // Formato del mensaje (nov-2026, pedido de BullsEye): datos de la reunión,
-  // contexto de la cuenta, sobre el contacto, resumen y recomendaciones.
+  // Formato del mensaje (2-dic-2026, ejemplo de BullsEye con Caja Arequipa / Ki):
+  // datos de la reunión, sobre la empresa, contexto (título según lo que vende
+  // el cliente), sobre el contacto y por qué encaja. Misma forma que
+  // lib/formularioReunion/compose.ts (Oportunidades → Resumen de reunión).
   // "linkedin.com/in/x/?utm=…" → "https://www.linkedin.com/in/x"
   function linkedinLabel(url) {
     var u = String(url || "").trim();
@@ -225,26 +239,35 @@
   }
 
   function compose(data, ai) {
-    ai = ai || {};
-    var L = ["🎯 Nueva reunión agendada!!", ""];
-    L.push("🏢 " + (ai.empresa || data.empresa || "-"));
-    L.push("🌎 " + (data.pais || "-"));
-    L.push("👤 " + (ai.contacto || data.contactos || "-"));
-    L.push("💼 " + (ai.cargo || data.cargo || "-"));
+    var cli = data.cliente || "el cliente";
+    var L = ["🎯 ¡Nueva reunión agendada para " + cli + "!", ""];
+    L.push("🏢 Empresa: " + ((ai && ai.empresa) || data.empresa || "-"));
+    L.push("🌎 País: " + (data.pais || "-"));
+    L.push("👤 Contacto: " + ((ai && ai.contacto) || data.contactos || "-"));
+    L.push("💼 Cargo: " + ((ai && ai.cargo) || data.cargo || "-"));
     // Perfil de LinkedIn del contacto, debajo del cargo (pedido de BullsEye 2-dic-2026).
     var li = linkedinLabel(data.linkedin_contacto);
-    if (li) L.push("🔗 " + li);
-    var when = dateLabel(data.fecha_reunion);
+    if (li) L.push("🔗 LinkedIn: " + li);
+    var when = plainDate(data.fecha_reunion);
     // Hora del país del prospecto; se aclara solo si no es Chile.
-    if (data.hora) when += " — " + horaLabel(data.hora) + (data.pais && norm(data.pais) !== "chile" ? " (hora " + data.pais + ")" : "");
-    L.push("📅 " + when);
+    if (data.hora) when += " — " + horaLabel(data.hora) + (data.pais && norm(data.pais) !== "chile" ? " (hora de " + data.pais + ")" : "");
+    L.push("📅 Fecha: " + when);
     if (data.correo && data.correo.trim()) L.push("✉️ " + data.correo.trim());
     if (data.telefono && data.telefono.trim()) L.push("📞 " + phoneLabel(data.telefono));
-    section(L, "🔎 Contexto de la cuenta", ai.contexto_cuenta);
-    section(L, "👤 Sobre el contacto", ai.sobre_contacto);
-    var resumen = ai.resumen || (data.comentario || "").trim();
-    if (resumen) { L.push(""); L.push("💬 Resumen"); L.push(resumen); }
-    section(L, "✅ Recomendaciones para la reunión", ai.recomendaciones);
+    if (!ai) {
+      var c = (data.comentario || "").trim();
+      if (c) { L.push(""); L.push("Comentario"); L.push(c); }
+      return L.join("\n");
+    }
+    var emp = sourced(ai.sobre_empresa);
+    if (emp) { L.push(""); L.push("Sobre la empresa"); L.push(emp); }
+    if (ai.contexto && ai.contexto.length) {
+      L.push(""); L.push(ai.contexto_titulo || "Contexto de la cuenta");
+      ai.contexto.forEach(function (b) { L.push("• " + sourced(b)); });
+    }
+    var ct = sourced(ai.sobre_contacto);
+    if (ct) { L.push(""); L.push("Sobre el contacto"); L.push(ct); }
+    if (ai.por_que_encaja) { L.push(""); L.push("Por qué encaja con " + cli); L.push(ai.por_que_encaja); }
     return L.join("\n");
   }
 
@@ -319,7 +342,7 @@
     if (!lastData || !window.parent || window.parent === window) return;
     var id = ++reqId, started = Date.now();
     setCopy("wait");
-    var msg = "✨ Completando con IA: contexto de la cuenta, sobre el contacto y recomendaciones (suele tardar 30–90 s). No copies el mensaje todavía.";
+    var msg = "✨ Completando con IA: sobre la empresa, contexto, sobre el contacto y por qué encaja (suele tardar 30–90 s). No copies el mensaje todavía.";
     setStatus("wait", msg);
     stopTimer();
     waitTimer = setInterval(function () {
