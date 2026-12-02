@@ -29,16 +29,20 @@ const toDay = (v: string | null | undefined): string | undefined => {
 export async function loadActivities(input: {
   companyIds: string[];
   contactIds: string[];
+  // Contactos de las empresas que NO son de este cliente: sus actividades no
+  // cuentan aunque también estén asociadas a la empresa (las hizo otro cliente)
+  foreignContactIds?: string[];
   contactCompany: Map<string, string>;
   catalog: PropertyCatalog;
   token?: string;
   deadline?: number; // pasado este momento se deja de leer (informe parcial con aviso)
 }): Promise<{ activities: RadarActivity[]; warnings: string[] }> {
   const { companyIds, contactIds, contactCompany, catalog, token, deadline } = input;
+  const foreignIds = input.foreignContactIds ?? [];
   const warnings: string[] = [];
 
   // Asociaciones: contactos y empresas (las reuniones salen de la planilla)
-  const [ctAssoc, coAssoc] = await Promise.all([
+  const [ctAssoc, coAssoc, fgAssoc] = await Promise.all([
     Promise.all(OBJECTS.map((o) => batchAssociations("contacts", o, contactIds, token, deadline).catch((e) => {
       warnings.push(`No se pudieron leer ${o} de los contactos: ${(e as Error).message}`);
       return new Map<string, string[]>();
@@ -47,6 +51,9 @@ export async function loadActivities(input: {
       warnings.push(`No se pudieron leer ${o} de las empresas: ${(e as Error).message}`);
       return new Map<string, string[]>();
     }))),
+    Promise.all(OBJECTS.map((o) => foreignIds.length
+      ? batchAssociations("contacts", o, foreignIds, token, deadline).catch(() => new Map<string, string[]>())
+      : Promise.resolve(new Map<string, string[]>()))),
   ]);
 
   // id de actividad → dueño (contacto primero, si no la empresa)
@@ -57,10 +64,13 @@ export async function loadActivities(input: {
       if (!owner.has(key)) owner.set(key, { obj, co: contactCompany.get(ct)!, ct });
     }
   });
+  // Actividades de contactos de otro cliente (no se atribuyen a la empresa)
+  const foreign = new Set<string>();
+  OBJECTS.forEach((obj, i) => { for (const ids of fgAssoc[i].values()) for (const id of ids) foreign.add(`${obj}:${id}`); });
   OBJECTS.forEach((obj, i) => {
     for (const [co, ids] of coAssoc[i]) for (const id of ids) {
       const key = `${obj}:${id}`;
-      if (!owner.has(key)) owner.set(key, { obj, co });
+      if (!owner.has(key) && !foreign.has(key)) owner.set(key, { obj, co });
     }
   });
   if (owner.size > MAX_ACTIVITIES) {
