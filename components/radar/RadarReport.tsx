@@ -12,6 +12,7 @@ import WishlistWorkspace from "@/components/wishlist/WishlistWorkspace";
 import KamInsights from "./KamInsights";
 import MarketVoice from "./MarketVoice";
 import Objections from "./Objections";
+import InterestSignals from "./InterestSignals";
 import IcpPanel from "./IcpPanel";
 import FeedbackPanel from "./FeedbackPanel";
 import PeithoPanel from "@/components/peitho/PeithoPanel";
@@ -24,6 +25,9 @@ import MeetingShots from "@/components/feedback/MeetingShots";
 // de lib/radarAbm/render.ts, igual que en el prototipo.
 
 export type RadarAudience = "internal" | "portal";
+
+// Secciones React que se ven como el resto del informe (estilos de .ra-root)
+const NATIVE_REACT = new Set(["voz-llamadas", "objeciones", "senales"]);
 
 // Partes visibles: el anexo de validación de datos es solo interno
 // Partes visibles: el anexo de validación de datos y la inteligencia (KAM) son solo internos
@@ -316,6 +320,7 @@ export default function RadarReport({
     if (id === "icp-vigente") return <IcpPanel audience={audience} clientId={clientId} />;
     if (id === "feedback-form") return <FeedbackPanel audience={audience} clientId={clientId} />;
     if (id === "kam-insights") return <KamInsights clientId={clientId} />;
+    if (id === "senales") return dataset.source === "demo" ? <div dangerouslySetInnerHTML={{ __html: secs.senales || "" }} /> : <InterestSignals audience={audience} clientId={clientId} posHtml={secs["senales-pos"] || ""} indHtml={secs["senales-ind"] || ""} />;
     if (id === "objeciones") return dataset.source === "demo" ? <div className="ra-plain-card text-sm">Sin llamadas en los datos demo.</div> : <Objections audience={audience} clientId={clientId} />;
     if (id === "voz-llamadas") return dataset.source === "demo" ? <div className="ra-plain-card text-sm">Sin llamadas en los datos demo.</div> : <MarketVoice audience={audience} clientId={clientId} />;
     if (id === "peitho") return <PeithoPanel audience={audience} clientId={clientId} clientName={dataset.client.name} />;
@@ -434,7 +439,8 @@ export default function RadarReport({
           <section key={i} className="s" id={b.react}>
             <div className="s-h"><span className="no">§{b.no}</span><h3>{b.title}</h3></div>
             {LEADS[b.react] && <p className="lead">{LEADS[b.react]}</p>}
-            <div className="body ra-plain">{reactSection(b.react)}</div>
+            {/* Las secciones de Voz del mercado usan el HTML del informe (tablas, barras): sin .ra-plain para heredar sus estilos */}
+            <div className={NATIVE_REACT.has(b.react) ? "body" : "body ra-plain"}>{reactSection(b.react)}</div>
           </section>
         ))}
 
