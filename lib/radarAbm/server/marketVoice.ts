@@ -3,6 +3,7 @@ import { callClaude, HAIKU_MODEL } from "@/lib/claude";
 import { classifyTitle } from "../derive";
 import { loadRadarConfig } from "./store";
 import type { RadarConfig } from "../types";
+import { CALL_SIGNAL_CATEGORIES } from "@/lib/alloCallSignals";
 
 // Pulso ABM → Voz del mercado → «Lo que dicen los prospectos en las llamadas»
 // (pedido de BullsEye 2-dic-2026: mostrar el feedback real de las
@@ -165,6 +166,9 @@ export type VoiceReport = {
   competitors: { name: string; n: number; examples: string[] }[];
   roles: { area: string; total: number; notInterested: number; interested: number; noResp: number }[];
   industries: { l: string; total: number; top: string; topN: number }[];
+  // Señales de interés de las llamadas (categorías de la IA de señales, sin rechazos)
+  interestCalls: number;
+  interest: { key: string; label: string; n: number; examples: { d: string; emp: string; cargo: string }[] }[];
 };
 
 export async function marketVoiceReport(clientId: string, days: number, budgetMs: number): Promise<VoiceReport> {
@@ -227,5 +231,22 @@ export async function marketVoiceReport(clientId: string, days: number, budgetMs
     return { l, total: a.length, top: t ? label(t.l) : "—", topN: t?.n ?? 0 };
   }).sort((a, b) => b.total - a.total).slice(0, 10);
 
-  return { days, total: rows.length, classified: items.length, pending: st.pending, updatedAt: doc.updated_at, reasons, competitors, roles, industries };
+  // Señales de interés: lo que la IA de señales encontró en cada llamada
+  // (presupuesto, evaluación de proveedores, necesidad futura…), sin rechazos
+  const labelOf = new Map(CALL_SIGNAL_CATEGORIES.map((c) => [c.value as string, c.label]));
+  const sigMap = new Map<string, { calls: Set<string>; examples: { d: string; emp: string; cargo: string }[] }>();
+  const withSig = new Set<string>();
+  for (const r of rows) {
+    for (const sg of r.signals ?? []) {
+      if (!sg.categoria || sg.categoria === "rechazo_definitivo" || sg.tipo_senal === "rechazo_definitivo") continue;
+      const e = sigMap.get(sg.categoria) ?? { calls: new Set(), examples: [] };
+      if (!e.calls.has(r.allo_call_id) && e.examples.length < 4 && sg.evidencia) e.examples.push({ d: clip(sg.evidencia, 160), emp: clip(r.contact_company, 60), cargo: clip(r.contact_job_title, 50) });
+      e.calls.add(r.allo_call_id);
+      withSig.add(r.allo_call_id);
+      sigMap.set(sg.categoria, e);
+    }
+  }
+  const interest = Array.from(sigMap.entries()).map(([k, e]) => ({ key: k, label: labelOf.get(k) ?? k, n: e.calls.size, examples: e.examples })).sort((a, b) => b.n - a.n);
+
+  return { interestCalls: withSig.size, interest, days, total: rows.length, classified: items.length, pending: st.pending, updatedAt: doc.updated_at, reasons, competitors, roles, industries };
 }

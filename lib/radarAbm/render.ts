@@ -49,7 +49,7 @@ export const FEEDBACK_TABS: { key: "form" | "resumen"; label: string; ids: strin
   { key: "resumen", label: "Resumen del feedback", ids: ["feedback", "calidad"] },
 ];
 // Secciones que arma React (no salen del HTML generado)
-export const REACT_SECTIONS = new Set(["voz-llamadas", "objeciones", "kam-insights", "wishlist", "feedback-form", "peitho", "icp-vigente", "tm-emp", "tm-ct"]);
+export const REACT_SECTIONS = new Set(["voz-llamadas", "objeciones", "senales", "kam-insights", "wishlist", "feedback-form", "peitho", "icp-vigente", "tm-emp", "tm-ct"]);
 
 export const LEADS: Record<string, string> = {
   resumen: "Qué pasó con las cuentas, hasta dónde llegamos dentro de ellas y qué potencial queda abierto.",
@@ -584,6 +584,10 @@ export function render(M: Model, mapping?: { label: string; property: string | n
   s.senales = `<div class="grid2"><div class="rcard"><h4>Señales de interés registradas (${sum(sig, (x) => x[1].length)})</h4>${sig.length ? bars(sig.map(([l, a]) => ({ l, v: a.length, c: "var(--g-int)" }))) : '<p class="note" style="margin-top:0">Sin información disponible (propiedad "Señal de interés", Anexo A4).</p>'}</div>
   <div class="rcard"><h4>% de conversaciones con señal positiva, por seniority</h4>${bars(posBy((x) => x.sen), { pct: 1, max: 1 })}<h4 style="margin-top:14px">Por tamaño de empresa</h4>${bars(posBy((x) => x.c.size), { pct: 1, max: 1 })}</div></div>
   <div class="rcard" style="margin-top:14px"><h4>Por industria</h4>${bars(posBy((x) => x.c.ind || "Sin industria"), { pct: 1, max: 1 })}<p class="note">Señal positiva = reunión, seguimiento o referral. Segmentos con menos de 5 conversaciones se omiten.</p></div>`;
+  // Versión con llamadas de Allo (2-dic-2026): la tarjeta de la izquierda la arma
+  // components/radar/InterestSignals.tsx; aquí solo lo calculado del informe
+  s["senales-pos"] = `<div class="rcard"><h4>% de conversaciones con señal positiva, por seniority</h4>${bars(posBy((x) => x.sen), { pct: 1, max: 1 })}<h4 style="margin-top:14px">Por tamaño de empresa</h4>${bars(posBy((x) => x.c.size), { pct: 1, max: 1 })}</div>`;
+  s["senales-ind"] = `<div class="rcard" style="margin-top:14px"><h4>Por industria</h4>${bars(posBy((x) => x.c.ind || "Sin industria"), { pct: 1, max: 1 })}<p class="note">Señal positiva = reunión, seguimiento o referral. Segmentos con menos de 5 conversaciones se omiten.</p></div>`;
 
   const discard: [string, string][] = [["No interesados", "Rechazo del decisor"], ["No califica", "Fuera de ICP (decisión del SDR)"], ["Gestionada - sin contactos fit", "No hay interlocutores ICP"], ["Sin contactos - (ya nutrida)", "Nutrida sin contactos nuevos"], ["Gestionada - sin comunicación", "No se logró hablar con nadie"], ["Clientes", "Ya es cliente del cliente"]];
   const recovTxt: Record<string, string> = { "No interesados": "Revisar en 6–12 meses si cambia contexto", "No califica": "No, salvo cambio de ICP", "Gestionada - sin contactos fit": "Sí, con nueva búsqueda de contactos", "Sin contactos - (ya nutrida)": "Sí, con otra fuente de datos", "Gestionada - sin comunicación": "Sí, con otro canal o nutrición", "Clientes": "Oportunidad de upsell para el cliente" };
