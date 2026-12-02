@@ -31,7 +31,7 @@ export default function Objections({ audience, clientId }: { audience: "internal
   if (audience === "internal" && !clientId) return <div className="ra-plain-card text-sm">Elige un cliente.</div>;
   const html = (s: string) => ({ __html: s });
   const head = (
-    <div className="fbar" style={{ marginBottom: 12 }}>
+    <div className="ra-vbar" style={{ marginBottom: 12 }}>
       <label>Período{" "}
         <select className="ra-select" value={days} onChange={(e) => setDays(Number(e.target.value))}>
           {DAYS.map((d) => <option key={d} value={d}>Últimos {d} días</option>)}

@@ -282,3 +282,9 @@
 .ra-root .ra-ip-big b { font-size: 46px; font-weight: 700; line-height: 1; color: #fff; text-shadow: 0 0 18px rgba(98,224,216,.45); }
 .ra-root .ra-ip-bars { width: 100%; max-width: 340px; }
 @media (max-width: 640px) { .ra-root .ra-ip-grid { grid-template-columns: 1fr; } }
+
+/* Voz del mercado (secciones de llamadas): selector de período y tarjeta con texto */
+.ra-root .ra-vbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ra-root .ra-vbar label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.ra-root .ra-vbar .ra-select { color: var(--ink); }
+.ra-root .tile.txt .v { font-size: 17px; line-height: 1.3; }

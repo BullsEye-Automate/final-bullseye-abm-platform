@@ -47,7 +47,7 @@ export default function InterestSignals({ audience, clientId, posHtml, indHtml }
       <div className="grid2">
         <div className="rcard">
           <h4>Señales de interés en las llamadas{data ? ` (${N(data.interest.reduce((a, s) => a + s.n, 0))})` : ""}</h4>
-          <div className="fbar" style={{ margin: "4px 0 10px" }}>
+          <div className="ra-vbar" style={{ margin: "4px 0 10px" }}>
             <label>Período{" "}
               <select className="ra-select" value={days} onChange={(e) => setDays(Number(e.target.value))}>
                 {DAYS.map((d) => <option key={d} value={d}>Últimos {d} días</option>)}
