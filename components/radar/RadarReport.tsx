@@ -11,6 +11,7 @@ import MasterTables from "./MasterTables";
 import WishlistWorkspace from "@/components/wishlist/WishlistWorkspace";
 import KamInsights from "./KamInsights";
 import MarketVoice from "./MarketVoice";
+import Objections from "./Objections";
 import IcpPanel from "./IcpPanel";
 import FeedbackPanel from "./FeedbackPanel";
 import PeithoPanel from "@/components/peitho/PeithoPanel";
@@ -315,6 +316,7 @@ export default function RadarReport({
     if (id === "icp-vigente") return <IcpPanel audience={audience} clientId={clientId} />;
     if (id === "feedback-form") return <FeedbackPanel audience={audience} clientId={clientId} />;
     if (id === "kam-insights") return <KamInsights clientId={clientId} />;
+    if (id === "objeciones") return dataset.source === "demo" ? <div className="ra-plain-card text-sm">Sin llamadas en los datos demo.</div> : <Objections audience={audience} clientId={clientId} />;
     if (id === "voz-llamadas") return dataset.source === "demo" ? <div className="ra-plain-card text-sm">Sin llamadas en los datos demo.</div> : <MarketVoice audience={audience} clientId={clientId} />;
     if (id === "peitho") return <PeithoPanel audience={audience} clientId={clientId} clientName={dataset.client.name} />;
     return null;
