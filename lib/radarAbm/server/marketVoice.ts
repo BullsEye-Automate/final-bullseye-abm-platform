@@ -161,7 +161,7 @@ export async function classifyPending(clientId: string, deadline: number, rows?:
 
 export type VoiceReport = {
   days: number; total: number; classified: number; pending: number; updatedAt: string;
-  reasons: { key: ReasonKey; label: string; n: number; pct: number; areas: { l: string; n: number }[]; titles: { l: string; n: number }[]; examples: { d: string; emp: string; cargo: string; fecha: string }[] }[];
+  reasons: { key: ReasonKey; label: string; neg: boolean; n: number; pct: number; inds: { l: string; n: number }[]; areas: { l: string; n: number }[]; titles: { l: string; n: number }[]; examples: { d: string; emp: string; cargo: string; fecha: string }[] }[];
   competitors: { name: string; n: number; examples: string[] }[];
   roles: { area: string; total: number; notInterested: number; interested: number; noResp: number }[];
   industries: { l: string; total: number; top: string; topN: number }[];
@@ -181,7 +181,8 @@ export async function marketVoiceReport(clientId: string, days: number, budgetMs
   const reasons = REASONS.map((R) => {
     const g = items.filter((x) => x.c.m === R.key);
     return {
-      key: R.key, label: R.label, n: g.length, pct: items.length ? g.length / items.length : 0,
+      key: R.key, label: R.label, neg: R.neg, n: g.length, pct: items.length ? g.length / items.length : 0,
+      inds: top(g.map((x) => x.r.industry || "Sin industria"), 3),
       areas: top(g.map((x) => area(x.r.contact_job_title))),
       titles: top(g.map((x) => clip(x.r.contact_job_title, 50)).filter(Boolean)),
       examples: g.filter((x) => x.c.d).slice(0, 6).map((x) => ({ d: x.c.d!, emp: clip(x.r.contact_company, 60), cargo: clip(x.r.contact_job_title, 50), fecha: (x.r.call_date ?? "").slice(0, 10) })),

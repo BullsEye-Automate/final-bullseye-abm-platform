@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useVoiceReport } from "./useVoiceReport";
 import { IconLoader2 } from "@tabler/icons-react";
 import { bars, table, tile } from "@/lib/radarAbm/render";
 import { esc, N, P } from "@/lib/radarAbm/engine";
-import type { VoiceReport } from "@/lib/radarAbm/server/marketVoice";
 
 // Pulso ABM → Voz del mercado → «Lo que dicen los prospectos en las llamadas»
 // (pedido de BullsEye 2-dic-2026). Motivos de las conversaciones de Allo
@@ -18,18 +18,8 @@ const color = (k: string) => (k === "interes" ? POS_C : k === "otro" || k === "d
 
 export default function MarketVoice({ audience, clientId }: { audience: "internal" | "portal"; clientId?: string | null }) {
   const [days, setDays] = useState(90);
-  const [data, setData] = useState<VoiceReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (audience === "internal" && !clientId) return;
-    setData(null); setError(null);
-    const url = audience === "internal" ? `/api/radar-abm/voz-mercado?client_id=${clientId}&days=${days}` : `/api/portal/radar/voz-mercado?days=${days}`;
-    fetch(url, { cache: "no-store" })
-      .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? "No se pudo cargar"); setData(j); })
-      .catch((e) => setError(e.message));
-  }, [audience, clientId, days]);
+  const { data, error } = useVoiceReport(audience, clientId, days);
 
   if (audience === "internal" && !clientId) return <div className="ra-plain-card text-sm">Elige un cliente.</div>;
 

@@ -49,7 +49,7 @@ export const FEEDBACK_TABS: { key: "form" | "resumen"; label: string; ids: strin
   { key: "resumen", label: "Resumen del feedback", ids: ["feedback", "calidad"] },
 ];
 // Secciones que arma React (no salen del HTML generado)
-export const REACT_SECTIONS = new Set(["voz-llamadas", "kam-insights", "wishlist", "feedback-form", "peitho", "icp-vigente", "tm-emp", "tm-ct"]);
+export const REACT_SECTIONS = new Set(["voz-llamadas", "objeciones", "kam-insights", "wishlist", "feedback-form", "peitho", "icp-vigente", "tm-emp", "tm-ct"]);
 
 export const LEADS: Record<string, string> = {
   resumen: "Qué pasó con las cuentas, hasta dónde llegamos dentro de ellas y qué potencial queda abierto.",
@@ -75,7 +75,7 @@ export const LEADS: Record<string, string> = {
   "icp-trabajo": "Cómo se ve, en los hechos, la base que estamos trabajando frente a ese ICP.",
   seguimientos: "Empresas y contactos en seguimiento.",
   referrals: "Contactos que nos derivan al decisor: una señal de penetración ABM.",
-  objeciones: "Por qué dicen que no, quién lo dice y dónde se concentra.",
+  objeciones: "Por qué dicen que no en las llamadas, quién lo dice y en qué industrias se concentra.",
   "voz-llamadas": "Lo que responden los prospectos cuando logramos hablar con ellos, agrupado por motivo: con qué competidor trabajan, si lo resuelven internamente, qué roles no se interesan.",
   senales: "Qué tipo de interés aparece y qué perfil lo muestra.",
   descartadas: "Por qué salen las cuentas: cada motivo es un problema distinto.",
@@ -594,7 +594,8 @@ export function render(M: Model, mapping?: { label: string; property: string | n
   s.descartadas = `<div class="rcard">` + table([{ h: "Motivo de salida", f: (r) => dBtn(r, esc(r[0])) }, { h: "Qué significa", s: 1, f: (r) => r[1] }, { h: "Empresas", n: 1, f: (r) => dBtn(r, String(cnt(C, (c) => c.st === r[0]))) }, { h: "% trabajadas", n: 1, f: (r) => P(cnt(C, (c) => c.st === r[0]) / Math.max(1, k.worked)) }, { h: "¿Recuperable?", s: 1, f: (r) => recovTxt[r[0]] }], discard)
     + discard.map((r, i) => `<div class="fco-list" data-ra-stage-list="d${i}" hidden><h4>${esc(r[0])} · ${N(cnt(C, (c) => c.st === r[0]))} empresas</h4>${coList(C.filter((c) => c.st === r[0]))}</div>`).join("")
     + `<p class="note">Haz clic en un motivo o en su cantidad para ver las empresas.</p></div>`
-    + `<div class="rcard" style="margin-top:14px"><h4>Motivo del rechazo en empresas "No interesados"</h4>${rejObj.length ? bars(rejObj.map(([l, a]) => ({ l, v: a.length, c: "var(--g-rej)" }))) : '<p class="note" style="margin-top:0">Sin información disponible.</p>'}</div>`;
+    // Sin la propiedad "Objeción principal" en HubSpot la tarjeta no se muestra: los motivos salen de las llamadas (§18 Objeciones)
+    + (rejObj.length ? `<div class="rcard" style="margin-top:14px"><h4>Motivo del rechazo en empresas "No interesados"</h4>${bars(rejObj.map(([l, a]) => ({ l, v: a.length, c: "var(--g-rej)" })))}</div>` : "");
 
   const icpS = segCo(M, (c) => "ICP " + c.icp).sort((a, b) => a.key.localeCompare(b.key));
   const icpBad = cnt(M.worked, (c: any) => c.st === "No califica"), noFit = cnt(M.mg, (x: any) => x.st === "Contacto No Fit para gestión");
