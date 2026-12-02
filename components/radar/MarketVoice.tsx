@@ -24,7 +24,7 @@ export default function MarketVoice({ audience, clientId }: { audience: "interna
   if (audience === "internal" && !clientId) return <div className="ra-plain-card text-sm">Elige un cliente.</div>;
 
   const head = (
-    <div className="fbar" style={{ marginBottom: 12 }}>
+    <div className="ra-vbar" style={{ marginBottom: 12 }}>
       <label>Período{" "}
         <select className="ra-select" value={days} onChange={(e) => setDays(Number(e.target.value))}>
           {DAYS.map((d) => <option key={d} value={d}>Últimos {d} días</option>)}
@@ -48,7 +48,7 @@ export default function MarketVoice({ audience, clientId }: { audience: "interna
         tile("Conversaciones analizadas", N(data.classified), `de ${N(data.total)} llamadas conectadas`)
         + tile("Con interés", N(int), P(data.classified ? int / data.classified : 0))
         + tile("Dijeron que no", N(negN), P(data.classified ? negN / data.classified : 0))
-        + tile("Motivo principal", neg[0] ? esc(neg[0].label) : "—", neg[0] ? `${N(neg[0].n)} conversaciones` : undefined)
+        + tile("Motivo principal", neg[0] ? esc(neg[0].label) : "—", neg[0] ? `${N(neg[0].n)} conversaciones` : undefined).replace('class="tile"', 'class="tile txt"')
       )} />
       {data.pending > 0 && <p className="note">Faltan {N(data.pending)} llamadas por leer: se completan solas durante el día.</p>}
 
