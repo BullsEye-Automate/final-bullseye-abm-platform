@@ -79,7 +79,8 @@ export async function POST(req: NextRequest) {
   const routing = await routeContactToSegment(
     { firstName, lastName, jobTitle, companyName, industry, companySize },
     segments ?? [],
-    userId
+    userId,
+    client_id
   );
 
   // Obtener configuración de secuencia del segmento asignado

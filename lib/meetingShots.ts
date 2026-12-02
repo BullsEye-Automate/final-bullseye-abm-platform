@@ -1,7 +1,6 @@
 import { randomUUID } from "crypto";
 import { supabaseAdmin } from "@/lib/supabase";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 
 // Pantallazos de reuniones (pedido de BullsEye 25-nov-2026): los clientes
 // comparten capturas (WhatsApp, correo, chat) con sus comentarios de una
@@ -160,7 +159,7 @@ export class ShotError extends Error {}
 // (teléfonos, correos, datos sensibles) en lo que se guarda.
 async function readShot(bytes: Buffer, type: string, m: MeetingCtx, userId?: string | null): Promise<ShotReading> {
   const ctx = [m.empresa && `empresa ${m.empresa}`, m.contacto_nombre && `contacto ${m.contacto_nombre}`, m.fecha_reunion && `fecha ${m.fecha_reunion}`].filter(Boolean).join(", ");
-  const res = await anthropic().messages.create({
+  const res = await callClaude("rep_pantallazos", {
     model: CLAUDE_MODEL,
     max_tokens: 1200,
     tools: [{
@@ -184,8 +183,7 @@ async function readShot(bytes: Buffer, type: string, m: MeetingCtx, userId?: str
         { type: "text", text: `Este pantallazo lo compartió un cliente de BullsEye (agencia que agenda reuniones B2B para sus clientes) como feedback de una reunión${ctx ? ` (${ctx})` : ""}. Puede ser un chat de WhatsApp, un correo o notas. Extrae lo que el cliente dice de la reunión. No incluyas teléfonos, correos ni información personal sensible. Si no se puede leer, dilo en el resumen y deja comentarios vacío.` },
       ],
     }],
-  });
-  void logAiUsage({ userId, clientId: m.client_id ?? null, functionName: "pantallazo_reunion", model: CLAUDE_MODEL, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens, metadata: { meeting_id: m.id } });
+  }, { clientId: m.client_id ?? null, userId, units: 1, metadata: { meeting_id: m.id } });
   const tool = res.content.find((c) => c.type === "tool_use") as { input?: any } | undefined;
   const inp = tool?.input ?? {};
   return {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
+import { selectMeetingsInRange } from "@/lib/meetingsSelect";
 import { currentUserEmail } from "@/lib/academiaSdr/server/client";
 import { canMarkComisionable, loadBillingMarks } from "@/lib/dashboardSdr/billing";
 
@@ -20,13 +21,12 @@ export async function GET(req: NextRequest) {
     const db = supabaseAdmin();
     const { data: clients } = await db.from("clients").select("id, name");
     const nameOf = new Map((clients ?? []).map((c: { id: string; name: string }) => [c.id, c.name]));
-    const base = "id, client_id, cliente_nombre, fecha_reunion, hora, empresa, contacto_nombre, contacto_cargo, responsable, sdr_nombre, realizado, propuesta_oportunidad, origen";
+    const base = ["id", "client_id", "cliente_nombre", "fecha_reunion", "hora", "empresa", "contacto_nombre", "contacto_cargo", "responsable", "sdr_nombre", "realizado", "propuesta_oportunidad", "origen"];
     const [res, marks] = await Promise.all([
-      db.from("meetings").select(base).gte("fecha_reunion", from).lte("fecha_reunion", to).order("fecha_reunion").limit(5000),
+      selectMeetingsInRange(db, base, from, to),
       loadBillingMarks(),
     ]);
-    if (res.error) throw new Error(res.error.message);
-    const rows = ((res.data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({
+    const rows = res.map((r) => ({
       id: String(r.id),
       cliente: String(r.cliente_nombre || nameOf.get(String(r.client_id)) || "Sin cliente"),
       fecha: r.fecha_reunion as string, hora: ((r.hora as string) || "").slice(0, 5),

@@ -16,6 +16,7 @@ type Summary = {
   sync: { passStartedAt: string | null; passFinishedAt: string | null; sources: { key: string; label: string; count: number; done: boolean; error?: string | null }[] };
   costs: { phone: number; email: number; usdPerCredit: number };
   quality?: { ready: boolean; phonesOk: number; phonesSuspect: number; phonesBad: number; emailsBad: number; left: number; peopleUsable: number; state: { alloDay: string | null; backfillDone: boolean; at?: string; error?: string | null } | null };
+  staleError?: string;   // no se pudo recalcular: se muestra el último diagnóstico guardado
 };
 type Hit = { name: string | null; title: string | null; company: string | null; domain: string | null; country: string | null; linkedin: string | null; hasEmail: boolean; emailBad?: boolean; left?: string | null; mobiles: string[]; maybe: string[]; clients: string[]; sources: string[] };
 
@@ -115,6 +116,11 @@ export default function BaseContactosPanel() {
 
       {busy && <div className="text-sm text-gray-600 flex items-center gap-2"><IconLoader2 size={14} className="animate-spin" /> {busy}</div>}
       {error && <div className="text-sm text-red-700 bg-red-50 rounded-xl px-4 py-2">{error}</div>}
+      {sum.staleError && (
+        <div className="text-sm bg-amber-50 text-amber-800 rounded-xl px-4 py-2">
+          No se pudo recalcular el diagnóstico ({sum.staleError}). Se muestra el último calculado, del {when(sum.at)}.
+        </div>
+      )}
       {running && (
         <div className="text-sm bg-amber-50 text-amber-800 rounded-xl px-4 py-2">
           La primera lectura de los HubSpot aún no termina: los números van a crecer. Avanza sola de noche{canSync ? " o con «Sincronizar ahora»" : ""}.

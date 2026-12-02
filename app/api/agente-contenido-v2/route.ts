@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
+import { callClaude } from "@/lib/claude";
 import { getClientContext } from "@/lib/getClientContext";
 import { supabaseAdmin } from "@/lib/supabase";
-import { supabaseServer } from "@/lib/supabase/server";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { requireAgentAccess } from "@/lib/agentAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -141,7 +140,7 @@ function buildSystemPrompt(
     name?: string; company?: string; title?: string; emailType?: string;
     channel?: string; referrerName?: string; meetingDate?: string; meetingCountry?: string;
     contextNotes?: string; segmentStyleGuide?: string;
-    contactBlock?: string; alloCallSummary?: string; newsBlock?: string;
+    contactBlock?: string; newsBlock?: string;
     previousMessage?: string; previousMessageSource?: "hubspot" | "manual";
     contextMode?: "all" | "icp_only" | "segment_only";
   }
@@ -173,10 +172,6 @@ function buildSystemPrompt(
     recipient.contextNotes ? `Contexto adicional: ${recipient.contextNotes}` : "",
   ].filter(Boolean).join("\n");
 
-  const alloBlock = recipient.alloCallSummary
-    ? `\n\nResumen de la última llamada (Allo):\n${recipient.alloCallSummary}`
-    : "";
-
   const previousMessageBlock = recipient.previousMessage
     ? `\n\n── Último mensaje enviado a este contacto (${recipient.previousMessageSource === "hubspot" ? "desde HubSpot" : "proporcionado por el SDR"}) ──\n${recipient.previousMessage}`
     : "";
@@ -204,7 +199,7 @@ function buildSystemPrompt(
 
 ${channelInstruction}Comienza siempre con un saludo apropiado (Hola [Nombre], Buenos días [Nombre], etc.). No incluyas firma, despedida con nombre ni datos de contacto — el SDR añadirá su propia firma. Nunca uses el carácter — (guión largo). PROHIBICIÓN ABSOLUTA: Nunca uses la palabra "colega" en ningún mensaje, bajo ninguna circunstancia.
 
-${recipientLines ? `Datos del destinatario:\n${recipientLines}` : ""}${contactSection}${newsSection}${alloBlock}${previousMessageBlock}
+${recipientLines ? `Datos del destinatario:\n${recipientLines}` : ""}${contactSection}${newsSection}${previousMessageBlock}
 
 ${contextBlock ? `Contexto sobre ${ctx.clientName}:\n${contextBlock}` : ""}${icpBlock}${styleBlock}${extraInstruction}
 
@@ -223,20 +218,21 @@ ${channelInfo.hasSubject && !isMeetingBrief
 export async function POST(req: NextRequest) {
   try {
     // Leer user_id desde la sesión de cookies (SSR auth)
-    const { data: { user } } = await supabaseServer().auth.getUser();
-    const userId = user?.id ?? null;
     const body = await req.json();
     const {
       clientId, messages, emailType, channel, segmentId,
       recipientName, recipientCompany, recipientTitle,
       referrerName, meetingDate, meetingCountry, contextNotes,
-      hubspotContactId, alloCallSummary, save, image,
+      hubspotContactId, save, image,
       previousMessage: manualPreviousMessage,
     } = body;
 
     if (!clientId || !messages?.length) {
       return NextResponse.json({ error: "clientId y messages son requeridos" }, { status: 400 });
     }
+    const access = await requireAgentAccess(clientId);
+    if (access.response) return access.response;
+    const userId = access.userId;
 
     let segmentStyleGuide: string | undefined;
     let segmentContextMode: "all" | "icp_only" | "segment_only" = "all";
@@ -295,15 +291,18 @@ export async function POST(req: NextRequest) {
       name: recipientName, company: recipientCompany, title: recipientTitle,
       emailType, channel: channel ?? "email",
       referrerName, meetingDate, meetingCountry, contextNotes,
-      segmentStyleGuide, contactBlock, alloCallSummary,
+      segmentStyleGuide, contactBlock,
       newsBlock: newsBlock ?? undefined,
       previousMessage: previousMessage ?? undefined,
       previousMessageSource: "manual" as const,
       contextMode: segmentContextMode,
     });
 
-    const chatMessages: any[] = messages.map((m: { role: string; content: string }, idx: number) => {
-      const isLastUser = m.role === "user" && idx === messages.length - 1;
+    // Enviar solo los últimos 6 mensajes (3 intercambios) para controlar costos
+    const AGENTE_MODEL = "claude-sonnet-4-6";
+    const recentMessages = messages.slice(-6);
+    const chatMessages: any[] = recentMessages.map((m: { role: string; content: string }, idx: number) => {
+      const isLastUser = m.role === "user" && idx === recentMessages.length - 1;
       if (isLastUser && image?.base64) {
         return {
           role: "user",
@@ -316,21 +315,13 @@ export async function POST(req: NextRequest) {
       return { role: m.role as "user" | "assistant", content: m.content };
     });
 
-    const response = await anthropic().messages.create({
-      model: CLAUDE_MODEL,
+    const response = await callClaude("cont_agente_v2", {
+      model: AGENTE_MODEL,
       max_tokens: 1500,
       system: systemPrompt,
       messages: chatMessages,
-    });
+    }, { clientId, userId, units: 1, metadata: { channel, emailType, hubspotContactId: !!hubspotContactId } });
 
-    void logAiUsage({
-      userId, clientId,
-      functionName: "agente_contenido_v2",
-      model: CLAUDE_MODEL,
-      inputTokens: response.usage.input_tokens,
-      outputTokens: response.usage.output_tokens,
-      metadata: { channel, emailType, hubspotContactId: !!hubspotContactId },
-    });
 
     const assistantText = (response.content[0] as { type: string; text: string }).text ?? "";
 

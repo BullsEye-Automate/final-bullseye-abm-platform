@@ -1,9 +1,11 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
 import { currentUserEmail } from "@/lib/academiaSdr/server/client";
 import { identifySdr } from "@/lib/academiaSdr/server/progress";
 import { COUNTRIES, HOLIDAYS } from "@/lib/feriados/calendar";
+import { meetingPrefill, type MeetingPrefill } from "@/lib/dashboardSdr/ficha";
+import { canWorkCompany } from "@/lib/dashboardSdr/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +35,7 @@ async function loadLive(): Promise<string | null> {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   let raw = await loadLive();
   const source = raw ? "live" : "local";
   if (!raw) {
@@ -64,11 +66,24 @@ export async function GET() {
     n: h.name,
     ...(h.regions ? { r: h.regions } : {}),
   }));
-  const cfg = JSON.stringify({ sdrName, holidays }).replace(/</g, "\\u003c");
+  // Agendar desde la ficha del Dashboard SDR (?client_id=&sub=&hs=&ct=): datos de la
+  // empresa y el contacto leídos de HubSpot; correo y teléfono solo si quien agenda
+  // puede trabajar la empresa (SDR dueño, líderes e Ingri).
+  let prefill: MeetingPrefill | null = null, prefillError: string | null = null;
+  const q = req.nextUrl.searchParams;
+  const clientId = q.get("client_id"), hs = q.get("hs");
+  if (email && clientId && hs) {
+    try {
+      const sub = q.get("sub") || null;
+      const can = await canWorkCompany(email, clientId, sub, hs).catch(() => false);
+      prefill = await meetingPrefill(clientId, sub, hs, q.get("ct") || null, can);
+    } catch (e) { prefillError = (e as Error).message || "No se pudieron leer los datos de HubSpot"; }
+  }
+  const cfg = JSON.stringify({ sdrName, holidays, prefill }).replace(/</g, "\\u003c");
   const inject = bridge
     ? `<script>window.__BE_FORM=${cfg};</script><script>${bridge.replace(/<\/script/gi, "<\\/script")}</script>`
     : "";
   const out = inject ? (html.includes("</body>") ? html.replace("</body>", () => inject + "</body>") : html + inject) : html;
 
-  return NextResponse.json({ html: out, source, sdrName }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ html: out, source, sdrName, prefill: prefill ? { empresa: prefill.empresa, contacto: prefill.contacto } : null, prefillError }, { headers: { "Cache-Control": "no-store" } });
 }

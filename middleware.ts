@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { actiClientRoute } from "@/lib/acti/routes";
 
 // Prefijos que NO requieren sesión: son los links mágicos que se comparten
 // con clientes externos (protegidos por su propio token en la URL/DB), más
@@ -13,7 +14,6 @@ const PUBLIC_PAGE_PREFIXES = [
   "/review/empresas",
   "/revision",
   "/oportunidades/resumen-feedback/compartido",
-  "/chat",
 ];
 
 // Rutas de API públicas: cada una valida su propio token o secreto de webhook
@@ -29,14 +29,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/clay/company-no-contacts",
   "/api/clay/scored-contacts",
   "/api/test-debug", // endpoint de diagnóstico
-  "/api/admin/debug-ai-usage", // endpoint de debug para auditar ai_usage_log
-  "/api/agente-contenido",    // agente de contenido SDR — accesible desde /chat sin sesión
-  "/api/agente-contenido-v2", // V2 del agente (beta interna) — accesible desde /chat-v2 sin sesión
-  "/api/hubspot/contact-search",   // búsqueda de contactos HubSpot — usada por /chat-v2
-  "/api/hubspot/contact-meetings", // reuniones HubSpot del contacto — usada por /chat-v2
   "/api/auth/gmail/callback",      // callback OAuth Google — Google redirige sin sesión
-  "/api/allo/contact-calls",  // llamadas Allo por teléfono — usada por /chat-v2
-  "/api/training/segments",   // segmentos de estilo — requeridos por /chat sin sesión
   "/api/centro/mcp",          // conector MCP del Centro de prospección — valida CENTRO_MCP_SECRET en la URL
 ];
 
@@ -58,12 +51,10 @@ function isPublicPath(pathname: string, method: string): boolean {
   if (/^\/api\/resultados-compartidos\/[^/]+/.test(pathname)) {
     return true;
   }
-  // Solo la lista de clientes (GET exacto) es pública porque la usa /chat
-  // sin sesión. Las subrutas /api/clients/[id]/* (config con API keys de
-  // Lemlist, contexto IA, borrar cliente…) requieren sesión.
-  if (pathname === "/api/clients" && method === "GET") {
-    return true;
-  }
+  // /chat, /chat-v2 y sus APIs (agente de contenido, contactos HubSpot,
+  // llamadas Allo, segmentos, lista de clientes) requieren sesión desde
+  // nov-2026: eran públicas y cualquiera con la URL gastaba la llave de Claude
+  // y leía datos de HubSpot. Los SDR entran con su usuario del portal.
   // /api/feedback-config solo se expone en lectura (lo consume la página
   // pública de feedback); guardar configuración sigue requiriendo sesión.
   if (pathname === "/api/feedback-config" && method === "GET") {
@@ -137,6 +128,14 @@ export async function middleware(req: NextRequest) {
   // (lib/portalAuth.ts) — esto es solo la primera barrera.
   const isPortalPath = isPortalRoute(pathname);
   if (user.app_metadata?.role === "client") {
+    // Socios ACTI (app_metadata.acti, la pone lib/acti/server.ts): quedan en
+    // /acti y /api/acti. Sin la marca, la regla de siempre (abajo).
+    if (user.app_metadata?.acti === true) {
+      const decision = actiClientRoute(pathname);
+      if (decision === "allow") return response;
+      if (decision === "forbid") return NextResponse.json({ error: "Sin acceso" }, { status: 403 });
+      return NextResponse.redirect(new URL("/acti", req.url));
+    }
     if (isPortalPath) return response;
     if (pathname.startsWith("/api/")) {
       return NextResponse.json({ error: "Sin acceso" }, { status: 403 });

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase";
+import { supabaseAdmin, getUserIdFromRequest } from "@/lib/supabase";
 import { perplexitySearch } from "@/lib/perplexity";
-import { anthropic, getClientModel } from "@/lib/claude";
+import { callClaude, getClientModel } from "@/lib/claude";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +29,7 @@ export async function POST(req: NextRequest) {
   if (!body) return NextResponse.json({ error: "Body inválido" }, { status: 400 });
 
   const { client_id, contacts }: { client_id: string; contacts: ContactRow[] } = body;
+  const userId = getUserIdFromRequest(req);
   if (!client_id || !contacts?.length)
     return NextResponse.json({ error: "Se requieren client_id y contacts" }, { status: 400 });
 
@@ -128,7 +129,7 @@ Solo incluye información con relación clara a la propuesta de valor descrita. 
       });
 
       // Generar SenalEmpresa con Claude
-      const senalRes = await anthropic().messages.create({
+      const senalRes = await callClaude("cont_hibrida_senal", {
         model,
         max_tokens: 300,
         messages: [
@@ -152,7 +153,7 @@ Investigación:
 ${research.content}`,
           },
         ],
-      });
+      }, { clientId: client_id, userId, units: 1 });
 
       const senal = (senalRes.content[0] as any).text?.trim() ?? "SIN_EVIDENCIA_SUFICIENTE";
       senalPorEmpresa.set(key, senal);
@@ -180,7 +181,7 @@ ${research.content}`,
     }
 
     try {
-      const hipRes = await anthropic().messages.create({
+      const hipRes = await callClaude("cont_hibrida_hipotesis", {
         model,
         max_tokens: 250,
         messages: [
@@ -208,7 +209,7 @@ Ejemplo: "puede traducirse en mayor presión por escalar la infraestructura digi
 La oración debe poder insertarse directamente después de: "Para un rol como el tuyo, esto podría traducirse en..."`,
           },
         ],
-      });
+      }, { clientId: client_id, userId, units: 1 });
 
       const hipotesis = (hipRes.content[0] as any).text?.trim() ?? "";
       matrix.push({

@@ -12,10 +12,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { IconAlertCircle, IconAlertTriangle, IconExternalLink, IconChevronDown, IconChevronRight, IconLoader2, IconRefresh, IconSearch, IconUserCircle, IconUsersGroup } from "@tabler/icons-react";
 import type { SdrCompany, SdrContact, SdrDashboardResponse, SdrIndexRow, SdrMeeting, SdrSlice } from "@/lib/dashboardSdr/types";
-import type { LiveResponse } from "@/lib/dashboardSdr/live";
-import { analyze, CO_GROUP_LABEL, CO_LISTS, companyList, FIX_KINDS, type CoList, goalStatus, monthProgress, type CoGroup, type FixKind, type Pace } from "@/lib/dashboardSdr/compute";
+import type { LiveContactsResponse, LiveResponse } from "@/lib/dashboardSdr/live";
+import { analyze, monthRef, CO_GROUP_LABEL, CO_LISTS, companyList, FIX_KINDS, isPendingContact as isPendingContactUi, type CoList, goalStatus, monthProgress, type CoGroup, type FixKind, type Pace } from "@/lib/dashboardSdr/compute";
 import { STALE_BUSINESS_DAYS } from "@/lib/dashboardSdr/stale";
 import FichaDrawer from "./Ficha";
+import { ALLO_LINKS_HELP, callNow } from "./callNow";
+import type { DayTask, DayTasks } from "@/lib/dashboardSdr/miDia";
+import { IconCalendarEvent, IconCheck, IconChecklist, IconPhone } from "@tabler/icons-react";
 
 const nf = new Intl.NumberFormat("es-CL");
 const fmt = (n: number) => nf.format(n);
@@ -72,19 +75,23 @@ export default function DashboardSdrPage() {
   const [sdr, setSdr] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<"sdr" | "listas" | "celula" | "facturacion">("sdr");
+  const [view, setView] = useState<"dia" | "sdr" | "listas" | "celula" | "facturacion">("dia");
   const [client, setClient] = useState("");
   const [fixTab, setFixTab] = useState<FixKind>("est");
   const [detTab, setDetTab] = useState<"empresas" | "contactos">("empresas");
   const [onlyFix, setOnlyFix] = useState(false);
+  // Mes de las metas, reuniones y llamadas ("" = el actual). Dic-2026, pedido de
+  // BullsEye: ver cómo cerraron los SDR el mes pasado.
+  const [month, setMonth] = useState("");
 
-  const load = useCallback(async (key: string, fresh = false) => {
+  const load = useCallback(async (key: string, fresh = false, m = "") => {
     setLoading(true);
     setError(null);
     try {
       const qs = new URLSearchParams();
       if (key) qs.set("sdr", key);
       if (fresh) qs.set("fresh", "1");
+      if (m) qs.set("month", m);
       const res = await fetch(`/api/sdr/dashboard?${qs}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
@@ -99,18 +106,30 @@ export default function DashboardSdrPage() {
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    if (q.get("estancadas") === "1") { setFixTab("est"); }
+    if (q.get("estancadas") === "1") { setFixTab("est"); setView("sdr"); }
+    if (q.get("vista") === "cartera") setView("sdr");
+    if (q.get("vista") === "dia") setView("dia");
     if (q.get("vista") === "celula") setView("celula");
     if (q.get("vista") === "listas") setView("listas");
     if (q.get("vista") === "facturacion") setView("facturacion");
-    load(q.get("sdr") ?? "");
+    const qm = q.get("mes") ?? "";
+    if (/^\d{4}-\d{2}$/.test(qm)) setMonth(qm);
+    load(q.get("sdr") ?? "", false, /^\d{4}-\d{2}$/.test(qm) ? qm : "");
   }, [load]);
 
-  const openSdr = (key: string) => { setView((v) => (v === "listas" ? v : "sdr")); setClient(""); setSdr(key); load(key); window.scrollTo({ top: 0 }); };
+  const openSdr = (key: string) => { setView((v) => (v === "listas" || v === "dia" ? v : "sdr")); setClient(""); setSdr(key); load(key, false, month); window.scrollTo({ top: 0 }); };
+  const changeMonth = (m: string) => { setMonth(m); load(sdr, false, m); };
 
   const slice = data?.sdr ?? null;
   const today = data?.today ?? new Date().toISOString().slice(0, 10);
-  const A = useMemo(() => (slice ? analyze(slice, today, client) : null), [slice, today, client]);
+  const curMonth = today.slice(0, 7);
+  const selMonth = data?.month ?? curMonth;
+  const pastMonth = selMonth < curMonth;
+  const monthOpts = useMemo(() => Array.from({ length: 6 }, (_, i) => {
+    const [y, m] = curMonth.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1 - i, 1)).toISOString().slice(0, 7);
+  }), [curMonth]);
+  const A = useMemo(() => (slice ? analyze(slice, today, client, selMonth) : null), [slice, today, client, selMonth]);
   const allClients = useMemo(() => (slice ? analyze(slice, today).clients : []), [slice, today]);
   const myself = !!data?.me.key && data.me.key === slice?.key;
   // Cambiar status: el SDR en su propia cartera, o líder / Ingri en cualquiera
@@ -126,7 +145,7 @@ export default function DashboardSdrPage() {
       contacts: type === "contact" ? d.sdr.contacts.map((x) => (x.c === c && x.hs === hs ? { ...x, st } : x)) : d.sdr.contacts,
     } } : d)),
   };
-  const monthName = MONTHS_L[Number(today.slice(5, 7)) - 1];
+  const monthName = MONTHS_L[Number(selMonth.slice(5, 7)) - 1] + (selMonth.slice(0, 4) !== curMonth.slice(0, 4) ? ` ${selMonth.slice(0, 4)}` : "");
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -134,22 +153,30 @@ export default function DashboardSdrPage() {
         <div>
           <div className="label">SDR</div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-            {view === "sdr" || view === "listas" ? <IconUserCircle size={24} className="text-brand" /> : <IconUsersGroup size={24} className="text-brand" />}
-            {view === "celula" ? "Dashboard SDR · células" : view === "listas" ? (slice ? (myself ? `Mis listas · ${slice.name}` : `Listas de ${slice.name}`) : "Dashboard SDR · listas") : view === "facturacion" ? "Dashboard SDR · comisionables" : slice ? (myself ? `Mi dashboard · ${slice.name}` : `Dashboard de ${slice.name}`) : "Dashboard SDR"}
+            {view === "sdr" || view === "listas" || view === "dia" ? <IconUserCircle size={24} className="text-brand" /> : <IconUsersGroup size={24} className="text-brand" />}
+            {view === "dia" ? (slice ? (myself ? `Mi día · ${slice.name}` : `Día de ${slice.name}`) : "Dashboard SDR · mi día") : view === "celula" ? "Dashboard SDR · células" : view === "listas" ? (slice ? (myself ? `Mis listas · ${slice.name}` : `Listas de ${slice.name}`) : "Dashboard SDR · listas") : view === "facturacion" ? "Dashboard SDR · comisionables" : slice ? (myself ? `Mi dashboard · ${slice.name}` : `Dashboard de ${slice.name}`) : "Dashboard SDR"}
           </h1>
           <p className="text-sm text-ink-muted mt-1">
-            {view === "sdr" ? "Empresas y contactos asignados por cliente." : view === "listas" ? "Tus empresas por etapa (asignadas, en gestión, en seguimiento, nutridas…), con el status leído en vivo de HubSpot." : view === "celula" ? "Cartera, pendientes y reuniones de cada SDR de la célula." : "Reuniones marcadas «Reunión comisionable» por cliente, con quién las marcó y cuándo."}
+            {view === "dia" ? "Lo que toca hoy: reuniones, seguimientos (en vivo de HubSpot) y a quién llamar." : view === "sdr" ? "Empresas y contactos asignados por cliente." : view === "listas" ? "Tus empresas por etapa (asignadas, en gestión, en seguimiento, nutridas…), con el status leído en vivo de HubSpot." : view === "celula" ? "Cartera, pendientes y reuniones de cada SDR de la célula." : "Reuniones marcadas «Reunión comisionable» por cliente, con quién las marcó y cuándo."}
             {data && <> Datos de Pulso ABM, calculados {timeCL(data.generated)}.</>}
           </p>
         </div>
         <div className="flex items-end gap-2 flex-wrap">
           <div role="tablist" aria-label="Vista" className="flex rounded-lg border bg-white p-0.5">
-            {([["sdr", "Mi cartera"], ["listas", "Mis listas"], ["celula", "Célula"], ...(data?.me.canBill ? [["facturacion", "Comisionables"]] : [])] as [string, string][]).map(([v, l]) => (
-              <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v as typeof view)}
+            {([["dia", "Mi día"], ["sdr", "Mi cartera"], ["listas", "Mis listas"], ["celula", "Célula"], ...(data?.me.canBill ? [["facturacion", "Comisionables"]] : [])] as [string, string][]).map(([v, l]) => (
+              <button key={v} role="tab" aria-selected={view === v} onClick={() => { setView(v as typeof view); if ((v === "dia" || v === "listas") && pastMonth) changeMonth(""); }}
                 className={`px-3 py-1.5 rounded-md text-sm ${view === v ? "bg-brand text-white" : "text-ink-muted hover:text-ink"}`}>{l}</button>
             ))}
           </div>
-          {(view === "sdr" || view === "listas") && (
+          {(view === "sdr" || view === "celula") && (
+            <label className="flex flex-col gap-1 text-xs text-ink-muted">
+              Mes
+              <select className="input min-w-[150px]" value={selMonth} onChange={(e) => changeMonth(e.target.value === curMonth ? "" : e.target.value)} disabled={!data || loading}>
+                {monthOpts.map((m) => <option key={m} value={m}>{MONTHS_L[Number(m.slice(5, 7)) - 1]} {m.slice(0, 4)}{m === curMonth ? " (en curso)" : ""}</option>)}
+              </select>
+            </label>
+          )}
+          {(view === "sdr" || view === "listas" || view === "dia") && (
             <>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
                 SDR
@@ -170,7 +197,7 @@ export default function DashboardSdrPage() {
             </>
           )}
           <button
-            onClick={() => load(sdr, true)}
+            onClick={() => load(sdr, true, month)}
             disabled={loading}
             title="Vuelve a leer los informes de Pulso ABM"
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border hover:bg-black/5 transition disabled:opacity-50"
@@ -192,6 +219,14 @@ export default function DashboardSdrPage() {
         </div>
       )}
 
+      {data && pastMonth && (view === "sdr" || view === "celula") && (
+        <div className="flex items-center gap-2 text-sm p-3 rounded-lg bg-warning-bg text-warning-fg border border-warning-bg">
+          <IconCalendarEvent size={16} className="shrink-0" />
+          <span>Estás viendo el cierre de <b>{monthName}</b>: SDR con meta ese mes, su meta, reuniones (por fecha de la reunión) y llamadas de ese mes. Empresas, contactos y «Por corregir» son el estado de hoy.</span>
+          <button type="button" onClick={() => changeMonth("")} className="ml-auto underline whitespace-nowrap">Volver al mes en curso</button>
+        </div>
+      )}
+
       {data && view === "celula" && <CellView data={data} onOpen={openSdr} />}
       {data && view === "facturacion" && data.me.canBill && <BillingView today={today} />}
 
@@ -199,7 +234,9 @@ export default function DashboardSdrPage() {
 
       {data && view === "listas" && slice && A && <ListsView key={slice.key} A={A} sdrKey={slice.key} clients={allClients} client={client} setClient={setClient} ed={ed} data={data} loading={loading} />}
 
-      {data && (view === "sdr" || view === "listas") && !slice && !loading && (
+      {data && view === "dia" && slice && A && <DayView key={slice.key} A={A} slice={slice} today={today} ed={ed} myself={myself} onCartera={() => setView("sdr")} />}
+
+      {data && (view === "sdr" || view === "listas" || view === "dia") && !slice && !loading && (
         <div className="card text-sm text-ink-muted">
           {data.me.name
             ? `${data.me.name} no tiene empresas ni contactos asignados en los informes de Pulso ABM. Elige otro SDR arriba.`
@@ -370,7 +407,7 @@ export default function DashboardSdrPage() {
           </section>
 
           {/* 5. Reuniones */}
-          <MeetingsSection A={A} client={client} monthName={monthName} ed={ed} today={today} />
+          <MeetingsSection A={A} client={client} monthName={monthName} ed={ed} month={selMonth} />
 
           {/* 6. Detalle */}
           <section className="card space-y-3">
@@ -435,6 +472,9 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
     } catch (e) { setLiveErr((e as Error).message); } finally { setLiveLoading(false); }
   }, [sdrKey]);
   useEffect(() => { loadLive(); }, [loadLive]);
+  // Contactos en vivo de las empresas que aún no están en el informe de Pulso
+  const [liveCts, setLiveCts] = useState<LiveContactsResponse | null>(null);
+  const [liveCtsLoading, setLiveCtsLoading] = useState(false);
 
   // Empresas = informe de Pulso + lo leído en vivo (status actual, empresas
   // nuevas y fuera las que ya no son del SDR) en los clientes que respondieron
@@ -457,7 +497,39 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
     }
     return out;
   }, [A.companies, A.clients, live, client]);
-  const listOf = useMemo(() => new Map(companies.map((c) => [c.id, companyList(c.st)])), [companies]);
+  // Al llegar lo leído en vivo, se piden a HubSpot los contactos de las empresas «nuevas»
+  const newCos = useMemo(() => {
+    const m: Record<string, { hs: string; n: string; id: string }[]> = {};
+    if (!live) return m;
+    for (const [c, lc] of Object.entries(live.clients)) {
+      if (!lc.ok) continue;
+      const known = new Set(A.companies.filter((x) => x.c === c).map((x) => x.hs));
+      const arr = lc.rows.filter((r) => !known.has(r.hs)).map((r) => ({ hs: r.hs, n: r.n, id: `live:${c}:${r.hs}` }));
+      if (arr.length) m[c] = arr;
+    }
+    return m;
+  }, [live, A.companies]);
+  useEffect(() => {
+    if (!Object.keys(newCos).length) { setLiveCts(null); return; }
+    let alive = true;
+    setLiveCtsLoading(true);
+    fetch("/api/sdr/dashboard/vivo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdr: sdrKey, companies: newCos }) })
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); if (alive) setLiveCts(j); })
+      .catch((e) => { if (alive) setLiveCts({ at: new Date().toISOString(), contacts: [], errors: { "": (e as Error).message } }); })
+      .finally(() => { if (alive) setLiveCtsLoading(false); });
+    return () => { alive = false; };
+  }, [newCos, sdrKey]);
+  // Empresas nuevas con sus conteos de contactos leídos en vivo
+  const companiesFull = useMemo(() => {
+    if (!liveCts?.contacts.length) return companies;
+    const by = new Map<string, SdrContact[]>();
+    for (const k of liveCts.contacts) by.set(k.co, [...(by.get(k.co) ?? []), k]);
+    return companies.map((co) => {
+      const ks = co.lv ? by.get(co.id) : undefined;
+      return ks ? { ...co, nct: ks.length, nmg: ks.filter((k) => !isPendingContactUi(k)).length } : co;
+    });
+  }, [companies, liveCts]);
+  const listOf = useMemo(() => new Map(companiesFull.map((c) => [c.id, companyList(c.st)])), [companiesFull]);
   const counts = useMemo(() => {
     const m = new Map<CoList, number>();
     for (const l of listOf.values()) m.set(l, (m.get(l) ?? 0) + 1);
@@ -465,12 +537,14 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
   }, [listOf]);
   const byClient = useMemo(() => {
     const m = new Map<string, number>();
-    for (const c of companies) if (sel.includes(listOf.get(c.id)!)) m.set(c.c, (m.get(c.c) ?? 0) + 1);
+    for (const c of companiesFull) if (sel.includes(listOf.get(c.id)!)) m.set(c.c, (m.get(c.c) ?? 0) + 1);
     return m;
-  }, [companies, listOf, sel]);
-  const rows = useMemo(() => companies.filter((c) => sel.includes(listOf.get(c.id)!)), [companies, listOf, sel]);
+  }, [companiesFull, listOf, sel]);
+  const rows = useMemo(() => companiesFull.filter((c) => sel.includes(listOf.get(c.id)!)), [companiesFull, listOf, sel]);
   const ids = useMemo(() => new Set(rows.map((r) => r.id)), [rows]);
-  const cts = useMemo(() => A.contacts.filter((k) => ids.has(k.co)), [A.contacts, ids]);
+  const cts = useMemo(() => [...A.contacts, ...(liveCts?.contacts ?? [])].filter((k) => ids.has(k.co)), [A.contacts, liveCts, ids]);
+  const liveCtsN = (liveCts?.contacts ?? []).filter((k) => ids.has(k.co)).length;
+  const liveCtsErr = Object.entries(liveCts?.errors ?? {});
   const liveFail = live ? Object.entries(live.clients).filter(([c, x]) => !x.ok && (!client || c === client)) as [string, { ok: false; error: string }][] : [];
   const newN = companies.filter((c) => c.lv).length;
   // Un cambio de status hecho aquí actualiza también lo leído en vivo
@@ -478,6 +552,7 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
     ...ed,
     onSaved: (type, c, hs, st) => {
       ed.onSaved(type, c, hs, st);
+      if (type === "contact") setLiveCts((l) => (l ? { ...l, contacts: l.contacts.map((k) => (k.c === c && k.hs === hs ? { ...k, st } : k)) } : l));
       if (type === "company") setLive((l) => {
         const lc = l?.clients[c];
         return l && lc?.ok ? { ...l, clients: { ...l.clients, [c]: { ok: true, rows: lc.rows.map((r) => (r.hs === hs ? { ...r, st } : r)) } } } : l;
@@ -518,12 +593,13 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
         </button>
       </div>
       {liveErr && <div className="text-sm text-warning-fg bg-warning-bg rounded-lg p-2">No se pudo leer HubSpot en vivo ({liveErr}): se muestra el informe de Pulso ABM.</div>}
+      {liveCtsErr.length > 0 && <div className="text-xs text-warning-fg">No se pudieron leer los contactos en vivo{liveCtsErr.map(([c, e]) => ` · ${c ? `${c}: ` : ""}${e}`).join("")}</div>}
       {liveFail.length > 0 && <div className="text-xs text-ink-muted">{liveFail.map(([c, x]) => <div key={c}>{c}: {x.error}</div>)}</div>}
       <section className="card space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div>
             <h2 className="text-base font-semibold">{meta.label} · {client || "todos los clientes"}</h2>
-            <p className="text-xs text-ink-muted">{meta.hint} {live ? <>Status leído en vivo de HubSpot ({timeCL(live.at)}){newN > 0 ? `; ${fmt(newN)} empresa${newN === 1 ? "" : "s"} aún no está${newN === 1 ? "" : "n"} en el informe de Pulso (sin contactos ni reuniones hasta el próximo sync)` : ""}.</> : <>Status del informe de Pulso ABM{synced ? ` (sincronizado ${timeCL(synced)})` : ""}{liveLoading ? "; leyendo HubSpot en vivo…" : ""}.</>}</p>
+            <p className="text-xs text-ink-muted">{meta.hint} {live ? <>Status leído en vivo de HubSpot ({timeCL(live.at)}){newN > 0 ? `; ${fmt(newN)} empresa${newN === 1 ? "" : "s"} aún no está${newN === 1 ? "" : "n"} en el informe de Pulso: ${liveCtsLoading ? "leyendo sus contactos de HubSpot…" : `sus contactos se leyeron en vivo de HubSpot${liveCtsN ? ` (${fmt(liveCtsN)})` : " (sin contactos del cliente)"}; reuniones hasta el próximo sync`}` : ""}.</> : <>Status del informe de Pulso ABM{synced ? ` (sincronizado ${timeCL(synced)})` : ""}{liveLoading ? "; leyendo HubSpot en vivo…" : ""}.</>}</p>
           </div>
           <div role="tablist" className="flex rounded-lg border bg-white p-0.5">
             {([["empresas", `Empresas (${fmt(rows.length)})`], ["contactos", `Contactos (${fmt(cts.length)})`]] as const).map(([v, l]) => (
@@ -541,10 +617,9 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
 }
 
 // ── Reuniones ─────────────────────────────────────────────────────────────
-function MeetingsSection({ A, client, monthName, ed, today }: { A: NonNullable<ReturnType<typeof analyze>>; client: string; monthName: string; ed: Editing; today: string }) {
+function MeetingsSection({ A, client, monthName, ed, month }: { A: NonNullable<ReturnType<typeof analyze>>; client: string; monthName: string; ed: Editing; month: string }) {
   const [dim, setDim] = useState<"sen" | "area">("sen");
   const [openCl, setOpenCl] = useState<string | null>(null);
-  const month = today.slice(0, 7);
   const m = A.mtg;
   const occurred = m.re + m.ns;
   return (
@@ -588,7 +663,7 @@ function MeetingsSection({ A, client, monthName, ed, today }: { A: NonNullable<R
                     <tr className="bg-[#FAF9FD]">
                       <td colSpan={10} className="px-4 py-3">
                         <div className="text-xs font-medium text-ink-muted mb-2">Reuniones de {p.client} con fecha en {monthName} (planilla de reuniones)</div>
-                        <MeetingsTable ms={A.meetings.filter((m) => m.c === p.client && m.f.startsWith(month)).sort((x, y) => x.f.localeCompare(y.f))} ed={ed} showCompany />
+                        <MeetingsTable ms={A.meetings.filter((m) => m.c === p.client && m.f.startsWith(month)).sort((x, y) => x.f.localeCompare(y.f))} ed={ed} showCompany hideNotes />
                       </td>
                     </tr>
                   )}
@@ -649,7 +724,7 @@ function MeetingsSection({ A, client, monthName, ed, today }: { A: NonNullable<R
 // ── Vista de la líder ─────────────────────────────────────────────────────
 function CellView({ data, onOpen }: { data: SdrDashboardResponse; onOpen: (key: string) => void }) {
   const meCell = data.index.find((r) => r.key === data.me.key)?.cell ?? null;
-  const prog = monthProgress(data.today);
+  const prog = monthProgress(monthRef(data.today, data.month));
   const [cell, setCell] = useState<string>(meCell && data.cells.includes(meCell) ? meCell : "");
   const [sort, toggle] = useSort({ k: "est", dir: -1 });
   const rows = data.index.filter((r) => r.key !== "sin-sdr" && (!cell || r.cell === cell));
@@ -922,12 +997,13 @@ function loadOpts(id: string, sub: string | null): Promise<StatusOpts> {
   return optsCache.get(k)!;
 }
 // Reuniones (planilla) con su comentario y la marca «Reunión comisionable»
-function MeetingsTable({ ms, ed, showCompany }: { ms: SdrMeeting[]; ed: Editing; showCompany?: boolean }) {
+// hideNotes: sin la columna Comentario (Meta y reuniones por cliente, pedido de BullsEye dic-2026)
+function MeetingsTable({ ms, ed, showCompany, hideNotes }: { ms: SdrMeeting[]; ed: Editing; showCompany?: boolean; hideNotes?: boolean }) {
   if (!ms.length) return <p className="text-sm text-ink-muted">Sin reuniones.</p>;
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm bg-white border rounded-lg">
-        <thead className="text-xs text-ink-muted"><tr><Th>Fecha</Th><Th>Agendada el</Th>{showCompany && <Th>Empresa</Th>}<Th>Contacto</Th><Th>Estado</Th><Th>Origen</Th><Th>Oportunidad</Th><Th>Comentario</Th>{ed.canBill && <Th>Comisionable</Th>}</tr></thead>
+        <thead className="text-xs text-ink-muted"><tr><Th>Fecha</Th><Th>Agendada el</Th>{showCompany && <Th>Empresa</Th>}<Th>Contacto</Th><Th>Estado</Th><Th>Origen</Th><Th>Oportunidad</Th>{!hideNotes && <Th>Comentario</Th>}{ed.canBill && <Th>Comisionable</Th>}</tr></thead>
         <tbody>
           {ms.map((m, i) => (
             <tr key={m.id ?? i} className="border-t align-top">
@@ -938,7 +1014,7 @@ function MeetingsTable({ ms, ed, showCompany }: { ms: SdrMeeting[]; ed: Editing;
               <td className="px-3 py-2"><Pill st={m.st === "Realizada" ? "Reunión realizada" : m.st} /></td>
               <td className="px-3 py-2">{m.org || "—"}</td>
               <td className="px-3 py-2">{m.opp || "—"}</td>
-              <td className="px-3 py-2 max-w-[340px] whitespace-pre-line">{m.nt || <span className="text-ink-subtle">Sin comentario</span>}</td>
+              {!hideNotes && <td className="px-3 py-2 max-w-[340px] whitespace-pre-line">{m.nt || <span className="text-ink-subtle">Sin comentario</span>}</td>}
               {ed.canBill && <td className="px-3 py-2"><FacturarBox m={m} ed={ed} /></td>}
             </tr>
           ))}
@@ -1309,15 +1385,60 @@ function CompaniesTable({ rows, flagOf, showClient, onlyFix, setOnlyFix, ed, mee
   );
 }
 
+// ── Calce ICP del cargo (columna de la tabla de contactos) ───────────────
+// Misma IA y caché que la ficha (POST /api/sdr/dashboard/icp-fit). Caché en memoria
+// por cliente + cargo para no volver a pedirlo al cambiar de lista o pestaña.
+type IcpFit = { fit: number; why: string } | null;
+const icpFitCache = new Map<string, IcpFit>(); // `${clientId}|${cargo}` → calce (null = sin calce / sin ICP)
+function useIcpFits(rows: SdrContact[], accts: SdrSlice["accts"]) {
+  const [ver, setVer] = useState(0);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    const items: Record<string, string[]> = {};
+    for (const r of rows) {
+      const id = accts[r.c]?.id; const t = r.cargo?.trim();
+      if (!id || !t || icpFitCache.has(`${id}|${t}`)) continue;
+      (items[id] ??= []).includes(t) || items[id].push(t);
+    }
+    if (!Object.keys(items).length) return;
+    let alive = true;
+    setLoading(true);
+    fetch("/api/sdr/dashboard/icp-fit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) })
+      .then((r) => r.json())
+      .then((j: { fits?: Record<string, Record<string, { fit: number; why: string }>> }) => {
+        for (const [id, ts] of Object.entries(items)) for (const t of ts) icpFitCache.set(`${id}|${t}`, j.fits?.[id]?.[t] ?? null);
+      })
+      .catch(() => { /* sin calce: la columna queda con «—» */ })
+      .finally(() => { if (alive) { setLoading(false); setVer((v) => v + 1); } });
+    return () => { alive = false; };
+  }, [rows, accts]);
+  const get = useCallback((r: SdrContact): IcpFit | undefined => {
+    const id = accts[r.c]?.id; const t = r.cargo?.trim();
+    if (!id || !t) return null;
+    return icpFitCache.get(`${id}|${t}`);
+  }, [accts, ver]);
+  return { get, loading };
+}
+function FitBadge({ f, loading }: { f: IcpFit | undefined; loading: boolean }) {
+  if (f === undefined) return loading ? <IconLoader2 size={14} className="animate-spin text-ink-subtle" /> : <span className="text-ink-subtle">—</span>;
+  if (!f) return <span className="text-ink-subtle" title="Sin cargo o el cliente no tiene ICP cargado">—</span>;
+  const cls = f.fit >= 60 ? "bg-success-bg text-success-fg" : f.fit >= 40 ? "bg-warning-bg text-warning-fg" : "bg-black/5 text-ink-muted";
+  const lbl = f.fit >= 60 ? "Calza" : f.fit >= 40 ? "Parcial" : "No calza";
+  return <span title={`${lbl}: ${f.why}`} className={`inline-block text-xs font-medium px-1.5 py-0.5 rounded whitespace-nowrap ${cls}`}>{f.fit}% · {lbl}</span>;
+}
+
 function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClient: boolean; ed: Editing }) {
   const [status, setStatus] = useState("");
+  const [ficha, setFicha] = useState<SdrContact | null>(null);
   const [q, setQ] = useState("");
   const [sort, toggle] = useSort({ k: "con", dir: 1 });
+  const fits = useIcpFits(rows, ed.accts);
   const list = useMemo(() => {
     const nq = norm(q.trim());
     const f = rows.filter((r) => (!status || r.st === status) && (!nq || norm(`${r.n} ${r.cargo} ${r.con}`).includes(nq)));
-    return sortRows(f, sort, (r, k) => (r as unknown as Record<string, string>)[k] ?? "");
-  }, [rows, status, q, sort]);
+    const getFit = fits.get;
+    return sortRows(f, sort, (r, k) => k === "fit" ? (getFit(r)?.fit ?? -1) : (r as unknown as Record<string, string>)[k] ?? "");
+  }, [rows, status, q, sort, fits.get]);
   const th = (k: string, l: string) => <Th onClick={() => toggle(k)} active={sort.k === k} dir={sort.dir}>{l}</Th>;
   const yn = (v: 0 | 1 | undefined) => (v === undefined ? <span className="text-ink-subtle">—</span> : v ? "Sí" : <span className="text-danger-fg">No</span>);
   return (
@@ -1330,13 +1451,16 @@ function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClien
       <div className="overflow-auto max-h-[560px] border rounded-lg">
         <table className="w-full text-sm">
           <thead className="text-xs text-ink-muted bg-white sticky top-0 shadow-[0_1px_0_rgba(0,0,0,0.06)]">
-            <tr>{th("n", "Contacto")}{th("cargo", "Cargo")}{th("con", "Empresa")}{showClient && th("c", "Cliente")}{th("st", "Status")}{th("next", "Próx. actividad")}<Th>Teléfono</Th><Th>Correo</Th><Th>LinkedIn</Th></tr>
+            <tr>{th("n", "Contacto")}{th("cargo", "Cargo")}{th("fit", "Calce ICP")}{th("con", "Empresa")}{showClient && th("c", "Cliente")}{th("st", "Status")}{th("next", "Próx. actividad")}<Th>Teléfono</Th><Th>Correo</Th><Th>LinkedIn</Th></tr>
           </thead>
           <tbody>
             {list.slice(0, MAX_ROWS).map((r) => (
               <tr key={r.id} className="border-t">
-                <td className="px-3 py-2 font-medium"><HsName name={r.n} hs={r.hs} client={r.c} type="contact" ed={ed} /></td>
+                <td className="px-3 py-2 font-medium"><HsName name={r.n} hs={r.hs} client={r.c} type="contact" ed={ed} />
+                  <button type="button" onClick={() => setFicha(r)} title="Ver el historial del contacto y registrar notas, actividades y seguimientos"
+                    className="ml-2 align-middle text-[11px] font-medium px-1.5 py-0.5 rounded border border-brand/30 text-brand hover:bg-brand/5">Ficha</button></td>
                 <td className="px-3 py-2">{r.cargo || "—"}</td>
+                <td className="px-3 py-2"><FitBadge f={fits.get(r)} loading={fits.loading} /></td>
                 <td className="px-3 py-2">{r.con ? <HsName name={r.con} hs={r.co.split(":").pop()} client={r.c} type="company" ed={ed} /> : "—"}</td>
                 {showClient && <td className="px-3 py-2">{r.c}</td>}
                 <td className="px-3 py-2"><StatusCell type="contact" rec={r} ed={ed} /></td>
@@ -1344,10 +1468,216 @@ function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClien
                 <td className="px-3 py-2">{yn(r.ph)}</td><td className="px-3 py-2">{yn(r.ml)}</td><td className="px-3 py-2">{yn(r.lk)}</td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={9} className="px-3 py-4 text-ink-muted">Sin contactos con estos filtros.</td></tr>}
+            {!list.length && <tr><td colSpan={10} className="px-3 py-4 text-ink-muted">Sin contactos con estos filtros.</td></tr>}
           </tbody>
         </table>
       </div>
+      {ficha && (
+        <FichaDrawer rec={{ c: ficha.c, hs: ficha.co.split(":").pop() ?? "", n: ficha.con }} focus={{ hs: ficha.hs, n: ficha.n }}
+          acct={ed.accts[ficha.c]} canWrite={ed.can} onClose={() => setFicha(null)}
+          renderStatus={(type, r, done) => <StatusCell type={type} rec={r} ed={{ ...ed, onSaved: (t, c, hs, st) => { ed.onSaved(t, c, hs, st); done(st); } }} />} />
+      )}
     </>
+  );
+}
+
+// ── Mi día ────────────────────────────────────────────────────────────────
+// (27-nov-2026) Lo que toca hoy: reuniones de hoy, seguimientos (tareas de
+// HubSpot en vivo: vencidos, hoy, próximos 7 días) y a quién llamar (seguimientos
+// vencidos del contacto + contactos por gestionar con teléfono de las cuentas
+// más antiguas), con «Agregar a mi cola de Allo». lib/dashboardSdr/miDia.ts.
+const MAX_CALLS = 25;
+function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<ReturnType<typeof analyze>>; slice: SdrSlice; today: string; ed: Editing; myself: boolean; onCartera: () => void }) {
+  const [tasks, setTasks] = useState<DayTasks | null>(null);
+  const [tLoading, setTLoading] = useState(true);
+  const [tErr, setTErr] = useState<string | null>(null);
+  const [ficha, setFicha] = useState<{ c: string; hs: string; n: string; focus?: { hs: string; n: string } } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [unsel, setUnsel] = useState<Set<string>>(new Set());
+
+  const loadTasks = useCallback(async () => {
+    setTLoading(true); setTErr(null);
+    try {
+      const r = await fetch(`/api/sdr/dashboard/dia?sdr=${encodeURIComponent(slice.key)}`);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+      setTasks(j);
+    } catch (e) { setTErr((e as Error).message); } finally { setTLoading(false); }
+  }, [slice.key]);
+  useEffect(() => { loadTasks(); }, [loadTasks]);
+
+  const post = async (payload: Record<string, unknown>) => {
+    const r = await fetch("/api/sdr/dashboard/dia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdr: slice.key, ...payload }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+    return j;
+  };
+  const done = async (t: DayTask) => {
+    if (!t.c) return;
+    setBusy(t.id); setMsg(null);
+    try { await post({ action: "complete", client: t.c, task: t.id }); setTasks((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== t.id) } : d)); }
+    catch (e) { setMsg({ ok: false, t: (e as Error).message }); } finally { setBusy(null); }
+  };
+
+  // Reuniones de hoy y por actualizar
+  const mtgToday = A.meetings.filter((m) => m.f === today).sort((a, b) => (a.hora ?? "").localeCompare(b.hora ?? ""));
+  const mtgFix = A.fixBy.reu;
+
+  // Seguimientos (HubSpot en vivo) por tramo, en día de Chile
+  const dayOf = (iso: string | null) => (iso ? new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago" }).format(new Date(/^\d+$/.test(iso) ? Number(iso) : iso)) : "");
+  const hourOf = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit" }).format(new Date(/^\d+$/.test(iso) ? Number(iso) : iso)) : "");
+  const visible = (tasks?.tasks ?? []).filter((t) => !A.clients.length || !t.c || A.clients.includes(t.c));
+  const late = visible.filter((t) => dayOf(t.due) < today);
+  const now = visible.filter((t) => dayOf(t.due) === today);
+  const soon = visible.filter((t) => dayOf(t.due) > today);
+
+  // A quién llamar hoy
+  const coById = new Map(A.companies.map((c) => [c.id, c]));
+  const callList = useMemo(() => {
+    const out: { k: SdrContact; why: string; rank: number }[] = [];
+    const seen = new Set<string>();
+    for (const k of A.contacts) {
+      if (k.ph !== 1 || !k.next || k.next > today) continue;
+      // Vencido: solo si el contacto sigue abierto (está en «Por corregir»); hoy: si sigue por gestionar o en gestión
+      if (k.next < today ? !A.fixes.some((x) => x.kind === "seg" && x.ctHs === k.hs) : !["por_gestionar", "en_gestion"].includes(A.group.get(k.co) ?? "")) continue;
+      out.push({ k, why: `Seguimiento ${k.next < today ? `vencido el ${fmtDay(k.next)}` : "para hoy"}`, rank: Number(k.next.replace(/-/g, "")) });
+      seen.add(k.id);
+    }
+    const pend = A.contacts.filter((k) => !seen.has(k.id) && k.ph === 1 && k.st && ["por_gestionar", "en_gestion"].includes(A.group.get(k.co) ?? "") && isPendingContactUi(k))
+      .map((k) => ({ k, co: coById.get(k.co) }))
+      .sort((a, b) => (a.co?.asg ?? "9").localeCompare(b.co?.asg ?? "9"));
+    for (const { k, co } of pend) out.push({ k, why: `Por gestionar · cuenta asignada el ${fmtDay(co?.asg)}`, rank: 1e9 });
+    return out.slice(0, MAX_CALLS);
+  }, [A, today]);
+  const chosen = callList.filter((x) => !unsel.has(x.k.id));
+  const dialAll = async () => {
+    const by = new Map<string, { client: string; hs: string; contacts: string[] }>();
+    for (const { k } of chosen) {
+      const hs = k.co.split(":").pop() ?? "";
+      const key = `${k.c}|${hs}`;
+      const g = by.get(key) ?? { client: k.c, hs, contacts: [] };
+      g.contacts.push(k.hs); by.set(key, g);
+    }
+    setBusy("dial"); setMsg(null);
+    try {
+      const j = await post({ action: "dial", items: [...by.values()] });
+      const sk = (j.skipped ?? []) as { n: string; why: string }[];
+      const t = j.added ? `${j.added} agregado${j.added === 1 ? "" : "s"} a tu cola de marcación de Allo${j.queue ? ` («${j.queue}»)` : ""}: ábrela en el Power Dialer.` : "No se agregó ningún número.";
+      setMsg({ ok: !!j.added, t: sk.length ? `${t} Omitidos: ${sk.slice(0, 8).map((x) => `${x.n} (${x.why})`).join(", ")}${sk.length > 8 ? "…" : ""}.` : t });
+    } catch (e) { setMsg({ ok: false, t: (e as Error).message }); } finally { setBusy(null); }
+  };
+
+  const g = A.goal;
+  const kpi = (label: string, value: React.ReactNode, sub?: React.ReactNode, tone = "") => (
+    <div className="card"><div className="text-xs text-ink-muted">{label}</div><div className={`text-2xl font-semibold mt-1 ${tone}`}>{value}</div>{sub && <div className="text-xs text-ink-muted mt-1">{sub}</div>}</div>
+  );
+  const TaskRow = ({ t }: { t: DayTask }) => (
+    <li className="flex items-start gap-3 py-2">
+      <IconChecklist size={16} className="mt-0.5 text-warning-fg shrink-0" />
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium">{t.title}</div>
+        <div className="text-xs text-ink-muted">{fmtDay(dayOf(t.due))} {hourOf(t.due)}{t.con ? ` · ${t.con}` : ""}{t.ctn ? ` · ${t.ctn}` : ""}{t.c ? ` · ${t.c}` : ""}</div>
+        {t.body && <p className="text-xs mt-0.5 text-ink">{t.body}</p>}
+      </div>
+      {t.c && t.coHs && <button type="button" onClick={() => setFicha({ c: t.c!, hs: t.coHs!, n: t.con ?? "Empresa", ...(t.ctHs ? { focus: { hs: t.ctHs, n: t.ctn ?? "Contacto" } } : {}) })} className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5">Ficha</button>}
+      {ed.can && t.c && <button type="button" disabled={busy === t.id} onClick={() => done(t)} className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5 flex items-center gap-1 disabled:opacity-50">{busy === t.id ? <IconLoader2 size={12} className="animate-spin" /> : <IconCheck size={12} />} Hecho</button>}
+    </li>
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {kpi("Meta del mes", g.total ? `${g.done} / ${g.total}` : "Sin meta", g.total ? `${pct(g.done, g.total)} · ${g.pace === "ok" ? "al día" : g.pace === "risk" ? "en riesgo" : "atrasado"} (${g.elapsed} de ${g.days} días hábiles)` : undefined,
+          g.pace === "late" ? "text-danger-fg" : g.pace === "risk" ? "text-warning-fg" : "")}
+        {kpi("Reuniones hoy", mtgToday.length, mtgFix.length ? `${mtgFix.length} por actualizar en la planilla` : "Ninguna por actualizar")}
+        {kpi("Seguimientos vencidos", tLoading ? "…" : late.length, "Tareas de HubSpot sin completar", late.length ? "text-danger-fg" : "")}
+        {kpi("Seguimientos para hoy", tLoading ? "…" : now.length, soon.length ? `${soon.length} en los próximos 7 días` : undefined)}
+      </div>
+
+      {/* Reuniones */}
+      <section className="card space-y-2">
+        <h2 className="text-base font-semibold flex items-center gap-2"><IconCalendarEvent size={18} className="text-success-fg" /> Reuniones de hoy</h2>
+        {!mtgToday.length && <p className="text-sm text-ink-muted">No tienes reuniones hoy.</p>}
+        <ul className="divide-y">
+          {mtgToday.map((m, i) => (
+            <li key={m.id ?? i} className="py-2 text-sm flex flex-wrap gap-x-3">
+              <b className="tabular-nums">{m.hora || "—"}</b><span>{m.con}</span><span className="text-ink-muted">{m.ctn}{m.cargo ? ` · ${m.cargo}` : ""} · {m.c}</span>
+              <span className={`text-xs px-1.5 py-0.5 rounded ${pillClass(m.st)}`}>{m.st}</span>
+            </li>
+          ))}
+        </ul>
+        {!!mtgFix.length && (
+          <p className="text-sm text-warning-fg">{mtgFix.length} reunión{mtgFix.length === 1 ? "" : "es"} pasada{mtgFix.length === 1 ? "" : "s"} sigue{mtgFix.length === 1 ? "" : "n"} en Pendiente: márcalas en el <a href="/sdr/formulario-reunion" className="underline">formulario de reuniones</a>.
+            {" "}{mtgFix.slice(0, 5).map((f) => `${f.who} (${f.what.replace("Reunión del ", "").replace(" sigue en Pendiente", "")})`).join(", ")}{mtgFix.length > 5 ? "…" : ""}</p>
+        )}
+      </section>
+
+      {/* Seguimientos */}
+      <section className="card space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-base font-semibold flex items-center gap-2"><IconChecklist size={18} className="text-warning-fg" /> Seguimientos (HubSpot en vivo)</h2>
+          <button type="button" onClick={loadTasks} disabled={tLoading} className="text-xs px-2.5 py-1.5 rounded-lg border hover:bg-black/5 flex items-center gap-1 disabled:opacity-50">{tLoading ? <IconLoader2 size={12} className="animate-spin" /> : <IconRefresh size={12} />} Releer HubSpot</button>
+        </div>
+        {tErr && <p className="text-sm text-danger-fg">{tErr}</p>}
+        {tasks?.noOwner.length ? <p className="text-xs text-warning-fg">No encontramos tu usuario en: {tasks.noOwner.join("; ")}. Ahí no se pueden leer tus seguimientos.</p> : null}
+        {tasks?.errors.length ? <p className="text-xs text-danger-fg">No se pudo leer: {tasks.errors.join("; ")}</p> : null}
+        {tLoading && !tasks && <p className="text-sm text-ink-muted flex items-center gap-2"><IconLoader2 size={14} className="animate-spin" /> Leyendo tus tareas en HubSpot…</p>}
+        {tasks && !visible.length && <p className="text-sm text-ink-muted">Sin seguimientos pendientes entre hace 60 días y los próximos 7. Agéndalos desde la ficha de cada empresa.</p>}
+        {[["Vencidos", late, "text-danger-fg"], ["Hoy", now, ""], ["Próximos 7 días", soon, "text-ink-muted"]].map(([label, list, tone]) => (list as DayTask[]).length ? (
+          <div key={label as string}>
+            <div className={`text-xs font-semibold uppercase tracking-wide mt-2 ${tone}`}>{label as string} ({(list as DayTask[]).length})</div>
+            <ul className="divide-y">{(list as DayTask[]).map((t) => <TaskRow key={t.id} t={t} />)}</ul>
+          </div>
+        ) : null)}
+      </section>
+
+      {/* A quién llamar */}
+      <section className="card space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-base font-semibold flex items-center gap-2"><IconPhone size={18} className="text-brand" /> Para llamar hoy ({callList.length})</h2>
+          {ed.can && myself && !!chosen.length && (
+            <button type="button" disabled={busy === "dial"} onClick={dialAll} className="text-sm px-3 py-1.5 rounded-lg bg-brand text-white disabled:opacity-50 flex items-center gap-1.5">
+              {busy === "dial" ? <IconLoader2 size={14} className="animate-spin" /> : <IconPhone size={14} />} Agregar {chosen.length} a mi cola de Allo
+            </button>
+          )}
+        </div>
+        <p className="text-xs text-ink-muted">Primero los seguimientos vencidos del contacto; después contactos por gestionar con teléfono de tus cuentas asignadas hace más tiempo. Máximo {MAX_CALLS}. El teléfono va directo a Allo, no se muestra. «Llamar ahora» abre la llamada en tu Allo (actívalo una vez: <a href={ALLO_LINKS_HELP} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">«Use Allo for phone links»</a>, Chrome o Edge).{!myself ? " Solo el propio SDR puede cargarlos a su cola." : ""}</p>
+        {msg && <p className={`text-sm ${msg.ok ? "text-success-fg" : "text-danger-fg"}`}>{msg.t}</p>}
+        {!callList.length && <p className="text-sm text-ink-muted">No hay contactos con teléfono por gestionar en tus cuentas{Object.values(slice.ctData).some(Boolean) ? "" : " (el informe de Pulso aún no trae el dato de teléfono)"}.</p>}
+        <ul className="divide-y">
+          {callList.map(({ k, why }) => (
+            <li key={k.id} className="py-2 flex items-center gap-3 text-sm">
+              {ed.can && myself && <input type="checkbox" checked={!unsel.has(k.id)} aria-label={`Llamar a ${k.n}`} onChange={() => setUnsel((s) => { const n = new Set(s); if (n.has(k.id)) n.delete(k.id); else n.add(k.id); return n; })} />}
+              <div className="min-w-0 flex-1">
+                <div className="font-medium">{k.n} <span className="font-normal text-ink-muted">· {k.cargo || "sin cargo"}</span></div>
+                <div className="text-xs text-ink-muted">{k.con} · {k.c} · {why}</div>
+              </div>
+              {ed.can && myself && ed.accts[k.c] && (
+                <button type="button" title="Abre la llamada en tu Allo" onClick={async () => {
+                  const a = ed.accts[k.c];
+                  const r = await callNow({ clientId: a.id, sub: a.sub, companyHs: k.co.split(":").pop() ?? "", contactHs: k.hs });
+                  setMsg(r.ok ? { ok: true, t: `Llamando a ${k.n} en Allo. Al terminar, abre su ficha para cambiar el status y agendar el seguimiento.` } : { ok: false, t: r.error });
+                }} className="text-xs px-2 py-1 rounded border border-brand text-brand bg-white hover:bg-brand/5 flex items-center gap-1"><IconPhone size={12} /> Llamar ahora</button>
+              )}
+              <button type="button" onClick={() => setFicha({ c: k.c, hs: k.co.split(":").pop() ?? "", n: k.con, focus: { hs: k.hs, n: k.n } })} className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5">Ficha</button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Por corregir */}
+      {!!A.fixes.length && (
+        <section className="card flex items-center justify-between gap-3 flex-wrap">
+          <div className="text-sm"><b>Por corregir:</b> {FIX_KINDS.map((f) => `${A.fixBy[f.id].length} ${f.label.toLowerCase()}`).filter((x) => !x.startsWith("0 ")).join(" · ")}</div>
+          <button type="button" onClick={onCartera} className="text-sm text-brand hover:underline">Ver en Mi cartera →</button>
+        </section>
+      )}
+
+      {ficha && (
+        <FichaDrawer rec={{ c: ficha.c, hs: ficha.hs, n: ficha.n }} focus={ficha.focus} acct={ed.accts[ficha.c]} canWrite={ed.can} onClose={() => { setFicha(null); loadTasks(); }}
+          renderStatus={(type, r, cb) => <StatusCell type={type} rec={r} ed={{ ...ed, onSaved: (t, c, hs, st) => { ed.onSaved(t, c, hs, st); cb(st); } }} />} />
+      )}
+    </div>
   );
 }

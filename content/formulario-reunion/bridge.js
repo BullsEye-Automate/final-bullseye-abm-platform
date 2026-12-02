@@ -47,6 +47,52 @@
     }, 250);
   }
 
+  // ── 1b. Agendar desde la ficha del Dashboard SDR ──────────────────────
+  // (30-nov-2026) Con datos de la empresa y el contacto (CFG.prefill) abre
+  // «Registrar reunión nueva» con los campos completos; el SDR revisa, elige
+  // fecha, hora y origen, y envía como siempre. Solo completa campos vacíos.
+  function pickOption(ts, wants) {
+    if (!ts || !ts.options) return false;
+    var keys = Object.keys(ts.options).filter(function (k) { return k; });
+    for (var i = 0; i < wants.length; i++) {
+      var w = norm(wants[i]).replace(/\b(s\.?a\.?|spa|ltda)\b/g, "").trim();
+      if (!w) continue;
+      var hit = keys.filter(function (k) { return norm(k) === w; })[0]
+        || keys.filter(function (k) { var n = norm(k); return n.length >= 3 && (n.indexOf(w) === 0 || w.indexOf(n) === 0); })[0]
+        || keys.filter(function (k) { var n = norm(k).replace(/ /g, ""); return n === w.replace(/ /g, ""); })[0];
+      if (hit) { if (!ts.getValue()) ts.setValue(hit); return true; }
+    }
+    return false;
+  }
+  function setInput(name, value) {
+    var el = document.querySelector('#mode-new [name="' + name + '"]');
+    if (!el || !value || el.value) return;
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  var PF = CFG.prefill;
+  if (PF) {
+    var ptries = 0, piv = setInterval(function () {
+      ptries++;
+      var c = tom("s-cliente");
+      if (c && Object.keys(c.options).length) {
+        clearInterval(piv);
+        if (typeof setMode === "function") setMode("new");
+        setInput("empresa", PF.empresa);
+        setInput("contactos", PF.contacto);
+        setInput("cargo", PF.cargo);
+        setInput("linkedin_contacto", PF.linkedin);
+        setInput("correo", PF.correo);
+        setInput("telefono", PF.telefono);
+        pickOption(c, PF.clientes || []);
+        if (PF.pais) pickOption(tom("s-pais"), [PF.pais]);
+        if (PF.industria) pickOption(tom("s-industria"), [PF.industria]);
+      }
+      if (ptries > 120) clearInterval(piv);
+    }, 250);
+  }
+
   // ── 2. Feriados ────────────────────────────────────────────────────────
   // "25/11/2026" → "2026-11-25"
   function isoOf(dmy) {
@@ -201,42 +247,78 @@
     aiStatus.style.color = kind === "ok" ? "#6ee7b7" : kind === "fail" ? "#fcd34d" : "#7dd3fc";
   }
 
-  var origShowSummary = window.showSummary;
-  window.showSummary = function (data) {
-    origShowSummary(data);
-    lastData = data; lastAi = null;
-    var id = ++reqId;
-    document.getElementById("summary-box").textContent = compose(data);
-    if (!window.parent || window.parent === window) return;
-    setStatus("wait", "✨ Completando con IA: contexto de la cuenta, sobre el contacto y recomendaciones para la reunión (≈30–60 s). Ya puedes copiar la versión básica.");
+  // Botón «Copiar resumen» del formulario: queda bloqueado mientras la IA
+  // completa el mensaje, para que no se envíe la versión básica al cliente
+  // (30-nov-2026: los SDR copiaban antes de que terminara).
+  var copyBtn = document.querySelector('button[onclick^="copySummary"]');
+  var retryBtn = document.createElement("button");
+  retryBtn.type = "button";
+  retryBtn.className = copyBtn ? copyBtn.className : "btn-outline";
+  retryBtn.textContent = "🔄 Reintentar con IA";
+  retryBtn.style.display = "none";
+  if (copyBtn && copyBtn.parentNode) copyBtn.parentNode.insertBefore(retryBtn, copyBtn.nextSibling);
+  function setCopy(state) {
+    if (!copyBtn) return;
+    copyBtn.disabled = state === "wait";
+    copyBtn.style.opacity = state === "wait" ? "0.5" : "";
+    copyBtn.style.cursor = state === "wait" ? "not-allowed" : "";
+    copyBtn.textContent = state === "wait" ? "⏳ Preparando el resumen con IA…" : state === "basic" ? "📋 Copiar resumen básico" : "📋 Copiar resumen";
+    retryBtn.style.display = state === "basic" ? "" : "none";
+  }
+
+  var waitTimer = null;
+  function stopTimer() { if (waitTimer) { clearInterval(waitTimer); waitTimer = null; } }
+  function askAi() {
+    if (!lastData || !window.parent || window.parent === window) return;
+    var id = ++reqId, started = Date.now();
+    setCopy("wait");
+    var msg = "✨ Completando con IA: contexto de la cuenta, sobre el contacto y recomendaciones (suele tardar 30–90 s). No copies el mensaje todavía.";
+    setStatus("wait", msg);
+    stopTimer();
+    waitTimer = setInterval(function () {
+      if (id !== reqId) return stopTimer();
+      setStatus("wait", msg + " · " + Math.round((Date.now() - started) / 1000) + " s");
+    }, 1000);
     // Al parent no viajan el correo ni el teléfono del prospecto.
     window.parent.postMessage({
       type: "be-form:summary", id: id,
       data: {
-        cliente: data.cliente, empresa: data.empresa, pais: data.pais, contacto: data.contactos,
-        cargo: data.cargo, origen: data.origen, industria: data.industria, comentario: data.comentario,
-        fecha_reunion: data.fecha_reunion,
+        cliente: lastData.cliente, empresa: lastData.empresa, pais: lastData.pais, contacto: lastData.contactos,
+        cargo: lastData.cargo, origen: lastData.origen, industria: lastData.industria, comentario: lastData.comentario,
+        fecha_reunion: lastData.fecha_reunion,
       },
     }, "*");
+  }
+  retryBtn.addEventListener("click", askAi);
+
+  var origShowSummary = window.showSummary;
+  window.showSummary = function (data) {
+    origShowSummary(data);
+    lastData = data; lastAi = null;
+    document.getElementById("summary-box").textContent = compose(data);
+    askAi();
   };
 
   window.addEventListener("message", function (e) {
     if (e.source !== window.parent) return;
     var m = e.data || {};
     if (m.type !== "be-form:summary-result" || m.id !== reqId || !lastData) return;
+    stopTimer();
     if (m.ai) {
       lastAi = m.ai;
       document.getElementById("summary-box").textContent = compose(lastData, lastAi);
       setStatus("ok", "✅ Resumen completado con IA. Revísalo antes de enviarlo al cliente.");
+      setCopy("ok");
     } else {
-      setStatus("fail", "⚠️ No se pudo completar con IA (" + (m.error || "error") + "). Se muestra el resumen con los datos del formulario.");
+      setStatus("fail", "⚠️ No se pudo completar con IA (" + (m.error || "error") + "). Prueba «Reintentar con IA»; si vuelve a fallar, puedes copiar el resumen básico.");
+      setCopy("basic");
     }
   });
 
   // "Registrar otra" limpia el estado.
   var origReset = window.resetForm;
   window.resetForm = function () {
-    reqId++; lastData = null; lastAi = null; setStatus("", "");
+    reqId++; lastData = null; lastAi = null; setStatus("", ""); stopTimer(); setCopy("ok");
     note.style.display = "none"; confirmedKey = null;
     return origReset();
   };
