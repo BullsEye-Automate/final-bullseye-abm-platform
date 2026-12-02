@@ -103,16 +103,6 @@ export default function MarketVoice({ audience, clientId }: { audience: "interna
         </div>
       )}
 
-      {data.industries.length > 0 && (
-        <div className="rcard" style={{ marginTop: 14 }}>
-          <h4>Motivo más repetido por industria</h4>
-          <div dangerouslySetInnerHTML={html(table([
-            { h: "Industria", f: (r: any) => esc(r.l) },
-            { h: "Conversaciones", n: 1, f: (r: any) => N(r.total) },
-            { h: "Motivo más repetido", s: 1, f: (r: any) => `${esc(r.top)} (${N(r.topN)})` },
-          ], data.industries))} />
-        </div>
-      )}
       <p className="note">Fuente: transcripciones de las llamadas conectadas de Allo, leídas con IA y agrupadas por motivo. Cuando el cargo o la empresa no traen área o industria, se estiman con IA. Sin nombres, teléfonos ni correos de los prospectos.</p>
     </div>
   );
