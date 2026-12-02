@@ -216,6 +216,14 @@
 
   // Formato del mensaje (nov-2026, pedido de BullsEye): datos de la reunión,
   // contexto de la cuenta, sobre el contacto, resumen y recomendaciones.
+  // "linkedin.com/in/x/?utm=…" → "https://www.linkedin.com/in/x"
+  function linkedinLabel(url) {
+    var u = String(url || "").trim();
+    if (!u) return "";
+    if (!/^https?:\/\//i.test(u)) u = "https://" + u.replace(/^\/+/, "");
+    return u.split(/[?#]/)[0].replace(/\/+$/, "");
+  }
+
   function compose(data, ai) {
     ai = ai || {};
     var L = ["🎯 Nueva reunión agendada!!", ""];
@@ -223,6 +231,9 @@
     L.push("🌎 " + (data.pais || "-"));
     L.push("👤 " + (ai.contacto || data.contactos || "-"));
     L.push("💼 " + (ai.cargo || data.cargo || "-"));
+    // Perfil de LinkedIn del contacto, debajo del cargo (pedido de BullsEye 2-dic-2026).
+    var li = linkedinLabel(data.linkedin_contacto);
+    if (li) L.push("🔗 " + li);
     var when = dateLabel(data.fecha_reunion);
     // Hora del país del prospecto; se aclara solo si no es Chile.
     if (data.hora) when += " — " + horaLabel(data.hora) + (data.pais && norm(data.pais) !== "chile" ? " (hora " + data.pais + ")" : "");
@@ -245,6 +256,42 @@
   function setStatus(kind, text) {
     aiStatus.textContent = text;
     aiStatus.style.color = kind === "ok" ? "#6ee7b7" : kind === "fail" ? "#fcd34d" : "#7dd3fc";
+  }
+
+  // Asunto para el correo (pedido de BullsEye 2-dic-2026): los SDR también
+  // envían el resumen por correo. «Nueva reunión agendada: <cliente> / <empresa>
+  // – <fecha y hora>», con botón para copiarlo.
+  function subjectFor(data, ai) {
+    ai = ai || {};
+    var when = dateLabel(data.fecha_reunion);
+    if (data.hora) when += ", " + horaLabel(data.hora) + (data.pais && norm(data.pais) !== "chile" ? " (hora " + data.pais + ")" : "");
+    var who = [data.cliente, ai.empresa || data.empresa].filter(function (x) { return x && String(x).trim(); }).join(" / ");
+    return "Nueva reunión agendada: " + who + " – " + when;
+  }
+  var subjBox = document.createElement("div");
+  subjBox.style.cssText = "display:none;margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid rgba(125,211,252,.35);background:rgba(125,211,252,.06);font-size:13px;line-height:1.45;";
+  var subjLabel = document.createElement("div");
+  subjLabel.textContent = "✉️ Asunto para el correo";
+  subjLabel.style.cssText = "font-size:11.5px;opacity:.75;margin-bottom:4px;";
+  var subjText = document.createElement("div");
+  subjText.style.cssText = "font-weight:600;word-break:break-word;";
+  var subjBtn = document.createElement("button");
+  subjBtn.type = "button";
+  subjBtn.className = "btn-outline";
+  subjBtn.textContent = "📋 Copiar asunto";
+  subjBtn.style.cssText = "margin-top:8px;";
+  subjBtn.addEventListener("click", function () {
+    var t = subjText.textContent;
+    var done = function () { subjBtn.textContent = "✅ Asunto copiado"; setTimeout(function () { subjBtn.textContent = "📋 Copiar asunto"; }, 2000); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, function () { subjBtn.textContent = "⚠️ Cópialo a mano"; });
+    else subjBtn.textContent = "⚠️ Cópialo a mano";
+  });
+  subjBox.appendChild(subjLabel); subjBox.appendChild(subjText); subjBox.appendChild(subjBtn);
+  if (box && box.parentNode) box.parentNode.insertBefore(subjBox, aiStatus);
+  function setSubject(data, ai) {
+    if (!data) { subjBox.style.display = "none"; return; }
+    subjText.textContent = subjectFor(data, ai);
+    subjBox.style.display = "";
   }
 
   // Botón «Copiar resumen» del formulario: queda bloqueado mientras la IA
@@ -296,6 +343,7 @@
     origShowSummary(data);
     lastData = data; lastAi = null;
     document.getElementById("summary-box").textContent = compose(data);
+    setSubject(data);
     askAi();
   };
 
@@ -307,6 +355,7 @@
     if (m.ai) {
       lastAi = m.ai;
       document.getElementById("summary-box").textContent = compose(lastData, lastAi);
+      setSubject(lastData, lastAi);
       setStatus("ok", "✅ Resumen completado con IA. Revísalo antes de enviarlo al cliente.");
       setCopy("ok");
     } else {
@@ -318,7 +367,7 @@
   // "Registrar otra" limpia el estado.
   var origReset = window.resetForm;
   window.resetForm = function () {
-    reqId++; lastData = null; lastAi = null; setStatus("", ""); stopTimer(); setCopy("ok");
+    reqId++; lastData = null; lastAi = null; setStatus("", ""); setSubject(null); stopTimer(); setCopy("ok");
     note.style.display = "none"; confirmedKey = null;
     return origReset();
   };
