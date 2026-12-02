@@ -76,7 +76,7 @@ export default function Objections({ audience, clientId }: { audience: "internal
         <h4>Objeciones en las llamadas ({N(tot)})</h4>
         <div dangerouslySetInnerHTML={html(bars(obj.map((r) => ({ l: r.label, v: r.n, c: "var(--g-rej)", r: P(r.n / tot) }))))} />
       </div>
-      <p className="note">Fuente: conversaciones de Allo leídas con IA (las mismas de «Lo que dicen los prospectos»). Solo cuentan las llamadas en que el prospecto dio un motivo para no avanzar.</p>
+      <p className="note">Fuente: conversaciones de Allo leídas con IA (las mismas de «Lo que dicen los prospectos»). Solo cuentan las llamadas en que el prospecto dio un motivo para no avanzar. Área e industria estimadas con IA cuando el cargo o la empresa no las traen.</p>
     </div>
   );
 }

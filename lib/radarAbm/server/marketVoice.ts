@@ -16,7 +16,11 @@ import { CALL_SIGNAL_CATEGORIES } from "@/lib/alloCallSignals";
 // competidores trabajan y qué roles no se interesan.
 //
 // Sin migración: la clasificación se guarda por cliente en
-// allo_response_cache `voz_mercado:v1:<client_id>` → { calls: { <allo_call_id>: { m, c, d } } }.
+// allo_response_cache `voz_mercado:v1:<client_id>` → { calls: { <allo_call_id>: { m, c, d, a, i } } }.
+// `a` / `i` = área del contacto e industria de la empresa estimadas con IA
+// cuando el cargo no calza con la tabla de cargos o la llamada no trae
+// industria (pedido de BullsEye 2-dic-2026: no mostrar «Sin área» /
+// «Sin industria»); "" = la IA no pudo deducirla (no se vuelve a preguntar).
 // Sin nombres, teléfonos ni correos de los prospectos.
 
 export const REASONS = [
@@ -36,7 +40,7 @@ export type ReasonKey = (typeof REASONS)[number]["key"];
 const REASON_KEYS = REASONS.map((r) => r.key) as string[];
 const NOT_INTERESTED = new Set<ReasonKey>(["competidor", "equipo_interno", "sin_presupuesto", "timing", "contrato_vigente", "no_necesidad", "no_interes"]);
 
-type Classified = { m: ReasonKey; c?: string; d?: string };
+type Classified = { m: ReasonKey; c?: string; d?: string; a?: string; i?: string };
 type VoiceDoc = { calls: Record<string, Classified>; updated_at: string };
 type SignalRow = {
   allo_call_id: string; call_date: string | null; contact_company: string | null; contact_job_title: string | null;
@@ -140,6 +144,89 @@ ${lines}`,
   return out;
 }
 
+const NO_AREA = "Sin área", NO_IND = "Sin industria";
+const INFER_BATCH = 40;
+
+// Área e industria que faltan: la IA las deduce del cargo, la empresa y el
+// resumen de la llamada, eligiendo entre las áreas de la tabla de cargos y
+// las industrias que ya aparecen en el cliente (puede proponer una nueva).
+async function inferBatch(clientId: string, rows: SignalRow[], areas: string[], inds: string[]): Promise<Record<string, { a: string; i: string }>> {
+  const lines = rows.map((r, k) => `[${k}] cargo: ${clip(r.contact_job_title, 80) || "s/i"} · empresa: ${clip(r.contact_company, 80) || "s/i"} · resumen: ${clip(r.crm_summary, 300)}`).join("\n");
+  const res = await callClaude("rep_voz_mercado", {
+    model: HAIKU_MODEL,
+    max_tokens: 3000,
+    tools: [{
+      name: "estimar",
+      description: "Estima el área del contacto y la industria de su empresa.",
+      input_schema: {
+        type: "object",
+        properties: {
+          llamadas: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                i: { type: "integer" },
+                area: { type: "string", description: `Una de: ${areas.join(", ")}. Vacío si no se puede deducir.` },
+                industria: { type: "string", description: "Industria de la empresa, de preferencia una de la lista; si ninguna calza, una nueva corta en español. Vacío si no se puede deducir." },
+              },
+              required: ["i", "area", "industria"],
+            },
+          },
+        },
+        required: ["llamadas"],
+      },
+    }],
+    tool_choice: { type: "tool", name: "estimar" },
+    messages: [{
+      role: "user",
+      content: `Contactos de llamadas de prospección B2B. Para cada uno deduce el área funcional del contacto (por el cargo; si el cargo no está o es ambiguo, por lo que dice el resumen) y la industria de su empresa (por el nombre de la empresa y el resumen; usa tu conocimiento de empresas conocidas). No inventes: si no hay pistas, deja vacío.
+Áreas posibles: ${areas.join(", ")}.
+Industrias ya usadas: ${inds.slice(0, 60).join(", ") || "(ninguna)"}.
+
+${lines}`,
+    }],
+  }, { clientId, units: rows.length });
+  const tool = res.content.find((c) => c.type === "tool_use") as { input?: any } | undefined;
+  const areaSet = new Map(areas.map((a) => [a.toLowerCase(), a]));
+  const out: Record<string, { a: string; i: string }> = {};
+  for (const x of (tool?.input?.llamadas ?? []) as any[]) {
+    const r = rows[Number(x.i)];
+    if (!r) continue;
+    out[r.allo_call_id] = { a: areaSet.get(clip(x.area, 60).toLowerCase()) ?? "", i: clip(x.industria, 60) };
+  }
+  // Las que la IA no devolvió quedan marcadas para no repetir la consulta
+  for (const r of rows) out[r.allo_call_id] ??= { a: "", i: "" };
+  return out;
+}
+
+async function inferMissing(clientId: string, doc: VoiceDoc, all: SignalRow[], cfg: RadarConfig, deadline: number): Promise<number> {
+  const areas = Array.from(new Set(cfg.titleRules.map((r) => r.area).filter((a): a is string => !!a)));
+  if (!areas.length) return 0;
+  const inds = Array.from(new Set(all.map((r) => r.industry).filter((x): x is string => !!x)));
+  const need = all.filter((r) => {
+    const c = doc.calls[r.allo_call_id];
+    if (!c) return false;
+    const noArea = c.a === undefined && classifyTitle(r.contact_job_title, cfg.titleRules).area === NO_AREA;
+    const noInd = c.i === undefined && !r.industry;
+    return noArea || noInd;
+  });
+  let done = 0;
+  for (let k = 0; k < need.length && Date.now() < deadline - 15_000; k += INFER_BATCH) {
+    const batch = need.slice(k, k + INFER_BATCH);
+    try {
+      const got = await inferBatch(clientId, batch, areas, inds);
+      for (const [id, v] of Object.entries(got)) if (doc.calls[id]) Object.assign(doc.calls[id], v);
+      done += batch.length;
+      await saveDoc(clientId, doc);
+    } catch (e) {
+      console.warn("[voz-mercado] Falló la estimación de área/industria:", (e as Error).message);
+      break;
+    }
+  }
+  return done;
+}
+
 // Clasifica las llamadas pendientes del cliente hasta `deadline` (ms epoch)
 export async function classifyPending(clientId: string, deadline: number, rows?: SignalRow[]): Promise<{ classified: number; pending: number }> {
   const all = rows ?? (await loadRows(clientId, 180));
@@ -157,6 +244,7 @@ export async function classifyPending(clientId: string, deadline: number, rows?:
       break;
     }
   }
+  if (Date.now() < deadline - 15_000) await inferMissing(clientId, doc, all, await loadRadarConfig(), deadline);
   return { classified: done, pending: Math.max(0, pending.length - done) };
 }
 
@@ -178,7 +266,12 @@ export async function marketVoiceReport(clientId: string, days: number, budgetMs
   const doc = await loadDoc(clientId);
   const cfg: RadarConfig = await loadRadarConfig();
   const items = rows.map((r) => ({ r, c: doc.calls[r.allo_call_id] })).filter((x) => x.c);
-  const area = (t: string | null) => classifyTitle(t, cfg.titleRules).area;
+  // Área: la tabla de cargos manda; si no calza, la estimada con IA
+  const areaOf = (x: { r: SignalRow; c: Classified }) => {
+    const a = classifyTitle(x.r.contact_job_title, cfg.titleRules).area;
+    return a !== NO_AREA ? a : x.c.a || NO_AREA;
+  };
+  const indOf = (x: { r: SignalRow; c: Classified }) => x.r.industry || x.c.i || NO_IND;
   const top = (vals: string[], n = 5) => Object.entries(vals.reduce<Record<string, number>>((a, v) => ((a[v] = (a[v] ?? 0) + 1), a), {}))
     .sort((a, b) => b[1] - a[1]).slice(0, n).map(([l, k]) => ({ l, n: k }));
 
@@ -186,8 +279,8 @@ export async function marketVoiceReport(clientId: string, days: number, budgetMs
     const g = items.filter((x) => x.c.m === R.key);
     return {
       key: R.key, label: R.label, neg: R.neg, n: g.length, pct: items.length ? g.length / items.length : 0,
-      inds: top(g.map((x) => x.r.industry || "Sin industria"), 3),
-      areas: top(g.map((x) => area(x.r.contact_job_title))),
+      inds: top(g.map(indOf), 3),
+      areas: top(g.map(areaOf)),
       titles: top(g.map((x) => clip(x.r.contact_job_title, 50)).filter(Boolean)),
       examples: g.filter((x) => x.c.d).slice(0, 6).map((x) => ({ d: x.c.d!, emp: clip(x.r.contact_company, 60), cargo: clip(x.r.contact_job_title, 50), fecha: (x.r.call_date ?? "").slice(0, 10) })),
     };
@@ -211,9 +304,10 @@ export async function marketVoiceReport(clientId: string, days: number, budgetMs
 
   // Roles: de cada área, cuántos no se interesan, cuántos sí y cuántos derivan
   const byArea = new Map<string, { total: number; notInterested: number; interested: number; noResp: number }>();
-  for (const { r, c } of items) {
+  for (const x of items) {
+    const c = x.c;
     if (c.m === "dato_incorrecto" || c.m === "otro") continue;
-    const a = area(r.contact_job_title);
+    const a = areaOf(x);
     const e = byArea.get(a) ?? { total: 0, notInterested: 0, interested: 0, noResp: 0 };
     e.total++;
     if (NOT_INTERESTED.has(c.m)) e.notInterested++;
@@ -224,7 +318,7 @@ export async function marketVoiceReport(clientId: string, days: number, budgetMs
   const roles = Array.from(byArea.entries()).map(([a, e]) => ({ area: a, ...e })).filter((x) => x.total >= 3).sort((a, b) => b.total - a.total);
 
   const byInd = new Map<string, Classified[]>();
-  for (const { r, c } of items) byInd.set(r.industry || "Sin industria", [...(byInd.get(r.industry || "Sin industria") ?? []), c]);
+  for (const x of items) byInd.set(indOf(x), [...(byInd.get(indOf(x)) ?? []), x.c]);
   const label = (k: string) => REASONS.find((x) => x.key === k)?.label ?? k;
   const industries = Array.from(byInd.entries()).filter(([, a]) => a.length >= 3).map(([l, a]) => {
     const t = top(a.filter((x) => x.m !== "otro").map((x) => x.m), 1)[0];

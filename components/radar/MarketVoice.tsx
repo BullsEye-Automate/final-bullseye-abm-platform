@@ -113,7 +113,7 @@ export default function MarketVoice({ audience, clientId }: { audience: "interna
           ], data.industries))} />
         </div>
       )}
-      <p className="note">Fuente: transcripciones de las llamadas conectadas de Allo, leídas con IA y agrupadas por motivo. Sin nombres, teléfonos ni correos de los prospectos.</p>
+      <p className="note">Fuente: transcripciones de las llamadas conectadas de Allo, leídas con IA y agrupadas por motivo. Cuando el cargo o la empresa no traen área o industria, se estiman con IA. Sin nombres, teléfonos ni correos de los prospectos.</p>
     </div>
   );
 }
