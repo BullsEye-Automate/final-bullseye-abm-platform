@@ -89,26 +89,40 @@ export async function createRecallBot(meetingId: string, meetingUrl: string, joi
     // Referencia de vuelta a nuestra reunión — confirmado que "metadata" es
     // el campo correcto (ver nota arriba).
     metadata: { peitho_meeting_id: meetingId },
-    // audio_mixed_mp3: lo único que pedimos por ahora — el análisis transcribe
-    // este audio con Deepgram tal cual (ver postMeetingAnalysis.ts), como
-    // siempre.
+    // audio_mixed_mp3: se sigue pidiendo igual — respaldo de 30 días (ver
+    // videoRetention.ts) y última red de seguridad si el transcript fallara
+    // por cualquier motivo (analyzeMeetingAudio cae a Deepgram sobre este
+    // audio solo si transcript_text viene vacío).
     //
-    // El transcript nativo de Recall (recording_config.transcript) quedó
-    // REVERTIDO — dos intentos reales fallaron en producción, justo antes de
-    // una reunión real con un prospecto (no se puede volver a probar sin
-    // arriesgar perderse otra reunión):
+    // transcript.provider.recallai_streaming (03-12-2026, pedido explícito
+    // del usuario — "que Recall sea la única fuente, eliminar Deepgram"):
+    // dos intentos anteriores de pedir un transcript nativo de Recall
+    // (ambos con proveedores que dependen de Deepgram) fallaron en
+    // producción, justo antes de reuniones reales, y quedó revertido sin
+    // reintentar:
     //   1. "deepgram_async" no es un valor de proveedor válido — 400 de
     //      Recall, cancela la creación ENTERA del bot (ni siquiera entraba a
     //      la reunión).
-    //   2. El siguiente intento, "deepgram_streaming" (nombre correcto según
-    //      el error de arriba), también falló: 400 "Deepgram credentials not
-    //      configured" — hay que cargar una API key de Deepgram propia en el
-    //      dashboard de Recall (https://us-west-2.recall.ai/dashboard/
-    //      transcription) antes de poder usar este proveedor, paso que no se
-    //      ha hecho. Reintentar esto en frío (sin una reunión real en juego)
-    //      una vez esa config esté lista en el dashboard.
+    //   2. "deepgram_streaming" (nombre correcto) también falló: 400
+    //      "Deepgram credentials not configured" — exige cargar una API key
+    //      de Deepgram propia en el dashboard de Recall, paso manual nunca
+    //      hecho.
+    // `recallai_streaming` es el motor de transcripción PROPIO de Recall
+    // (documentación oficial, confirmado por búsqueda — docs.recall.ai) — no
+    // depende de ninguna cuenta ni clave externa, nada que configurar en su
+    // dashboard. Elimina la dependencia de Deepgram para toda reunión que
+    // pase por el bot (que es la gran mayoría del volumen y lo que estaba
+    // agotando el crédito de Deepgram) — Deepgram directo (transcribeAudio en
+    // postMeetingAnalysis.ts) queda solo como respaldo si esto llegara a
+    // fallar, y como único método para las reuniones capturadas por la
+    // extensión de Chrome (que no pasan por el bot en absoluto).
     recording_config: {
       audio_mixed_mp3: {},
+      transcript: {
+        provider: {
+          recallai_streaming: {},
+        },
+      },
     },
   };
 
