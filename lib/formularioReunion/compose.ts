@@ -102,6 +102,12 @@ function wspSourced(t: SourcedText | undefined): string {
   return t.texto + (t.fuentes?.length ? ` (${t.fuentes.map(shortUrl).join(" · ")})` : "");
 }
 
+// Título de lo que el SDR averiguó en el contacto: «Lo que nos contó Juan».
+export function talkTitle(d: MeetingData, ai?: Partial<SummaryAi> | null): string {
+  const first = String(ai?.contacto || d.contacto || "").trim().split(/\s+/)[0];
+  return first ? `Lo que nos contó ${first}` : "Lo que nos contó el contacto";
+}
+
 export function whatsappText(d: MeetingData, ai?: SummaryAi | null, comentario?: string): string {
   const L: string[] = [`🎯 ¡Nueva reunión agendada para ${d.cliente || "el cliente"}!`, ""];
   L.push(`🏢 Empresa: ${ai?.empresa || d.empresa || "-"}`);
@@ -116,6 +122,10 @@ export function whatsappText(d: MeetingData, ai?: SummaryAi | null, comentario?:
   if (!ai) {
     if (comentario?.trim()) L.push("", "Comentario", comentario.trim());
     return L.join("\n");
+  }
+  if (ai.lo_que_conto?.length) {
+    L.push("", talkTitle(d, ai));
+    for (const t of ai.lo_que_conto) L.push(`• ${t}`);
   }
   const emp = wspSourced(ai.sobre_empresa);
   if (emp) L.push("", "Sobre la empresa", emp);
@@ -156,6 +166,10 @@ export function emailHtml(d: MeetingData, ai?: SummaryAi | null, comentario?: st
   if (!ai) {
     if (comentario?.trim()) { title("Comentario"); H.push(`<p style="margin:0">${esc(comentario.trim())}</p>`); }
     return H.join("\n");
+  }
+  if (ai.lo_que_conto?.length) {
+    title(talkTitle(d, ai));
+    H.push(`<ul style="margin:0;padding-left:20px">${ai.lo_que_conto.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`);
   }
   const emp = htmlSourced(ai.sobre_empresa);
   if (emp) { title("Sobre la empresa"); H.push(`<p style="margin:0">${emp}</p>`); }
