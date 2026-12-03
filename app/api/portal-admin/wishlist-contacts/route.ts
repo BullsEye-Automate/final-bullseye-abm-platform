@@ -10,6 +10,7 @@ import {
   searchWishlistContacts,
 } from "@/lib/wishlistContacts";
 import { checkApprovedContacts, pushContactToHubspot, tagApprovedContacts } from "@/lib/wishlistHubspot";
+import { baseMetaFor, VERIFY_AFTER_MONTHS } from "@/lib/baseContactos/lookup";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -35,8 +36,11 @@ export async function GET(req: NextRequest) {
       .limit(5000),
   ]);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Lo que ya sabemos de cada sugerido en la Base de contactos: antigüedad, verificación, calidad
+  const pending = ((contacts ?? []) as { id: string; lead_id: string; linkedin_url: string | null; email: string | null; status: string }[]).filter((c) => c.status === "suggested");
+  const base = await baseMetaFor(db, pending).catch((e) => { console.warn("[contactos] base:", (e as Error).message); return {}; });
   return NextResponse.json(
-    { items: items ?? [], contacts: contacts ?? [], max_contacts: MAX_CONTACTS, few_contacts: FEW_CONTACTS },
+    { items: items ?? [], contacts: contacts ?? [], base, verify_after_months: VERIFY_AFTER_MONTHS, max_contacts: MAX_CONTACTS, few_contacts: FEW_CONTACTS },
     { headers: { "Cache-Control": "no-store, max-age=0" } }
   );
 }
