@@ -761,6 +761,7 @@ function modalNewReq(cliId){
     $('#rq-quitar').addEventListener('change',paintCons)};
   const paintEta=()=>{const box=$('#rq-eta');const tipo=$('#rq-tipo').value;const fl0=adj?adj.body.length:0;const n=Math.max(+$('#rq-cant').value||0,fl0);const[cons]=estimarConsumo(tipo,$('#rq-cant').value,fl0);
     const fake={tipo,prioridad:$('#rq-prio').value,cantidad:n,adjunto:adj?{filas:fl0}:null};
+    if(tipo==='Listado de empresas'&&cons!=='alto'){box.innerHTML=`<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:var(--g-soft)"><span class="pill g">Entrega: al instante</span><span style="font-size:13px;flex:1;min-width:220px">Al enviarla se buscan las empresas en nuestras bases de HubSpot y Lemlist (unos minutos, con barra de avance en la solicitud). Si no alcanzan, lo que falte lo completa la búsqueda web en la ronda siguiente (cada hora).</span></div>`;return}
     const d=colaETA(fake).__nueva;if(!d){box.innerHTML='';return}
     const lim=$('#rq-fl').value;const tarde=lim&&ymd(d)>lim;const runs=corridas(fake);
     box.innerHTML=`<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:var(--${tarde?'r':'surface-2'}${tarde?'-soft':''})"><span class="pill ${tarde?'r':'n'}">Entrega estimada: ${esc(fechaCorta(d))}</span><span style="font-size:13px;flex:1;min-width:220px">${tarde?`<b>No alcanza para tu fecha límite (${esc(niceDate(lim))}).</b> `:''}${runs>1?`Necesita ${runs} rondas (se avanzan ${WEB_POR_RUN} filas por hora). `:''}${cons==='alto'?'Además debe aprobarla tu líder, lo que puede sumar días. ':''}Considera las solicitudes que ya están en la cola${$('#rq-prio').value!=='alta'?'; con prioridad alta pasa adelante':''}.${tarde?' Si es urgente, avísale a tu líder.':''}</span>${tarde?`<button type="button" class="btn sm" id="rq-usaeta">Usar ${esc(niceDate(ymd(d)))} como fecha límite</button>`:''}</div>`;
@@ -829,16 +830,25 @@ function modalNewReq(cliId){
     let quitadas=0;if(adj&&$('#rq-quitar')&&$('#rq-quitar').checked&&adj.dups){const H=D.hist[$('#rq-cli').value];const before=adj.body.length;adj.body=adj.body.filter(r=>!H.has(normEmp(r[adj.dupIdx])));quitadas=before-adj.body.length;if(!adj.body.length){toast('Todas las empresas de la lista ya fueron trabajadas para este cliente.',true);return}}
     if($('#rq-tipo').value==='Listado de empresas'){const ct=cantTexto();if(!+$('#rq-cant').value&&ct)$('#rq-cant').value=ct;if(!+$('#rq-cant').value){toast('Escribe cuántas empresas necesitas en «Cantidad aproximada».',true);$('#rq-cant').focus();return}}
     const link=$('#rq-link').value.trim();if(link&&!/^https:\/\//i.test(link)){toast('El enlace debe empezar con https://',true);$('#rq-link').focus();return}
-    $('#rq-send').disabled=true;$('#rq-send').textContent=adj?'Subiendo lista…':'Enviando…';const now=new Date().toISOString();
+    $('#rq-send').disabled=true;$('#rq-send').textContent=adj?'Subiendo lista…':'Enviando…';const now=new Date().toISOString();const tipoEnv=$('#rq-tipo').value;
     const[cons,why]=estimarConsumo($('#rq-tipo').value,$('#rq-cant').value,adj?adj.body.length:0);
     const ref=db.collection('solicitudes').doc();let partes=0;
     if(adj){const ps=partir(adj.body,adj.cols);partes=ps.length;
       for(let i=0;i<ps.length;i++){const okp=await write(()=>db.doc(`adjuntos/${ref.id}-${i}`).set({solicitud:ref.id,parte:i,columnas:adj.cols,filas:ps[i],nombre:adj.nombre,creado:now}));if(!okp){$('#rq-send').disabled=false;$('#rq-send').textContent='Enviar solicitud';return}}}
     const ok=await write(()=>ref.set({clienteId:$('#rq-cli').value||'',tipo:$('#rq-tipo').value,titulo:tit,detalle:$('#rq-det').value.trim(),cantidad:+$('#rq-cant').value||0,prioridad:$('#rq-prio').value,fechaLimite:$('#rq-fl').value||'',estado:cons==='alto'?'revision':'pendiente',consumo:cons,consumoMotivo:why,adjunto:adj?{nombre:adj.nombre,filas:adj.body.length,columnas:adj.cols.length,partes,recortado:adj.recortado,totalOriginal:adj.total,quitadasPorHistorial:quitadas}:null,enlace:link,mantenerOrden:!!(adj&&$('#rq-orden').checked),por:myId||'',email:myMail(),creado:now,actualizado:now}),cons==='alto'?'Solicitud enviada. Quedó esperando la aprobación de tu líder por su consumo alto.':'Solicitud enviada');
     if(!ok){$('#rq-send').disabled=false;$('#rq-send').textContent='Enviar solicitud'}
-    if(ok){closeModal();if(S.view!=='solicitudes'){S.view='solicitudes';S.rf='abiertas';sched()}}else $('#rq-send').disabled=false});
+    if(ok){closeModal();if(S.view!=='solicitudes'){S.view='solicitudes';S.rf='abiertas';sched()}if(cons!=='alto'&&tipoEnv==='Listado de empresas')buscarAhora(ref.id)}else $('#rq-send').disabled=false});
 }
 
+/* ---------- listado de empresas al instante (dic-2026): busca en nuestras bases desde el portal ---------- */
+const _busc=new Set();
+async function buscarAhora(id,silent){if(_busc.has(id))return;_busc.add(id);if(!silent)toast('Buscando empresas en nuestras bases de HubSpot y Lemlist. Puedes seguir trabajando: el avance se ve en la solicitud.');
+  try{for(let i=0;i<15;i++){const r=await fetch('/api/centro/solicitudes/buscar',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({id})});const j=await r.json().catch(()=>({}));
+    if(!r.ok){toast(j.error||'No se pudo buscar al instante: la atenderá la tarea programada.',true);break}
+    if(j.estado==='omitida'){if(!silent)toast(j.mensaje);break}
+    if(!j.seguir){toast(j.estado==='lista'?`Listado listo: ${fmt(j.hechas)} empresas. Ábrelo en Solicitudes para descargarlo.`:j.mensaje);break}}}
+  catch(e){toast('Se cortó la búsqueda al instante; la tarea programada la retoma.',true)}finally{_busc.delete(id)}}
+const puedeYa=r=>r.tipo==='Listado de empresas'&&(r.estado==='pendiente'||r.estado==='en_proceso')&&!(r.progreso&&r.progreso.baseAgotada)&&!_busc.has(r.id);
 function modalReqText(cliId){
   openModal(mtop('Nueva solicitud de investigación','Completa el formulario y se arma el texto listo para enviárselo a tu líder por correo o chat.')+
   `<form class="form" id="fReqT">
@@ -871,6 +881,7 @@ function modalReq(id){
   ${r.estado==='lista'&&(mine||isAdmin||(r.email&&r.email===myKey()))?(r.evaluacion?`<div class="card" style="padding:12px 14px"><b>Evaluación:</b> <span class="pill ${({si:'g',parcial:'y',no:'r'})[r.evaluacion.valor]}">${({si:'Me sirvió',parcial:'Me sirvió en parte',no:'No me sirvió'})[r.evaluacion.valor]}</span>${r.evaluacion.comentario?` <span class="muted">${esc(r.evaluacion.comentario)}</span>`:''}</div>`:`<div class="card" style="padding:14px;display:grid;gap:10px"><b>¿Te sirvió esta entrega?</b><textarea id="ev-c" maxlength="600" placeholder="Opcional: qué faltó o qué estuvo bien" style="width:100%;border:1px solid var(--border);border-radius:10px;padding:9px 11px;background:var(--surface);color:var(--text);font:inherit;min-height:60px"></textarea><div class="actions"><button class="btn sm" data-eval="si">Me sirvió</button><button class="btn sm" data-eval="parcial">En parte</button><button class="btn sm danger" data-eval="no">No me sirvió</button></div></div>`):''}
   <div class="mact">`;
   if(isAdmin)h+=`<label class="muted" style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-right:auto">Estado <select id="rq-est">${Object.entries(ESTADOS).map(([k,v])=>`<option value="${k}" ${r.estado===k?'selected':''}>${v.t}</option>`).join('')}</select></label>`;
+  if((mine||isAdmin||(r.email&&r.email===myKey()))&&puedeYa(r))h+=`<button class="btn pri" id="rq-ya">Buscar ahora en nuestras bases</button>`;
   if((mine||isAdmin)&&(r.estado==='pendiente'||r.estado==='revision'))h+=`<button class="btn danger" id="rq-cancel">Cancelar solicitud</button>`;
   h+=`<button class="btn" data-act="close">Cerrar</button></div>`;
   openModal(h,true);
@@ -881,7 +892,8 @@ function modalReq(id){
   const base='adjunto_'+slug(r.titulo).slice(0,40);
   const ac=$('#adj-csv');if(ac)ac.addEventListener('click',async()=>{if(!db)return;try{const{cols,rows}=await getAdj();const q=v=>{v=v==null?'':String(v);return /[",;\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};saveFile(base+'.csv','\ufeff'+[cols,...rows].map(rw=>cols.map((_,i)=>q(rw[i])).join(',')).join('\r\n'))}catch(e){toast('No se pudo leer el archivo adjunto.',true)}});
   const ax=$('#adj-xlsx');if(ax)ax.addEventListener('click',async()=>{if(!db)return;try{const{cols,rows}=await getAdj();const wb=new ExcelJS.Workbook();const ws=wb.addWorksheet('Adjunto');ws.addRow(cols);ws.getRow(1).font={bold:true};rows.forEach(rw=>ws.addRow(cols.map((_,i)=>rw[i]==null?'':rw[i])));const buf=await wb.xlsx.writeBuffer();saveFile(base+'.xlsx',new Blob([buf]))}catch(e){toast('No se pudo leer el archivo adjunto.',true)}});
-  const apr=$('#rq-apr');if(apr)apr.addEventListener('click',async()=>{const ok=await write(()=>db.doc('solicitudes/'+r.id).update({estado:'pendiente',aprobada:new Date().toISOString(),actualizado:new Date().toISOString()}),'Solicitud aprobada');if(ok)closeModal()});
+  const apr=$('#rq-apr');if(apr)apr.addEventListener('click',async()=>{const ok=await write(()=>db.doc('solicitudes/'+r.id).update({estado:'pendiente',aprobada:new Date().toISOString(),actualizado:new Date().toISOString()}),'Solicitud aprobada');if(ok){closeModal();if(r.tipo==='Listado de empresas')buscarAhora(r.id)}});
+  const ya=$('#rq-ya');if(ya)ya.addEventListener('click',()=>{closeModal();buscarAhora(r.id)});
   const rch=$('#rq-rech');if(rch)rch.addEventListener('click',async()=>{if(rch.dataset.sure!=='1'){rch.dataset.sure='1';rch.textContent='Sí, rechazar';return}const ok=await write(()=>db.doc('solicitudes/'+r.id).update({estado:'cancelada',notaEntrega:'Rechazada por consumo alto. Conversa con tu líder para acotarla.',actualizado:new Date().toISOString()}),'Solicitud rechazada');if(ok)closeModal()});
   const est=$('#rq-est');if(est)est.addEventListener('change',async()=>{const v=est.value;const now=new Date().toISOString();const patch={estado:v,actualizado:now};if(v==='lista'&&!r.entregado)patch.entregado=now;await write(()=>db.doc('solicitudes/'+r.id).update(patch),'Estado actualizado')});
   const c=$('#rq-cancel');if(c)c.addEventListener('click',async()=>{if(c.dataset.sure!=='1'){c.dataset.sure='1';c.textContent='Sí, cancelar';return}const ok=await write(()=>db.doc('solicitudes/'+r.id).update({estado:'cancelada',actualizado:new Date().toISOString()}),'Solicitud cancelada');if(ok)closeModal()});
