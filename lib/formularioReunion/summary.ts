@@ -3,6 +3,7 @@ import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 import { supabaseAdmin } from "@/lib/supabase";
 import { loadIcpContent } from "@/lib/icpStore";
 import { compactName } from "@/lib/academiaSdr/catalog";
+import { fixWeekdays, weekdayEs } from "./weekday";
 
 // Resumen enriquecido de una reunión agendada para el cliente: lo usan el
 // Formulario de reuniones (SDR, mensaje de WhatsApp) y Oportunidades →
@@ -201,7 +202,8 @@ function buildPrompt(input: SummaryInput, icp: string, meetings: string, pasted:
     `Contacto: ${input.contacto}`,
     `Cargo: ${input.cargo}`,
     `Canal por el que se agendó: ${input.origen || "—"}`,
-    `Fecha de la reunión: ${input.fecha_reunion || "—"}`,
+    // El día de la semana va calculado: el modelo lo calcula mal (3-dic-2026)
+    `Fecha de la reunión: ${input.fecha_reunion ? `${weekdayEs(input.fecha_reunion)} ${input.fecha_reunion}`.trim() : "—"}`,
     "",
     "Comentario del SDR sobre la llamada:",
     input.comentario?.trim() || "(sin comentario)",
@@ -221,6 +223,7 @@ Investiga en la web la empresa del prospecto: qué es, tamaño y cifras reciente
 
 Reglas:
 - Todo en español neutro, frases cortas, sin emojis ni markdown.
+- No escribas el día de la semana de ninguna fecha (lunes, martes…): si necesitas una fecha, usa solo dd/mm/aaaa.
 - No inventes: lo que no verificaste no va. Cada dato de la web lleva en "fuentes" la URL exacta de un resultado de búsqueda que lo respalda.
 - "Por qué encaja" se basa en el ICP y la propuesta de valor del cliente (su contexto), en lo que encontraste y en lo que contó el SDR de la llamada; nada genérico.
 - El mensaje lo lee el cliente: nada de información personal o sensible del prospecto ni comentarios internos del SDR.
@@ -267,7 +270,7 @@ export async function generateMeetingSummary(
     const call = res.content.find(
       (b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === SUMMARY_TOOL.name
     );
-    if (call) return normalize(call.input as SummaryAi, seen);
+    if (call) return normalize(call.input as SummaryAi, seen, input.fecha_reunion);
     if (res.stop_reason === "pause_turn") {
       // La búsqueda web pausó el turno: se devuelve tal cual para que siga.
       messages.push({ role: "assistant", content: res.content });
@@ -311,7 +314,22 @@ function sourced(x: unknown, len: number, seen: Set<string>): SourcedText {
   return { texto: clean(o.texto, len), fuentes };
 }
 
-function normalize(x: SummaryAi, seen: Set<string>): SummaryAi {
+function normalize(x: SummaryAi, seen: Set<string>, refDate = ""): SummaryAi {
+  const year = +(/(\d{4})/.exec(refDate || String(x.fecha ?? ""))?.[1] ?? new Date().getFullYear());
+  const out = normalizeRaw(x, seen);
+  // Corrige cualquier día de la semana mal calculado junto a una fecha
+  const fix = (t: string) => fixWeekdays(t, year);
+  const fixS = (t: SourcedText) => ({ ...t, texto: fix(t.texto) });
+  return {
+    ...out,
+    sobre_empresa: fixS(out.sobre_empresa),
+    contexto: out.contexto.map(fixS),
+    sobre_contacto: fixS(out.sobre_contacto),
+    por_que_encaja: fix(out.por_que_encaja),
+  };
+}
+
+function normalizeRaw(x: SummaryAi, seen: Set<string>): SummaryAi {
   return {
     empresa: clean(x.empresa, 160),
     contacto: clean(x.contacto, 120),
