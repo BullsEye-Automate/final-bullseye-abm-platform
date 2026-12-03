@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import Anthropic from '@anthropic-ai/sdk';
+import { callClaude } from './claude';
 import { pool } from './db';
 import { ANALISIS_SYSTEM_PROMPT, buildAnalisisUserMessage } from './prompts/analisisPostReunion';
 import { resolveMeetingClientAndContact } from './metasSheet';
@@ -167,8 +167,7 @@ async function runAnalysisPrompt(input: {
   empresaProspecto: string | null;
   contactoCargo: string | null;
   contactoIndustria: string | null;
-}): Promise<unknown> {
-  const anthropic = new Anthropic();
+}, ctx: { meetingId: string; clientId: string | null }): Promise<unknown> {
 
   const userMessage = buildAnalisisUserMessage({
     empresaCliente: input.empresaCliente,
@@ -184,7 +183,8 @@ async function runAnalysisPrompt(input: {
     contactoIndustria: input.contactoIndustria,
   });
 
-  const response = await anthropic.messages.create(
+  const response = await callClaude(
+    'peitho_analisis',
     {
       model: 'claude-sonnet-5',
       // Bug real (09-09-2026, reunión de CodersLab/Camila Ormeño): con
@@ -199,7 +199,8 @@ async function runAnalysisPrompt(input: {
       system: [{ type: 'text', text: ANALISIS_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: userMessage }],
     },
-    { timeout: 60_000 }
+    { timeout: 60_000 },
+    ctx
   );
 
   const textBlock = response.content.find((block) => block.type === 'text');
@@ -312,7 +313,7 @@ export async function analyzeMeetingAudio(meetingId: string): Promise<void> {
     empresaProspecto: meeting.empresa_nombre,
     contactoCargo: meeting.contacto_cargo,
     contactoIndustria: meeting.contacto_industria,
-  });
+  }, { meetingId, clientId: meeting.client_id ?? null });
 
   // Bug real (30-09-2026, Grupo Suppla/John Becerra): una grabación real (no
   // vacía, así que no caía en la rama de arriba) resultó ser una
