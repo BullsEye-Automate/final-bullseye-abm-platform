@@ -358,8 +358,27 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
   const derivedCt = new Set<string>(); // contactos con status por actividad
 
   // ── Actividades de la cuenta (empresa + contactos): profundidad por canal
-  const act = await loadActivities({ companyIds, contactIds: keptIds, contactCompany, catalog, token, deadline: startedAt + ACTIVITIES_BUDGET_MS });
+  const keptSet = new Set(keptIds.map(String));
+  const foreignContactIds = clientMode ? [] : rawContacts.map((r) => String(r.id)).filter((id) => !keptSet.has(id));
+  const act = await loadActivities({ companyIds, contactIds: keptIds, foreignContactIds, contactCompany, catalog, token, deadline: startedAt + ACTIVITIES_BUDGET_MS });
   warnings.push(...act.warnings);
+  // Solo actividades de este cliente (dic-2026, pedido de BullsEye: en SR
+  // Soluciones salían 5.774 actividades y contactos "en seguimiento" sin que
+  // sus SDR hubieran llamado; eran de otros clientes sobre las mismas
+  // empresas y contactos). Pulso no sabe quién hizo la llamada, así que:
+  // fuera las de empresas aún en "Asignada" (el cliente no las ha trabajado)
+  // y las anteriores a la fecha de asignación de la empresa.
+  if (!clientMode) {
+    const before = act.activities.length;
+    act.activities = act.activities.filter((a) => {
+      const c = coById.get(a.co);
+      if (!c) return false;
+      if (c.st === "Asignada") return false;
+      return !(a.d && c.asg && a.d < c.asg);
+    });
+    const dropped = before - act.activities.length;
+    if (dropped) warnings.push(`${dropped} actividades no se cuentan por ser de empresas aún en "Asignada" o anteriores a su fecha de asignación (de otros clientes en las mismas empresas).`);
+  }
   const actByCt = new Map<string, RadarActivity[]>();
   for (const a of act.activities) {
     if (a.ct == null) continue;
