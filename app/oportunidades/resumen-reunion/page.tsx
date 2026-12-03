@@ -140,7 +140,7 @@ export default function ResumenReunionPage() {
       <div>
         <h1 className="text-xl font-semibold flex items-center gap-2"><IconSparkles size={22} className="text-brand" /> Resumen de reunión</h1>
         <p className="text-sm text-ink-muted mt-1">
-          Pega la reunión tal como la mandó el SDR. La IA la completa con información de la empresa, del contacto y por qué encaja con el cliente, según su ICP.
+          Pega la reunión tal como la mandó el SDR. La IA ordena lo que el SDR averiguó del prospecto y lo complementa con información de la empresa, del contacto y por qué encaja con el cliente, según su ICP.
           Después puedes editar y copiar la versión para WhatsApp o para correo.
         </p>
       </div>
@@ -165,7 +165,7 @@ export default function ResumenReunionPage() {
               className="input min-h-[200px] font-mono text-xs"
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
-              placeholder={"🎯 Nueva reunión agendada!!\n🏢 Empresa…\n👤 Contacto…\n💼 Cargo…\n📅 Fecha…\n💬 Comentario del SDR…"}
+              placeholder={"🎯 Nueva reunión agendada!!\n🏢 Empresa…\n👤 Contacto…\n💼 Cargo…\n📅 Fecha…\n💬 Comentario del SDR (lo que averiguó del prospecto)…"}
             />
           </label>
           <div className="flex items-center gap-3">

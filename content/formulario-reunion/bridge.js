@@ -259,6 +259,12 @@
       if (c) { L.push(""); L.push("Comentario"); L.push(c); }
       return L.join("\n");
     }
+    // Lo que el SDR averiguó en el contacto (3-dic-2026, pedido de BullsEye).
+    if (ai.lo_que_conto && ai.lo_que_conto.length) {
+      var first = String(ai.contacto || data.contactos || "").trim().split(/\s+/)[0];
+      L.push(""); L.push(first ? "Lo que nos contó " + first : "Lo que nos contó el contacto");
+      ai.lo_que_conto.forEach(function (t) { L.push("• " + t); });
+    }
     var emp = sourced(ai.sobre_empresa);
     if (emp) { L.push(""); L.push("Sobre la empresa"); L.push(emp); }
     if (ai.contexto && ai.contexto.length) {
@@ -269,6 +275,14 @@
     if (ct) { L.push(""); L.push("Sobre el contacto"); L.push(ct); }
     if (ai.por_que_encaja) { L.push(""); L.push("Por qué encaja con " + cli); L.push(ai.por_que_encaja); }
     return L.join("\n");
+  }
+
+  // El comentario del SDR alimenta «Lo que nos contó…» del resumen: se le
+  // indica qué conviene anotar de lo que averiguó en el contacto.
+  var comentarioEl = document.querySelector('textarea[name="comentario"]');
+  if (comentarioEl) {
+    comentarioEl.placeholder = "Lo que averiguaste en el contacto: necesidad o dolor, proyecto en curso, proveedor o solución actual, plazos, presupuesto, quién más decide, qué le interesó y qué espera de la reunión. La IA lo usa en el resumen para el cliente.";
+    comentarioEl.rows = Math.max(comentarioEl.rows || 0, 4);
   }
 
   // Línea de estado de la IA, sobre el resumen.

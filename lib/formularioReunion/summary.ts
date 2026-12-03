@@ -38,6 +38,10 @@ export type SummaryAi = {
   pais: string; // país del prospecto (para el mensaje pegado)
   fecha: string; // "18/12/2026" o "" (para el mensaje pegado)
   hora: string; // "10:45" (24 h) o ""
+  // Lo que el SDR averiguó en el contacto (3-dic-2026, pedido de BullsEye):
+  // necesidad, proyecto, proveedor actual, plazos, interés. Va antes de la
+  // investigación web y alimenta "por qué encaja".
+  lo_que_conto: string[];
   sobre_empresa: SourcedText; // párrafo: qué es, tamaño, posición
   contexto_titulo: string; // ej. "Contexto digital y de CX"
   contexto: SourcedText[]; // 2-4 viñetas del contexto relevante para el cliente
@@ -70,7 +74,7 @@ const SUMMARY_TOOL = {
   input_schema: {
     type: "object",
     additionalProperties: false,
-    required: ["empresa", "contacto", "cargo", "pais", "fecha", "hora", "sobre_empresa", "contexto_titulo", "contexto", "sobre_contacto", "por_que_encaja"],
+    required: ["empresa", "contacto", "cargo", "pais", "fecha", "hora", "lo_que_conto", "sobre_empresa", "contexto_titulo", "contexto", "sobre_contacto", "por_que_encaja"],
     properties: {
       empresa: {
         type: "string",
@@ -87,6 +91,12 @@ const SUMMARY_TOOL = {
       pais: { type: "string", description: "País del prospecto (ej. 'Perú'). Vacío si no se sabe." },
       fecha: { type: "string", description: "Fecha de la reunión en formato dd/mm/aaaa, o vacío si no aparece." },
       hora: { type: "string", description: "Hora de la reunión en formato 24 h HH:MM (ej. '10:45'), o vacío si no aparece." },
+      lo_que_conto: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "1 a 5 viñetas (1 frase cada una, máx. 220 caracteres) con la información que el SDR obtuvo en el contacto con el prospecto: necesidad o dolor, proyecto o iniciativa en curso, solución o proveedor actual, plazos, presupuesto, quién más participa en la decisión, qué le interesó y qué espera de la reunión. Reescrita en tono profesional para el cliente, en tercera persona y sin inventar ni agregar nada que el SDR no haya dicho. Fuera: comentarios internos del SDR (dificultad para agendar, opiniones sobre la persona, notas de proceso), datos personales o sensibles, correos y teléfonos. Arreglo vacío si el SDR no dejó información del contacto.",
+      },
       sobre_empresa: {
         ...SOURCED,
         description:
@@ -111,7 +121,7 @@ const SUMMARY_TOOL = {
       por_que_encaja: {
         type: "string",
         description:
-          "Párrafo de 2 a 4 frases (máx. 500 caracteres): por qué la cuenta calza con el cliente según su ICP (industria, tamaño, país) y qué ofrece el cliente que conecta con lo encontrado (nombrar sus servicios), qué tipo de perfil es el contacto (decisor, influenciador, usuario) y una recomendación concreta para la reunión (ej. a quién mapear o sumar).",
+          "Párrafo de 2 a 4 frases (máx. 500 caracteres): por qué la cuenta calza con el cliente según su ICP (industria, tamaño, país), cómo conecta lo que contó el prospecto al SDR (necesidad, proyecto, proveedor actual, plazos) con lo que ofrece el cliente que conecta con lo encontrado (nombrar sus servicios), qué tipo de perfil es el contacto (decisor, influenciador, usuario) y una recomendación concreta para la reunión (ej. a quién mapear o sumar).",
       },
     },
   },
@@ -192,7 +202,7 @@ function buildPrompt(input: SummaryInput, icp: string, meetings: string, pasted:
   const lines = pasted ? [
     `Cliente de BullsEye (quien vende): ${input.cliente}`,
     "",
-    "Mensaje de la reunión tal como lo envió el SDR (de aquí salen empresa, país, contacto, cargo, fecha y hora; respeta esos datos):",
+    "Mensaje de la reunión tal como lo envió el SDR (de aquí salen empresa, país, contacto, cargo, fecha y hora; respeta esos datos; la información que el SDR obtuvo del prospecto va a lo_que_conto):",
     input.comentario?.trim() || "(vacío)",
   ] : [
     `Cliente de BullsEye (quien vende): ${input.cliente}`,
@@ -205,7 +215,7 @@ function buildPrompt(input: SummaryInput, icp: string, meetings: string, pasted:
     // El día de la semana va calculado: el modelo lo calcula mal (3-dic-2026)
     `Fecha de la reunión: ${input.fecha_reunion ? `${weekdayEs(input.fecha_reunion)} ${input.fecha_reunion}`.trim() : "—"}`,
     "",
-    "Comentario del SDR sobre la llamada:",
+    "Información que el SDR obtuvo en el contacto con el prospecto (va a lo_que_conto y es la base del análisis):",
     input.comentario?.trim() || "(sin comentario)",
   ];
   if (icp) {
@@ -225,8 +235,9 @@ Reglas:
 - Todo en español neutro, frases cortas, sin emojis ni markdown.
 - No escribas el día de la semana de ninguna fecha (lunes, martes…): si necesitas una fecha, usa solo dd/mm/aaaa.
 - No inventes: lo que no verificaste no va. Cada dato de la web lleva en "fuentes" la URL exacta de un resultado de búsqueda que lo respalda.
-- "Por qué encaja" se basa en el ICP y la propuesta de valor del cliente (su contexto), en lo que encontraste y en lo que contó el SDR de la llamada; nada genérico.
-- El mensaje lo lee el cliente: nada de información personal o sensible del prospecto ni comentarios internos del SDR.
+- Lo que el SDR averiguó en el contacto con el prospecto (necesidad, proyecto, proveedor actual, plazos, interés) es la información más valiosa: va en "lo_que_conto" sin perder ningún dato útil, orienta qué buscas en la web (por ejemplo, el proyecto o la herramienta que mencionó) y es la base de "por qué encaja". No lo contradigas con lo de la web: si algo no calza, quédate con lo que dijo el SDR.
+- "Por qué encaja" se basa en el ICP y la propuesta de valor del cliente (su contexto), en lo que contó el prospecto al SDR y en lo que encontraste; nada genérico.
+- El mensaje lo lee el cliente: nada de información personal o sensible del prospecto ni comentarios internos del SDR (cuánto costó agendar, opiniones sobre la persona, notas de proceso).
 - Termina llamando a la herramienta entregar_resumen.`;
 
 function textOf(content: Anthropic.ContentBlock[]): string {
@@ -325,6 +336,7 @@ function normalize(x: SummaryAi, seen: Set<string>, refDate = ""): SummaryAi {
     sobre_empresa: fixS(out.sobre_empresa),
     contexto: out.contexto.map(fixS),
     sobre_contacto: fixS(out.sobre_contacto),
+    lo_que_conto: out.lo_que_conto.map(fix),
     por_que_encaja: fix(out.por_que_encaja),
   };
 }
@@ -337,6 +349,10 @@ function normalizeRaw(x: SummaryAi, seen: Set<string>): SummaryAi {
     pais: clean(x.pais, 60),
     fecha: /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(clean(x.fecha, 20)) ? clean(x.fecha, 20) : "",
     hora: /^\d{1,2}:\d{2}$/.test(clean(x.hora, 10)) ? clean(x.hora, 10) : "",
+    lo_que_conto: (Array.isArray(x.lo_que_conto) ? x.lo_que_conto : [])
+      .map((t) => clean(t, 300).replace(/^[•\-–]\s*/, ""))
+      .filter(Boolean)
+      .slice(0, 5),
     sobre_empresa: sourced(x.sobre_empresa, 700, seen),
     contexto_titulo: clean(x.contexto_titulo, 80) || "Contexto de la cuenta",
     contexto: (Array.isArray(x.contexto) ? x.contexto : [])
