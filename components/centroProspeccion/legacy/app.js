@@ -54,14 +54,14 @@ const ic=(n,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="no
 /* ---------- catálogos ---------- */
 const VIEWS=[
  {id:'resumen',t:'Resumen del equipo',s:'Actividad, solicitudes y resultados de cruces de la prospección',ic:'home',grp:'Reportería'},
- {id:'comp',t:'Comparación 2025 vs 2026',s:'Mismos meses y promedios mensuales, para comparar en forma justa',ic:'chart'},
+ {id:'comp',t:'Comparación 2025 vs 2026',s:'Mismos meses y promedios mensuales, para comparar en forma justa',ic:'chart',nav:false},
  {id:'clientes',t:'Clientes',s:'Perfil de búsqueda, avances y próximos pasos de cada cliente',ic:'building',grp:'Trabajo diario'},
  {id:'cuentas',t:'Cuentas aprobadas',s:'Empresas que cada cliente aprobó para prospectar, con su prospectora y estado de trabajo',ic:'check'},
  {id:'plan',t:'Plan semanal',s:'Metas de la semana por prospectora y cliente, con lo entregado y los motivos cuando no hubo gestión',ic:'clock'},
  {id:'solicitudes',t:'Solicitudes de investigación',s:'Pide listados de empresas, búsquedas, cruces o limpiezas y sigue su estado',ic:'inbox'},
- {id:'registro',t:'Registro de avance',s:'Lo que investigó y cargó cada prospectora',ic:'pen'},
- {id:'efectividad',t:'Efectividad de prospección',s:'Índice semanal por prospectora y cliente según ICP, cargos y datos de contacto (solo líderes)',ic:'chart',grp:'Liderazgo'},
- {id:'mant',t:'Mantenimiento',s:'Registro vivo de mejoras y riesgos técnicos de este portal',ic:'wrench',grp:'Herramientas'}
+ {id:'registro',t:'Registro de avance',s:'Lo que investigó y cargó cada prospectora',ic:'pen',nav:false},
+ {id:'efectividad',t:'Efectividad de prospección',s:'Índice semanal por prospectora y cliente según ICP, cargos y datos de contacto (solo líderes)',ic:'chart',grp:'Liderazgo',nav:false},
+ {id:'mant',t:'Mantenimiento',s:'Registro vivo de mejoras y riesgos técnicos de este portal',ic:'wrench',grp:'Herramientas',nav:false}
 ];
 const TIPOS=['Listado de empresas','Sitio web y LinkedIn','Cruce de bases','Limpieza de datos','Otro'];
 const ESTADOS={revision:{t:'Esperando aprobación',c:'o'},pendiente:{t:'Pendiente',c:'y'},en_proceso:{t:'En proceso',c:'p'},lista:{t:'Entregada',c:'g'},cancelada:{t:'Cancelada',c:'n'}};
@@ -72,6 +72,8 @@ const MEST={pendiente:'Pendiente',en_curso:'En curso',resuelto:'Resuelto',descar
 /* ---------- estado ---------- */
 const S={view:'resumen',per:'30',cli:'',who:'',rf:'abiertas',kf:'aprobadas',kl:'todas'};
 try{const h=location.hash.replace('#','');if(VIEWS.some(v=>v.id===h))S.view=h;}catch(e){}
+// Las pestañas del portal piden abrir una vista (Administración → Comparación / Mantenimiento, dic-2026)
+onDoc('cp:view',e=>{const v=e&&e.detail&&e.detail.view;if(!VIEWS.some(x=>x.id===v))return;S.view=v;try{history.replaceState(null,'','#'+v)}catch(_){}renderAll();scrollMain(0,0)});
 const D={clientes:[],solicitudes:[],registro:[],metas:null,mant:[],equipo:[],plan:[],prop:[],hist:{},docs:[],cuentas:[]};
 const VINC={};let ACTIVOS=[];let myEmail=null,linkTried=false,vincLoaded=false,eqLoaded=false;
 const L={c:false,s:false,r:false,m:false,p:false,k:false};
@@ -135,8 +137,9 @@ function openCount(){return D.solicitudes.filter(isOpen).length}
 /* ---------- consumo estimado ---------- */
 const CONSUMO={bajo:{t:'Bajo',c:'g'},medio:{t:'Medio',c:'y'},alto:{t:'Alto',c:'r'}};
 function estimarConsumo(tipo,cant,filas){
-  const n=Math.max(+cant||0,+filas||0);
-  if(tipo==='Listado de empresas'){if(n>150)return['alto',`Se piden más de 150 empresas (${fmt(n)}). Cada una se busca y verifica por separado.`];if(n>=75)return['medio',`Se piden entre 75 y 150 empresas (${fmt(n)}).`];if(!n)return['medio','No se indicó cantidad: puede crecer sin límite.'];return['bajo',`${fmt(n)} empresas.`]}
+  // En un listado el archivo es solo de referencia: la cantidad es la que se pide (dic-2026)
+  const n=tipo==='Listado de empresas'?(+cant||0):Math.max(+cant||0,+filas||0);
+  if(tipo==='Listado de empresas'){if(n>200)return['alto',`Se piden más de 200 empresas (${fmt(n)}).`];if(n>=100)return['medio',`Se piden entre 100 y 200 empresas (${fmt(n)}).`];if(!n)return['medio','No se indicó cantidad: puede crecer sin límite.'];return['bajo',`${fmt(n)} empresas.`]}
   if(tipo==='Sitio web y LinkedIn'){if(n>100)return['alto',`Hay que investigar más de 100 empresas una por una (${fmt(n)}).`];if(n>=50)return['medio',`Entre 50 y 100 empresas a investigar (${fmt(n)}).`];if(!n)return['medio','No se indicó cuántas empresas hay que investigar.'];return['bajo',`${fmt(n)} empresas a investigar.`]}
   if(tipo==='Cruce de bases'||tipo==='Limpieza de datos'){if(n>3000)return['alto',`Más de 3.000 filas a procesar (${fmt(n)}).`];if(n>1000)return['medio',`Entre 1.000 y 3.000 filas (${fmt(n)}).`];return['bajo',n?`${fmt(n)} filas.`:'Trabajo de procesamiento de datos.']}
   if(n>100)return['alto',`Más de 100 registros (${fmt(n)}).`];if(n>=50||!n)return['medio',n?`${fmt(n)} registros.`:'No se indicó el volumen.'];return['bajo',`${fmt(n)} registros.`];
@@ -191,7 +194,7 @@ const normEmp=v=>String(v==null?'':v).normalize('NFD').replace(/[\u0300-\u036f]/
 const empCol=cols=>{const i=cols.findIndex(h=>/empresa|company|raz[oó]n social|cuenta|account|organiza|compa[nñ][ií]a/i.test(h));return i<0?0:i};
 function partir(body,cols){const parts=[];let cur=[],size=0;const lim=180000;body.forEach(r=>{const l=JSON.stringify(r).length+1;if(cur.length&&size+l>lim){parts.push(cur);cur=[];size=0}cur.push(r);size+=l});if(cur.length)parts.push(cur);return parts}
 function renderNav(){
-  let h='';VIEWS.filter(v=>(v.id!=='mant'||isAdmin)&&(v.id!=='efectividad'||isLead())).forEach(v=>{if(v.grp)h+=`<div class="grp">${esc(v.grp)}</div>`;const cnt=v.id==='solicitudes'&&openCount()?`<span class="cnt">${openCount()}</span>`:'';h+=`<button data-view="${v.id}" class="${S.view===v.id?'on':''}" ${S.view===v.id?'aria-current="page"':''}>${ic(v.ic)}<span>${esc(v.t)}</span>${cnt}</button>`});
+  let h='';VIEWS.filter(v=>v.nav!==false&&(v.id!=='mant'||isAdmin)&&(v.id!=='efectividad'||isLead())).forEach(v=>{if(v.grp)h+=`<div class="grp">${esc(v.grp)}</div>`;const cnt=v.id==='solicitudes'&&openCount()?`<span class="cnt">${openCount()}</span>`:'';h+=`<button data-view="${v.id}" class="${S.view===v.id?'on':''}" ${S.view===v.id?'aria-current="page"':''}>${ic(v.ic)}<span>${esc(v.t)}</span>${cnt}</button>`});
   $('#nav').innerHTML=h;
   const f=$('#sideFoot');
   if(readOnly)f.innerHTML=`<b>Versión de consulta.</b> Datos al ${esc(niceDate(SNAP.generado))}. El cruce funciona completo.`;
@@ -767,9 +770,13 @@ function modalNewReq(cliId){
   const handle=async f=>{const er=$('#rq-file-err');er.hidden=true;$('#rq-file-ok').textContent='Leyendo…';
     try{adj=await parseTable(f);adj.nombre=f.name;$('#rq-file-ok').innerHTML=`✓ ${esc(f.name)}<small>${fmt(adj.body.length)} filas · ${adj.cols.length} columnas${adj.recortado?` · se tomarán las primeras ${fmt(MAX_FILAS)} de ${fmt(adj.total)}`:''}</small>`;const enc=$('#rq-enc');enc.hidden=false;enc.innerHTML=(`<label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--${adj.sinEnc?'y-soft':'surface-2'});font-weight:500;font-size:13px;color:var(--text)"><input type="checkbox" id="rq-sinenc" ${adj.sinEnc?'checked':''} style="width:auto"> La primera fila ya es una empresa (el archivo no tiene títulos de columna)${adj.sinEnc?'. <b>Lo detectamos solo:</b> la primera fila parece un dato, así que se cuenta como empresa. Desmárcalo si en realidad son títulos.':''}</label>`);
       const se=$('#rq-sinenc');se.addEventListener('change',()=>{f._sinEnc=se.checked;handle(f)});
-      if(!$('#rq-cant').value||+$('#rq-cant').value===adj.body.length+(adj.sinEnc?-1:1))$('#rq-cant').value=adj.body.length;$('#rq-orden-w').hidden=false;$('#rq-orden').checked=$('#rq-orden').checked||/mismo orden|orden que/i.test($('#rq-det').value);paintHist()}
+      if($('#rq-tipo').value!=='Listado de empresas'&&(!$('#rq-cant').value||+$('#rq-cant').value===adj.body.length+(adj.sinEnc?-1:1)))$('#rq-cant').value=adj.body.length;$('#rq-orden-w').hidden=false;$('#rq-orden').checked=$('#rq-orden').checked||/mismo orden|orden que/i.test($('#rq-det').value);paintHist()}
     catch(e){adj=null;$('#rq-file-ok').textContent='';$('#rq-enc').hidden=true;er.textContent=e.message==='formato'?'El archivo debe ser .xlsx o .csv. Para otros formatos, compártelo en Drive y pega el enlace abajo.':e.message==='pocas'?'El archivo necesita una fila de encabezados y al menos una fila de datos.':'No se pudo leer el archivo. Revisa que sea un .xlsx o .csv válido.';er.hidden=false}
     if(!adj)paintHist();paintCons();paintEta()};
+  // Cantidad escrita en el título o detalle («200 empresas»): en un listado manda la que se pide, no las filas del archivo de referencia
+  const cantTexto=()=>{const m=($('#rq-tit').value+' '+$('#rq-det').value).match(/(\d{2,4})\s*(?:empresas|cuentas|compa[ñn][ií]as)/i);return m?+m[1]:0};
+  $('#rq-tipo').addEventListener('change',()=>{if($('#rq-tipo').value==='Listado de empresas'&&adj&&+$('#rq-cant').value===adj.body.length){$('#rq-cant').value=cantTexto()||'';paintCons();paintEta()}});
+  $('#rq-det').addEventListener('change',()=>{if($('#rq-tipo').value==='Listado de empresas'&&!$('#rq-cant').value&&cantTexto()){$('#rq-cant').value=cantTexto();paintCons();paintEta()}});
   const reglas=new Set();
   const mejorar=()=>{
     const out=$('#rq-mej-out');const tipo=$('#rq-tipo').value,tit=$('#rq-tit').value.trim(),det=$('#rq-det').value.trim(),cant=+$('#rq-cant').value||0,cid=$('#rq-cli').value;
@@ -779,7 +786,8 @@ function modalNewReq(cliId){
     const checks=[];
     if(necesitaLista&&!adj&&!link)checks.push({ok:false,t:'Falta la lista de empresas',d:'Este tipo de trabajo se hace sobre una lista: adjúntala abajo en Excel o CSV.'});
     if(!pais&&!adj)checks.push({ok:false,t:'No indica país o zona',d:ficha.zonas?`La ficha dice: ${ficha.zonas}.`:'Indica en qué país buscar.',chip:ficha.zonas?['Usar las zonas de la ficha','zona']:null});else checks.push({ok:true,t:'País o zona'+(pais?`: ${pais}`:' (según la lista)')});
-    if(!cant&&!adj)checks.push({ok:false,t:'No indica la cantidad',d:'Escribe cuántas empresas necesitas en «Cantidad aproximada».'});else checks.push({ok:true,t:`Cantidad: ${fmt(cant||adj.body.length)}`});
+    if(tipo==='Listado de empresas'){const ct=cantTexto();if(!cant)checks.push({ok:false,t:'No indica la cantidad',d:adj?'El archivo es solo de referencia: escribe en «Cantidad aproximada» cuántas empresas nuevas necesitas.':'Escribe cuántas empresas necesitas en «Cantidad aproximada».'});else if(ct&&ct!==cant)checks.push({ok:false,t:`El detalle pide ${fmt(ct)} empresas y «Cantidad aproximada» dice ${fmt(cant)}`,d:'Se entrega lo que dice «Cantidad aproximada». Corrige el que no corresponde.'});else checks.push({ok:true,t:`Cantidad: ${fmt(cant)}`})}
+    else if(!cant&&!adj)checks.push({ok:false,t:'No indica la cantidad',d:'Escribe cuántas empresas necesitas en «Cantidad aproximada».'});else checks.push({ok:true,t:`Cantidad: ${fmt(cant||adj.body.length)}`});
     const pideVacios=/vac[ií]o/.test(txt),noEnc=/no encontrad/.test(txt)||reglas.has('noenc');
     if(!noEnc)checks.push({ok:false,t:pideVacios?'Pide no dejar campos vacíos, pero no dice qué hacer si un dato no existe':'No dice qué hacer si un dato no se encuentra',d:'Algunas empresas no tienen sitio web o LinkedIn. Mejor marcarlo que inventarlo.',chip:['Si no hay dato, escribir «No encontrado»','noenc']});else checks.push({ok:true,t:'Qué hacer si un dato no existe'});
     if(!/excel|xlsx|csv|planilla/.test(txt)&&!reglas.has('excel'))checks.push({ok:false,t:'No indica el formato de entrega',chip:['Entregar en Excel','excel']});else checks.push({ok:true,t:'Formato de entrega'});
@@ -819,6 +827,7 @@ function modalNewReq(cliId){
   dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('drag')});dz.addEventListener('dragleave',()=>dz.classList.remove('drag'));dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('drag');if(e.dataTransfer.files[0])handle(e.dataTransfer.files[0])});
   $('#fReq').addEventListener('submit',async e=>{e.preventDefault();if(!$('#rq-cli').value){toast('Elige el cliente de la solicitud.',true);$('#rq-cli').focus();return}const tit=$('#rq-tit').value.trim();if(!tit){$('#rq-tit').focus();return}
     let quitadas=0;if(adj&&$('#rq-quitar')&&$('#rq-quitar').checked&&adj.dups){const H=D.hist[$('#rq-cli').value];const before=adj.body.length;adj.body=adj.body.filter(r=>!H.has(normEmp(r[adj.dupIdx])));quitadas=before-adj.body.length;if(!adj.body.length){toast('Todas las empresas de la lista ya fueron trabajadas para este cliente.',true);return}}
+    if($('#rq-tipo').value==='Listado de empresas'){const ct=cantTexto();if(!+$('#rq-cant').value&&ct)$('#rq-cant').value=ct;if(!+$('#rq-cant').value){toast('Escribe cuántas empresas necesitas en «Cantidad aproximada».',true);$('#rq-cant').focus();return}}
     const link=$('#rq-link').value.trim();if(link&&!/^https:\/\//i.test(link)){toast('El enlace debe empezar con https://',true);$('#rq-link').focus();return}
     $('#rq-send').disabled=true;$('#rq-send').textContent=adj?'Subiendo lista…':'Enviando…';const now=new Date().toISOString();
     const[cons,why]=estimarConsumo($('#rq-tipo').value,$('#rq-cant').value,adj?adj.body.length:0);
