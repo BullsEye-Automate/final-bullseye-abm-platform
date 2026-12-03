@@ -10,7 +10,7 @@ import { batchAssociations, batchRead, dealStages, detectProperties, listPropert
 import { effectiveProperties, hubspotTokenFor, loadClientSettings, loadRadarConfig, meetingsTotal, saveSnapshot, subAccounts, subMapping, universeMode, wishlistOnly } from "./store";
 import { pickSub } from "../subAccounts";
 import { checkClientActive } from "./masterClients";
-import { loadSheetMeetings } from "./sheetMeetings";
+import { firstMeetingDate, loadSheetMeetings } from "./sheetMeetings";
 import { loadClientIcps } from "./icp";
 import { loadAlloMonth } from "@/lib/celulasSdr/server/allo";
 import { periodMonths } from "../engine";
@@ -112,7 +112,12 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
     for (const c of all ?? []) if (c.id !== clientId && pickSub(subs, c.name, null) === sub) subClientIds.add(c.id);
   }
   const today = chileToday();
-  const start = periodStart(today, cfg.periodMonths);
+  // Período: el global (Configuración de Pulso) o, si el cliente partió antes,
+  // desde el mes de su primera reunión en la planilla («Todo el período» =
+  // desde que partimos con el cliente)
+  const baseStart = periodStart(today, cfg.periodMonths);
+  const firstMt = await firstMeetingDate(clientId, Array.from(subClientIds)).catch(() => null);
+  const start = firstMt && firstMt < baseStart ? `${firstMt.slice(0, 7)}-01` : baseStart;
 
   // ── Score de Desempeño SDR (Allo) ─────────────────────────────────────
   // Llamadas evaluadas por la IA de Allo en los números asignados al cliente
@@ -123,7 +128,7 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
     const warn: string[] = [];
     try {
       const deadline = Date.now() + 120_000;
-      for (const month of periodMonths([start, today], today)) {
+      for (const month of periodMonths([baseStart, today], today)) {
         if (Date.now() > deadline) { warn.push("Score SDR (Allo): se cortó por tiempo; faltan meses (vuelve a sincronizar)."); break; }
         const r = await loadAlloMonth(month);
         for (const e of r.evals) {
