@@ -55,7 +55,7 @@ js = rep(js,
 js = rep(js, "getComputedStyle(document.documentElement)", "getComputedStyle(ROOT)")
 
 # Escuchas globales: se quitan al salir de la página.
-js = rep(js, "document.addEventListener(", "onDoc(", 3)
+js = rep(js, "document.addEventListener(", "onDoc(", 4)
 
 # Scroll: en el portal se desplaza el <main> del layout, no la ventana.
 js = rep(js, "window.scrollTo(", "scrollMain(", js.count("window.scrollTo("))

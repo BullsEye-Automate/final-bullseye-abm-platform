@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { findBaseEmployees, type BaseCandidate } from "@/lib/baseContactos/lookup";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callClaude, getClientModel } from "./claude";
@@ -275,6 +276,27 @@ async function findHubspotEmployees(companyId: string, company: { name: string; 
 const personKey = (p: LemlistPerson) =>
   p.linkedin_url?.toLowerCase().replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, "") || `name:${p.full_name.toLowerCase().replace(/\s+/g, " ").trim()}`;
 
+// Base de contactos (dic-2026): se suma a lo anterior. Si la persona ya vino de
+// HubSpot o Lemlist, la base solo completa correo y celular (así no se piden
+// créditos por datos que ya tenemos); si no, entra como contacto propio (cb:).
+function mergeBase(people: Candidate[], base: BaseCandidate[]): Candidate[] {
+  const byKey = new Map<string, Candidate>();
+  for (const p of people) byKey.set(personKey(p), p);
+  const out = [...people];
+  for (const b of base) {
+    const p = byKey.get(personKey(b));
+    if (p) {
+      p.email ??= b.email;
+      p.phone ??= b.phone;
+      p.linkedin_url ??= b.linkedin_url;
+    } else {
+      byKey.set(personKey(b), b);
+      out.push(b);
+    }
+  }
+  return out;
+}
+
 function mergeSources(lemlist: LemlistPerson[], hubspot: Candidate[]): Candidate[] {
   const byKey = new Map<string, Candidate>();
   for (const h of hubspot) byKey.set(personKey(h), h);
@@ -439,6 +461,9 @@ function adjustForCountry(s: TitleScore | undefined, p: LemlistPerson, targets: 
 
 const ROLE_RANK: Record<string, number> = { decisor: 3, influenciador: 2, usuario: 1, ninguno: 0 };
 
+// Desempate: primero quien ya trae correo y celular (no gasta créditos)
+const dataScore = (p: Candidate) => (p.phone ? 2 : 0) + (p.email ? 1 : 0);
+
 function splitName(full: string): { first: string; last: string } {
   const parts = full.trim().split(/\s+/);
   return { first: parts[0] ?? "", last: parts.slice(1).join(" ") };
@@ -474,7 +499,7 @@ export async function searchWishlistContacts(
   const prefilter = async () => (prefilterCache ??= await getPrefilter(db, item.client_id, icpText, defs));
 
   const company = { domain: normalizeDomain(item.domain), linkedin: item.linkedin_url, name: item.company_name };
-  const [lem, hubspotPeople] = await Promise.all([
+  const [lem, hubspotPeople, basePeople] = await Promise.all([
     findEmployees(apiKey, company, defs, prefilter),
     findHubspotCompanyId(db, item)
       .then((hsId) => (hsId ? findHubspotEmployees(hsId, company) : []))
@@ -482,9 +507,13 @@ export async function searchWishlistContacts(
         console.error("contactos HubSpot:", err);
         return [] as Candidate[];
       }),
+    findBaseEmployees(db, { name: item.company_name, domain: company.domain }).catch((err) => {
+      console.error("contactos Base de contactos:", err);
+      return [] as BaseCandidate[];
+    }),
   ]);
   const { attempts, limitation, prefiltered } = lem;
-  const people = mergeSources(lem.people, hubspotPeople);
+  const people = mergeBase(mergeSources(lem.people, hubspotPeople), basePeople);
   // Países objetivo del ICP (cacheado; una llamada a la IA por cliente)
   const targetCountries = (await prefilter()).countries ?? [];
   const debug = {
@@ -494,11 +523,12 @@ export async function searchWishlistContacts(
     candidates: people.length,
     lemlist_candidates: lem.people.length,
     hubspot_candidates: hubspotPeople.length,
+    base_candidates: basePeople.length,
     target_countries: targetCountries,
     // Filtros de personas que expone Lemlist para esta cuenta (diagnóstico)
     available_filters: defs.map((d) => d.filterId),
   };
-  if (!hubspotPeople.length && attempts.length && attempts.every((a) => a.error)) return fail(`Lemlist: ${attempts[0].error}`, debug);
+  if (!hubspotPeople.length && !basePeople.length && attempts.length && attempts.every((a) => a.error)) return fail(`Lemlist: ${attempts[0].error}`, debug);
 
   const feedback = await loadFeedback(db, item.client_id);
   const scores = await scoreTitles(db, item.client_id, icpText, feedback, people.map((p) => p.title ?? ""));
@@ -513,7 +543,7 @@ export async function searchWishlistContacts(
     .filter((p) => !reviewed.has(p.lead_id))
     .map((p) => ({ p, s: adjustForCountry(scores.get(normTitle(p.title ?? "")), p, targetCountries) }))
     .filter((x): x is { p: Candidate; s: TitleScore } => !!x.s && x.s.fit_score >= MIN_FIT)
-    .sort((a, b) => b.s.fit_score - a.s.fit_score || (ROLE_RANK[b.s.buying_role] ?? 0) - (ROLE_RANK[a.s.buying_role] ?? 0))
+    .sort((a, b) => b.s.fit_score - a.s.fit_score || (ROLE_RANK[b.s.buying_role] ?? 0) - (ROLE_RANK[a.s.buying_role] ?? 0) || dataScore(b.p) - dataScore(a.p))
     .filter(({ p }) => {
       const k = p.linkedin_url ?? p.lead_id;
       if (seen.has(k)) return false;

@@ -32,7 +32,7 @@ const isSundayInChile = () => new Intl.DateTimeFormat("en-US", { timeZone: "Amer
 const LANE_SIZE = 5;
 const BASE_PROPS = ["firstname", "lastname", "jobtitle", "company", "country", "createdate", "cliente_bullseye", "hs_email_hard_bounce_reason_enum", "telefono_central"];
 // Subir este número obliga a una lectura completa (campos nuevos a leer)
-const FIELDS_VERSION = 2;
+const FIELDS_VERSION = 3;
 type Fields = { phones: string[]; emails: string[]; linkedins: string[] };
 const laneKey = (src: string, i: number) => (i ? `${src}#${i + 1}` : src);
 
@@ -228,6 +228,10 @@ async function sourceFields(src: Source): Promise<SourceFields> {
 const lanesOf = (f: Fields) => {
   const out: string[][] = [];
   for (let i = 0; i < f.phones.length; i += LANE_SIZE) out.push(f.phones.slice(i, i + LANE_SIZE));
+  // Carril extra (dic-2026): contactos con correo o LinkedIn aunque no tengan teléfono,
+  // para que la búsqueda de contactos del Centro parta por nuestra base
+  const mail = [...f.emails.filter((k) => k !== "hs_additional_emails"), ...f.linkedins].slice(0, LANE_SIZE);
+  if (mail.length) out.push(mail);
   return out;
 };
 
