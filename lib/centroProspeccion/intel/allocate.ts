@@ -15,7 +15,7 @@ import type { StockInfo } from "./stock";
 //     Centro, 120 por defecto, × días hábiles de la semana ÷ 5, según feriados de
 //     su país y ausencias: la misma regla del Plan semanal).
 //  2. Piso por cliente (4-dic-2026, decisión de BullsEye): PISO_PRIORITARIO (40)
-//     para TD Synnex y Noventiq, PISO (20) donde los SDR gestionaron contactos
+//     para TD Synnex y Noventiq, PISO (15) donde los SDR gestionaron contactos
 //     (esta semana o en las 2 anteriores) y PISO_SIN_GESTION (10) donde no.
 //     Si los pisos no caben en la capacidad no se rebajan en silencio: se avisa.
 //  3. Se cubre lo que falta para el stock objetivo: primero los clientes
@@ -27,7 +27,7 @@ import type { StockInfo } from "./stock";
 // semanal y las recomendaciones del domingo); la necesidad estricta de stock
 // queda en result.stock.empresasNecesarias.
 
-export const PISO = 20;
+export const PISO = 15;
 export const PISO_SIN_GESTION = 10;
 export const PISO_PRIORITARIO = 40;
 const DAY = 86_400_000;
