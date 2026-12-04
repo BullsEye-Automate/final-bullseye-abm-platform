@@ -1098,7 +1098,10 @@ function ProposalsTab({ items: allItems, onChange, proxy = false, lots }: { item
     for (const i of allItems) { const l = lots?.data?.byItem[i.id]; if (l) m.set(l, (m.get(l) ?? 0) + 1); }
     return m;
   }, [allItems, lots?.data]);
-  const items = lotFilter ? allItems.filter((i) => lotOfItem(i.id) === lotFilter) : allItems;
+  // De mayor a menor fit (dic-2026, pedido de BullsEye: al proponer todas juntas,
+  // el orden por fecha dejaba primero las de menor fit); sin fit al final
+  const items = (lotFilter ? allItems.filter((i) => lotOfItem(i.id) === lotFilter) : allItems)
+    .slice().sort((x, y) => (y.fit_score ?? -1) - (x.fit_score ?? -1) || String(y.created_at ?? "").localeCompare(String(x.created_at ?? "")));
   const [medio, setMedio] = useState<string>("correo");
   const [nota, setNota] = useState("");
 
