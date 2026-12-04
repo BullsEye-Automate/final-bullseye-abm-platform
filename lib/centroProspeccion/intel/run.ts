@@ -95,14 +95,15 @@ export async function runClientIntel(clientId: string, by = "cron"): Promise<Int
 }
 
 // Resumen en texto para las tareas programadas (conector MCP: colección resultados)
-async function writeSummaryDoc(cliente: string, fichaIds: string[], row: IntelRow) {
+export async function writeSummaryDoc(cliente: string, fichaIds: string[], row: IntelRow) {
   const r = row.result as IntelResult;
   const n = row.numbers as IntelNumbers;
   const st = (n as unknown as { stock?: StockInfo }).stock;
   const g = (n as unknown as { meta?: ClientGoal }).meta;
   const texto = [
     `Stock para la semana del ${row.semana} — ${cliente}`,
-    `Prioridad ${r.prioridad}. Empresas a prospectar sugeridas: ${r.empresas_sugeridas}.`,
+    `Prioridad ${r.prioridad}${(st as { prioritario?: boolean } | undefined)?.prioritario ? " · CLIENTE PRIORITARIO (stock objetivo 15 días, calce con el ICP más exigente)" : ""}. Sugerido para el plan: ${r.empresas_sugeridas} empresas. Necesidad estricta de stock: ${(st as { necesidadPlan?: number } | undefined)?.necesidadPlan ?? st?.empresasNecesarias ?? 0} empresas.`,
+    r.motivo_cantidad,
     r.resumen,
     st ? `Detalle: ${st.gestionadosSemana} contactos gestionados por primera vez esta semana (${st.ritmoDiario}/día, fuente ${st.ritmoFuente}); ${st.sinGestion} sin gestionar; ${st.enCaminoEmpresas} empresas aprobadas esperando contactos (≈ ${st.enCaminoContactos} contactos, ${st.contactosPorEmpresa} por empresa); ${st.diasStock ?? "s/i"} días hábiles de stock; objetivo ${st.objetivoDias} días; faltan ${st.contactosNecesarios} contactos.` : "",
     g ? `Meta de reuniones del mes: ${g.realizadas} realizadas de ${g.meta} (${g.porRealizar} por realizar${g.cumplida ? ", cumplida" : `, faltan ${g.faltan}`}).` : "",
