@@ -7,6 +7,7 @@ import {
 } from "@/lib/unifiedSearch";
 import type { UnifiedFilters } from "@/lib/unifiedFilterDefs";
 import { auditCompany, loadAuditContext } from "@/lib/centroProspeccion/recoAudit";
+import { companyMinFit } from "@/lib/centroProspeccion/prioritarios";
 
 // Búsqueda estructurada de empresas para las Solicitudes de investigación
 // (dic-2026, pedido de BullsEye: los listados por búsqueda web rendían poco y
@@ -63,6 +64,7 @@ export async function buscarEmpresas(db: SupabaseClient, clientId: string, opts:
   // Las empresas de referencia no se proponen
   for (const n of opts.parecidasA ?? []) audit.add(n, null, "está en la lista de referencia");
 
+  const minFit = await companyMinFit(db, clientId, BUSCAR_MIN_FIT);
   const found: FoundCompany[] = [];
   let scanned = 0, blocked = 0, lowFit = 0, existing = 0;
   while (found.length < want && state.c.phase !== "done" && Date.now() < opts.deadline - 25_000) {
@@ -86,7 +88,7 @@ export async function buscarEmpresas(db: SupabaseClient, clientId: string, opts:
     for (const { c, note } of cand) {
       const sc = scores.get(`${c.source}:${c.key}`);
       if (sc?.existing_client) { existing++; continue; }
-      if (!sc || sc.fit_score < BUSCAR_MIN_FIT) { lowFit++; continue; }
+      if (!sc || sc.fit_score < minFit) { lowFit++; continue; }
       found.push({
         empresa: c.name,
         sitio_web: c.domain ? `https://${c.domain}` : null,

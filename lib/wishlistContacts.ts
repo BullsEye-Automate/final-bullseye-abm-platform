@@ -1,3 +1,4 @@
+import { contactMinFit } from "@/lib/centroProspeccion/prioritarios";
 import crypto from "crypto";
 import { findBaseEmployees, type BaseCandidate } from "@/lib/baseContactos/lookup";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -531,6 +532,8 @@ export async function searchWishlistContacts(
   if (!hubspotPeople.length && !basePeople.length && attempts.length && attempts.every((a) => a.error)) return fail(`Lemlist: ${attempts[0].error}`, debug);
 
   const feedback = await loadFeedback(db, item.client_id);
+  // Clientes prioritarios: calce de cargo más exigente (lib/centroProspeccion/prioritarios.ts)
+  const minFit = await contactMinFit(db, item.client_id, MIN_FIT);
   const scores = await scoreTitles(db, item.client_id, icpText, feedback, people.map((p) => p.title ?? ""));
 
   // Las personas ya revisadas en esta empresa no se vuelven a sugerir
@@ -542,7 +545,7 @@ export async function searchWishlistContacts(
   const ranked = people
     .filter((p) => !reviewed.has(p.lead_id))
     .map((p) => ({ p, s: adjustForCountry(scores.get(normTitle(p.title ?? "")), p, targetCountries) }))
-    .filter((x): x is { p: Candidate; s: TitleScore } => !!x.s && x.s.fit_score >= MIN_FIT)
+    .filter((x): x is { p: Candidate; s: TitleScore } => !!x.s && x.s.fit_score >= minFit)
     .sort((a, b) => b.s.fit_score - a.s.fit_score || (ROLE_RANK[b.s.buying_role] ?? 0) - (ROLE_RANK[a.s.buying_role] ?? 0) || dataScore(b.p) - dataScore(a.p))
     .filter(({ p }) => {
       const k = p.linkedin_url ?? p.lead_id;
