@@ -63,7 +63,10 @@ export async function GET(req: NextRequest) {
     let mail = null;
     if (pending === 0) {
       reparto = await allocateWeek(planningMonday()).catch((e) => ({ error: (e as Error).message }));
-      mail = await sendStockMail(planningMonday(), false, reparto && !("error" in reparto) ? reparto : undefined).catch((e) => ({ sent: false, clientes: 0, reason: (e as Error).message }));
+      // Si los mínimos por cliente no caben en la capacidad, no se envía el correo hasta decidir el ajuste
+      mail = reparto && !("error" in reparto) && reparto.sobrePisos
+        ? { sent: false, clientes: reparto.clientes, reason: `Los mínimos por cliente superan la capacidad en ${reparto.sobrePisos} empresas: correo retenido` }
+        : await sendStockMail(planningMonday(), false, reparto && !("error" in reparto) ? reparto : undefined).catch((e) => ({ sent: false, clientes: 0, reason: (e as Error).message }));
     }
     return NextResponse.json({ semana: planningMonday(), ready: ids.length, skipped: ids.length - queue.length, pending, results, reparto, mail });
   } catch (err) {
