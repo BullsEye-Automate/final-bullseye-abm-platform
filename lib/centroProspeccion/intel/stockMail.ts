@@ -13,9 +13,9 @@ const COLOR = { alta: "#c0392b", media: "#b7791f", baja: "#2e7d32" } as Record<s
 
 type Row = { client_id: string; status: string; result: { prioridad?: string; empresas_sugeridas?: number; stock?: StockInfo & { necesidadPlan?: number; prioritario?: boolean } } | null; numbers: { meta?: { meta: number; realizadas: number; cumplida: boolean } } | null };
 
-export async function sendStockMail(semana: string, force = false, capacidad?: { capacidad: number; faltante: number }): Promise<{ sent: boolean; clientes: number; reason?: string }> {
+export async function sendStockMail(semana: string, force = false, capacidad?: { capacidad: number; faltante: number; sobrePisos?: number }): Promise<{ sent: boolean; clientes: number; reason?: string }> {
   const db = supabaseAdmin();
-  const key = `centro_stock_mail:v2:${semana}`;
+  const key = `centro_stock_mail:v3:${semana}`;
   if (!force) {
     const { data } = await db.from("allo_response_cache").select("cache_key").eq("cache_key", key).maybeSingle();
     if (data) return { sent: false, clientes: 0, reason: "ya enviado" };
@@ -30,7 +30,7 @@ export async function sendStockMail(semana: string, force = false, capacidad?: {
   const th = "padding:6px 8px;border-bottom:2px solid #e3e1f0;text-align:right;font-size:12px;color:#555";
   const td = "padding:6px 8px;border-bottom:1px solid #eee;text-align:right;font-size:13px";
   const body = `<p>Reparto de la prospección para la semana que parte el lunes ${esc(semana)}, según lo que gestionaron los SDR esta semana.</p>
-<p><b>Total sugerido para el plan: ${n(total)} empresas</b>${capacidad ? ` (capacidad del equipo: ${n(capacidad.capacidad)}, 120 por prospectora ajustado por feriados y ausencias)` : ""}. Cada cliente tiene al menos 20; la necesidad de stock se cubre primero (clientes prioritarios antes) y el resto se reparte según la gestión de la semana.${capacidad?.faltante ? ` <b style="color:#c0392b">La necesidad de stock supera la capacidad en ${n(capacidad.faltante)} empresas.</b>` : ""}</p>
+<p><b>Total sugerido para el plan: ${n(total)} empresas</b>${capacidad ? ` (capacidad del equipo: ${n(capacidad.capacidad)}, 120 por prospectora ajustado por feriados y ausencias)` : ""}. Mínimo por cliente: 40 en los prioritarios (TD Synnex, Noventiq), 20 donde los SDR gestionaron contactos y 10 donde no hubo gestión; la necesidad de stock se cubre primero (clientes prioritarios antes) y el resto se reparte según la gestión de la semana.${capacidad?.sobrePisos ? ` <b style="color:#c0392b">Los mínimos por cliente superan la capacidad en ${n(capacidad.sobrePisos)} empresas.</b>` : ""}${capacidad?.faltante ? ` <b style="color:#c0392b">La necesidad de stock supera la capacidad en ${n(capacidad.faltante)} empresas.</b>` : ""}</p>
 <p>La propuesta del Plan semanal (esta tarde, 15:43) se arma con estos números: la puedes editar, aprobar o rechazar antes del lunes.</p>
 <table style="border-collapse:collapse;width:100%"><thead><tr>
 <th style="${th};text-align:left">Cliente</th><th style="${th}">Prioridad</th><th style="${th}">Gestionados esta semana</th><th style="${th}">Sin gestionar</th><th style="${th}">En camino</th><th style="${th}">Días de stock</th><th style="${th}">Necesidad de stock</th><th style="${th}">Sugerido para el plan</th><th style="${th}">Meta del mes</th></tr></thead><tbody>
