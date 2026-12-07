@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
+import { callClaude } from "@/lib/claude";
 import { supabaseAdmin } from "@/lib/supabase";
 import { loadIcpContent } from "@/lib/icpStore";
 import { compactName } from "@/lib/academiaSdr/catalog";
@@ -38,6 +38,10 @@ export type SummaryAi = {
   pais: string; // país del prospecto (para el mensaje pegado)
   fecha: string; // "18/12/2026" o "" (para el mensaje pegado)
   hora: string; // "10:45" (24 h) o ""
+  // Lo que el SDR averiguó en el contacto (3-dic-2026, pedido de BullsEye):
+  // necesidad, proyecto, proveedor actual, plazos, interés. Va antes de la
+  // investigación web y alimenta "por qué encaja".
+  lo_que_conto: string[];
   sobre_empresa: SourcedText; // párrafo: qué es, tamaño, posición
   contexto_titulo: string; // ej. "Contexto digital y de CX"
   contexto: SourcedText[]; // 2-4 viñetas del contexto relevante para el cliente
@@ -47,6 +51,76 @@ export type SummaryAi = {
 
 const MAX_WEB_SEARCHES = 6;
 const MAX_ROUNDS = 4; // pause_turn de la búsqueda web
+
+// Costo (7-dic-2026, pedido de BullsEye: la tarea salía cara). Tres palancas
+// que no cambian el mensaje:
+// 1. Modelo fijo Sonnet 5.5 para este proceso (más barato que el modelo
+//    general; RESUMEN_REUNION_MODEL lo cambia sin tocar el código).
+// 2. Caché de prompt: cada búsqueda web vuelve a leer todo lo anterior
+//    (instrucciones, ICP y resultados); con caché esa relectura cuesta 0,1x.
+// 3. Investigación de la empresa guardada 30 días por cliente + empresa: una
+//    segunda reunión con la misma cuenta no repite las búsquedas web.
+const SUMMARY_MODEL = process.env.RESUMEN_REUNION_MODEL || "claude-sonnet-5-5";
+const RESEARCH_TTL_MS = 30 * 86400000;
+const RESEARCH_PREFIX = "resumen_reunion_research:v1:";
+
+type Research = {
+  empresa: string;
+  contacto: string;
+  sobre_empresa: SourcedText;
+  contexto_titulo: string;
+  contexto: SourcedText[];
+  sobre_contacto: SourcedText;
+  at: string;
+};
+
+function researchKey(clientKey: string, empresa: string): string | null {
+  const co = compactName(empresa);
+  return clientKey && co ? `${RESEARCH_PREFIX}${clientKey}:${co}` : null;
+}
+
+async function readResearch(key: string | null): Promise<Research | null> {
+  if (!key) return null;
+  try {
+    const { data } = await supabaseAdmin()
+      .from("allo_response_cache")
+      .select("response, expires_at")
+      .eq("cache_key", key)
+      .maybeSingle();
+    if (data && new Date(data.expires_at).getTime() > Date.now()) return data.response as Research;
+  } catch (err) {
+    console.error("Lectura de la investigación guardada falló, se sigue sin ella:", err);
+  }
+  return null;
+}
+
+async function writeResearch(key: string | null, r: Research): Promise<void> {
+  if (!key || !r.sobre_empresa.texto) return;
+  try {
+    const { error } = await supabaseAdmin()
+      .from("allo_response_cache")
+      .upsert(
+        { cache_key: key, response: r, expires_at: new Date(new Date(r.at).getTime() + RESEARCH_TTL_MS).toISOString() },
+        { onConflict: "cache_key" }
+      );
+    if (error) console.error("No se pudo guardar la investigación de la empresa:", error.message);
+  } catch (err) {
+    console.error("No se pudo guardar la investigación de la empresa:", err);
+  }
+}
+
+function researchBlock(r: Research, sameContact: boolean): string {
+  const s = (t: SourcedText) => `${t.texto}${t.fuentes.length ? ` [fuentes: ${t.fuentes.join(" ")}]` : ""}`;
+  const lines = [
+    `Investigación web de ${r.empresa} ya hecha el ${r.at.slice(0, 10)} (úsala tal cual con sus fuentes; no vuelvas a buscar la empresa):`,
+    `- Sobre la empresa: ${s(r.sobre_empresa)}`,
+    `- ${r.contexto_titulo}:`,
+    ...r.contexto.map((c) => `  - ${s(c)}`),
+  ];
+  if (sameContact && r.sobre_contacto.texto) lines.push(`- Sobre el contacto (${r.contacto}): ${s(r.sobre_contacto)}`);
+  else lines.push(`- Del contacto de esta reunión no hay investigación: puedes buscar solo su rol profesional en la empresa.`);
+  return lines.join("\n");
+}
 
 const SOURCED = {
   type: "object",
@@ -70,7 +144,7 @@ const SUMMARY_TOOL = {
   input_schema: {
     type: "object",
     additionalProperties: false,
-    required: ["empresa", "contacto", "cargo", "pais", "fecha", "hora", "sobre_empresa", "contexto_titulo", "contexto", "sobre_contacto", "por_que_encaja"],
+    required: ["empresa", "contacto", "cargo", "pais", "fecha", "hora", "lo_que_conto", "sobre_empresa", "contexto_titulo", "contexto", "sobre_contacto", "por_que_encaja"],
     properties: {
       empresa: {
         type: "string",
@@ -87,6 +161,12 @@ const SUMMARY_TOOL = {
       pais: { type: "string", description: "País del prospecto (ej. 'Perú'). Vacío si no se sabe." },
       fecha: { type: "string", description: "Fecha de la reunión en formato dd/mm/aaaa, o vacío si no aparece." },
       hora: { type: "string", description: "Hora de la reunión en formato 24 h HH:MM (ej. '10:45'), o vacío si no aparece." },
+      lo_que_conto: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "1 a 5 viñetas (1 frase cada una, máx. 220 caracteres) con la información que el SDR obtuvo en el contacto con el prospecto: necesidad o dolor, proyecto o iniciativa en curso, solución o proveedor actual, plazos, presupuesto, quién más participa en la decisión, qué le interesó y qué espera de la reunión. Reescrita en tono profesional para el cliente, en tercera persona y sin inventar ni agregar nada que el SDR no haya dicho. Fuera: comentarios internos del SDR (dificultad para agendar, opiniones sobre la persona, notas de proceso), datos personales o sensibles, correos y teléfonos. Arreglo vacío si el SDR no dejó información del contacto.",
+      },
       sobre_empresa: {
         ...SOURCED,
         description:
@@ -111,7 +191,7 @@ const SUMMARY_TOOL = {
       por_que_encaja: {
         type: "string",
         description:
-          "Párrafo de 2 a 4 frases (máx. 500 caracteres): por qué la cuenta calza con el cliente según su ICP (industria, tamaño, país) y qué ofrece el cliente que conecta con lo encontrado (nombrar sus servicios), qué tipo de perfil es el contacto (decisor, influenciador, usuario) y una recomendación concreta para la reunión (ej. a quién mapear o sumar).",
+          "Párrafo de 2 a 4 frases (máx. 500 caracteres): por qué la cuenta calza con el cliente según su ICP (industria, tamaño, país), cómo conecta lo que contó el prospecto al SDR (necesidad, proyecto, proveedor actual, plazos) con lo que ofrece el cliente que conecta con lo encontrado (nombrar sus servicios), qué tipo de perfil es el contacto (decisor, influenciador, usuario) y una recomendación concreta para la reunión (ej. a quién mapear o sumar).",
       },
     },
   },
@@ -192,7 +272,7 @@ function buildPrompt(input: SummaryInput, icp: string, meetings: string, pasted:
   const lines = pasted ? [
     `Cliente de BullsEye (quien vende): ${input.cliente}`,
     "",
-    "Mensaje de la reunión tal como lo envió el SDR (de aquí salen empresa, país, contacto, cargo, fecha y hora; respeta esos datos):",
+    "Mensaje de la reunión tal como lo envió el SDR (de aquí salen empresa, país, contacto, cargo, fecha y hora; respeta esos datos; la información que el SDR obtuvo del prospecto va a lo_que_conto):",
     input.comentario?.trim() || "(vacío)",
   ] : [
     `Cliente de BullsEye (quien vende): ${input.cliente}`,
@@ -205,7 +285,7 @@ function buildPrompt(input: SummaryInput, icp: string, meetings: string, pasted:
     // El día de la semana va calculado: el modelo lo calcula mal (3-dic-2026)
     `Fecha de la reunión: ${input.fecha_reunion ? `${weekdayEs(input.fecha_reunion)} ${input.fecha_reunion}`.trim() : "—"}`,
     "",
-    "Comentario del SDR sobre la llamada:",
+    "Información que el SDR obtuvo en el contacto con el prospecto (va a lo_que_conto y es la base del análisis):",
     input.comentario?.trim() || "(sin comentario)",
   ];
   if (icp) {
@@ -225,8 +305,9 @@ Reglas:
 - Todo en español neutro, frases cortas, sin emojis ni markdown.
 - No escribas el día de la semana de ninguna fecha (lunes, martes…): si necesitas una fecha, usa solo dd/mm/aaaa.
 - No inventes: lo que no verificaste no va. Cada dato de la web lleva en "fuentes" la URL exacta de un resultado de búsqueda que lo respalda.
-- "Por qué encaja" se basa en el ICP y la propuesta de valor del cliente (su contexto), en lo que encontraste y en lo que contó el SDR de la llamada; nada genérico.
-- El mensaje lo lee el cliente: nada de información personal o sensible del prospecto ni comentarios internos del SDR.
+- Lo que el SDR averiguó en el contacto con el prospecto (necesidad, proyecto, proveedor actual, plazos, interés) es la información más valiosa: va en "lo_que_conto" sin perder ningún dato útil, orienta qué buscas en la web (por ejemplo, el proyecto o la herramienta que mencionó) y es la base de "por qué encaja". No lo contradigas con lo de la web: si algo no calza, quédate con lo que dijo el SDR.
+- "Por qué encaja" se basa en el ICP y la propuesta de valor del cliente (su contexto), en lo que contó el prospecto al SDR y en lo que encontraste; nada genérico.
+- El mensaje lo lee el cliente: nada de información personal o sensible del prospecto ni comentarios internos del SDR (cuánto costó agendar, opiniones sobre la persona, notas de proceso).
 - Termina llamando a la herramienta entregar_resumen.`;
 
 function textOf(content: Anthropic.ContentBlock[]): string {
@@ -242,35 +323,72 @@ export async function generateMeetingSummary(
   opts: { clientId?: string; pasted?: boolean } = {}
 ): Promise<SummaryAi> {
   const ctx = opts.clientId ? await clientContextById(opts.clientId, input.empresa) : await clientContext(input.cliente, input.empresa);
-  const messages: Anthropic.MessageParam[] = [{ role: "user", content: buildPrompt(input, ctx.text, ctx.meetings, !!opts.pasted) }];
+  // Investigación guardada de la misma empresa (no aplica al mensaje pegado:
+  // ahí la empresa sale del texto).
+  const clientKey = ctx.id ?? compactName(input.cliente);
+  const rKey = opts.pasted ? null : researchKey(clientKey, input.empresa);
+  const prev = await readResearch(rKey);
+  const sameContact = !!prev && compactName(prev.contacto) === compactName(input.contacto);
+  let prompt = buildPrompt(input, ctx.text, ctx.meetings, !!opts.pasted);
+  const seen = new Set<string>();
+  if (prev) {
+    prompt += "\n\n" + researchBlock(prev, sameContact);
+    for (const t of [prev.sobre_empresa, ...prev.contexto, prev.sobre_contacto]) for (const u of t.fuentes) seen.add(urlKey(u));
+  }
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: prompt }];
   // La versión _20260209 de la búsqueda web (filtrado dinámico) aún no está
-  // tipada en el SDK instalado: se pasa tal cual.
+  // tipada en el SDK instalado: se pasa tal cual. Con investigación guardada
+  // solo se permite buscar el contacto nuevo.
+  const searches = prev ? (sameContact ? 0 : 2) : MAX_WEB_SEARCHES;
   const tools = [
-    { type: "web_search_20260209", name: "web_search", max_uses: MAX_WEB_SEARCHES },
+    ...(searches ? [{ type: "web_search_20260209", name: "web_search", max_uses: searches }] : []),
     SUMMARY_TOOL,
   ] as unknown as Anthropic.ToolUnion[];
 
   // Cada ronda se registra por separado en ai_usage_log (callClaude), con
   // sus búsquedas web (US$10 por 1.000). La reunión cuenta como unidad en la
   // primera ronda.
-  const seen = new Set<string>();
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const res = await callClaude("sdr_resumen_reunion", {
-      model: CLAUDE_MODEL,
+      model: SUMMARY_MODEL,
       max_tokens: 12000,
       system: SYSTEM,
       tools,
       tool_choice: { type: "auto" },
       thinking: { type: "adaptive" } as unknown as Anthropic.ThinkingConfigParam,
       messages,
-    }, { clientId: ctx.id, userId, units: round === 0 ? 1 : 0, metadata: { empresa: input.empresa, ronda: round + 1 } });
+      // Caché automática del prompt (el SDK instalado aún no la tipa)
+      ...({ cache_control: { type: "ephemeral" } } as object),
+    }, {
+      clientId: ctx.id,
+      userId,
+      units: round === 0 ? 1 : 0,
+      metadata: { empresa: input.empresa, ronda: round + 1, investigacion_guardada: !!prev },
+    });
 
     collectUrls(res.content, seen);
     if (res.stop_reason === "refusal") throw new Error("La IA no pudo generar el resumen");
     const call = res.content.find(
       (b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === SUMMARY_TOOL.name
     );
-    if (call) return normalize(call.input as SummaryAi, seen, input.fecha_reunion);
+    if (call) {
+      const out = normalize(call.input as SummaryAi, seen, input.fecha_reunion);
+      const key = rKey ?? researchKey(clientKey, out.empresa);
+      if (!prev || !sameContact) {
+        await writeResearch(key, {
+          empresa: out.empresa || input.empresa,
+          contacto: out.contacto || input.contacto,
+          sobre_empresa: out.sobre_empresa,
+          contexto_titulo: out.contexto_titulo,
+          contexto: out.contexto,
+          sobre_contacto: out.sobre_contacto,
+          // La investigación de la empresa vence 30 días después de hecha,
+          // aunque se sume el contacto de otra reunión
+          at: prev?.at ?? new Date().toISOString(),
+        });
+      }
+      return out;
+    }
     if (res.stop_reason === "pause_turn") {
       // La búsqueda web pausó el turno: se devuelve tal cual para que siga.
       messages.push({ role: "assistant", content: res.content });
@@ -325,6 +443,7 @@ function normalize(x: SummaryAi, seen: Set<string>, refDate = ""): SummaryAi {
     sobre_empresa: fixS(out.sobre_empresa),
     contexto: out.contexto.map(fixS),
     sobre_contacto: fixS(out.sobre_contacto),
+    lo_que_conto: out.lo_que_conto.map(fix),
     por_que_encaja: fix(out.por_que_encaja),
   };
 }
@@ -337,6 +456,10 @@ function normalizeRaw(x: SummaryAi, seen: Set<string>): SummaryAi {
     pais: clean(x.pais, 60),
     fecha: /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(clean(x.fecha, 20)) ? clean(x.fecha, 20) : "",
     hora: /^\d{1,2}:\d{2}$/.test(clean(x.hora, 10)) ? clean(x.hora, 10) : "",
+    lo_que_conto: (Array.isArray(x.lo_que_conto) ? x.lo_que_conto : [])
+      .map((t) => clean(t, 300).replace(/^[•\-–]\s*/, ""))
+      .filter(Boolean)
+      .slice(0, 5),
     sobre_empresa: sourced(x.sobre_empresa, 700, seen),
     contexto_titulo: clean(x.contexto_titulo, 80) || "Contexto de la cuenta",
     contexto: (Array.isArray(x.contexto) ? x.contexto : [])
