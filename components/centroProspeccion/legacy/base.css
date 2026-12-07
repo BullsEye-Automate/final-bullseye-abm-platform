@@ -112,6 +112,14 @@
 .cp-root .mw-row.sg{background:var(--surface-2)}
 .cp-root .mw-t{font-weight:700;font-size:15px}
 .cp-root .mw-t small{font-weight:600;color:var(--muted);font-size:12px;margin-right:6px}
+.cp-root .glo{margin-top:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+.cp-root .glo>summary{cursor:pointer;padding:8px 12px;font-weight:700;font-size:13px;color:var(--primary);list-style:none}
+.cp-root .glo>summary::-webkit-details-marker{display:none}
+.cp-root .glo>summary::before{content:'▸ ';}
+.cp-root .glo[open]>summary::before{content:'▾ ';}
+.cp-root .glo-b{padding:0 12px 12px;font-size:13px;line-height:1.55;white-space:pre-wrap;max-height:460px;overflow:auto;overflow-wrap:anywhere;color:var(--text)}
+.cp-root .glo-q{display:flex;gap:8px;align-items:flex-start;margin:4px 0 8px;padding:8px 10px;border-radius:8px;background:var(--surface-2);font-family:ui-monospace,Menlo,monospace;font-size:12px;white-space:normal}
+.cp-root .glo-q span{flex:1;min-width:0}
 .cp-root .mw-n{font-size:13px;color:var(--muted);margin-top:4px}
 .cp-root .mw-b{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .cp-root .mw-hero{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
