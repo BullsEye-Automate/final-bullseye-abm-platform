@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
+import { callClaude } from "@/lib/claude";
 import { supabaseAdmin } from "@/lib/supabase";
 import { loadIcpContent } from "@/lib/icpStore";
 import { compactName } from "@/lib/academiaSdr/catalog";
@@ -51,6 +51,76 @@ export type SummaryAi = {
 
 const MAX_WEB_SEARCHES = 6;
 const MAX_ROUNDS = 4; // pause_turn de la búsqueda web
+
+// Costo (7-dic-2026, pedido de BullsEye: la tarea salía cara). Tres palancas
+// que no cambian el mensaje:
+// 1. Modelo fijo Sonnet 5.5 para este proceso (más barato que el modelo
+//    general; RESUMEN_REUNION_MODEL lo cambia sin tocar el código).
+// 2. Caché de prompt: cada búsqueda web vuelve a leer todo lo anterior
+//    (instrucciones, ICP y resultados); con caché esa relectura cuesta 0,1x.
+// 3. Investigación de la empresa guardada 30 días por cliente + empresa: una
+//    segunda reunión con la misma cuenta no repite las búsquedas web.
+const SUMMARY_MODEL = process.env.RESUMEN_REUNION_MODEL || "claude-sonnet-5-5";
+const RESEARCH_TTL_MS = 30 * 86400000;
+const RESEARCH_PREFIX = "resumen_reunion_research:v1:";
+
+type Research = {
+  empresa: string;
+  contacto: string;
+  sobre_empresa: SourcedText;
+  contexto_titulo: string;
+  contexto: SourcedText[];
+  sobre_contacto: SourcedText;
+  at: string;
+};
+
+function researchKey(clientKey: string, empresa: string): string | null {
+  const co = compactName(empresa);
+  return clientKey && co ? `${RESEARCH_PREFIX}${clientKey}:${co}` : null;
+}
+
+async function readResearch(key: string | null): Promise<Research | null> {
+  if (!key) return null;
+  try {
+    const { data } = await supabaseAdmin()
+      .from("allo_response_cache")
+      .select("response, expires_at")
+      .eq("cache_key", key)
+      .maybeSingle();
+    if (data && new Date(data.expires_at).getTime() > Date.now()) return data.response as Research;
+  } catch (err) {
+    console.error("Lectura de la investigación guardada falló, se sigue sin ella:", err);
+  }
+  return null;
+}
+
+async function writeResearch(key: string | null, r: Research): Promise<void> {
+  if (!key || !r.sobre_empresa.texto) return;
+  try {
+    const { error } = await supabaseAdmin()
+      .from("allo_response_cache")
+      .upsert(
+        { cache_key: key, response: r, expires_at: new Date(new Date(r.at).getTime() + RESEARCH_TTL_MS).toISOString() },
+        { onConflict: "cache_key" }
+      );
+    if (error) console.error("No se pudo guardar la investigación de la empresa:", error.message);
+  } catch (err) {
+    console.error("No se pudo guardar la investigación de la empresa:", err);
+  }
+}
+
+function researchBlock(r: Research, sameContact: boolean): string {
+  const s = (t: SourcedText) => `${t.texto}${t.fuentes.length ? ` [fuentes: ${t.fuentes.join(" ")}]` : ""}`;
+  const lines = [
+    `Investigación web de ${r.empresa} ya hecha el ${r.at.slice(0, 10)} (úsala tal cual con sus fuentes; no vuelvas a buscar la empresa):`,
+    `- Sobre la empresa: ${s(r.sobre_empresa)}`,
+    `- ${r.contexto_titulo}:`,
+    ...r.contexto.map((c) => `  - ${s(c)}`),
+  ];
+  if (sameContact && r.sobre_contacto.texto) lines.push(`- Sobre el contacto (${r.contacto}): ${s(r.sobre_contacto)}`);
+  else lines.push(`- Del contacto de esta reunión no hay investigación: puedes buscar solo su rol profesional en la empresa.`);
+  return lines.join("\n");
+}
 
 const SOURCED = {
   type: "object",
@@ -253,35 +323,72 @@ export async function generateMeetingSummary(
   opts: { clientId?: string; pasted?: boolean } = {}
 ): Promise<SummaryAi> {
   const ctx = opts.clientId ? await clientContextById(opts.clientId, input.empresa) : await clientContext(input.cliente, input.empresa);
-  const messages: Anthropic.MessageParam[] = [{ role: "user", content: buildPrompt(input, ctx.text, ctx.meetings, !!opts.pasted) }];
+  // Investigación guardada de la misma empresa (no aplica al mensaje pegado:
+  // ahí la empresa sale del texto).
+  const clientKey = ctx.id ?? compactName(input.cliente);
+  const rKey = opts.pasted ? null : researchKey(clientKey, input.empresa);
+  const prev = await readResearch(rKey);
+  const sameContact = !!prev && compactName(prev.contacto) === compactName(input.contacto);
+  let prompt = buildPrompt(input, ctx.text, ctx.meetings, !!opts.pasted);
+  const seen = new Set<string>();
+  if (prev) {
+    prompt += "\n\n" + researchBlock(prev, sameContact);
+    for (const t of [prev.sobre_empresa, ...prev.contexto, prev.sobre_contacto]) for (const u of t.fuentes) seen.add(urlKey(u));
+  }
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: prompt }];
   // La versión _20260209 de la búsqueda web (filtrado dinámico) aún no está
-  // tipada en el SDK instalado: se pasa tal cual.
+  // tipada en el SDK instalado: se pasa tal cual. Con investigación guardada
+  // solo se permite buscar el contacto nuevo.
+  const searches = prev ? (sameContact ? 0 : 2) : MAX_WEB_SEARCHES;
   const tools = [
-    { type: "web_search_20260209", name: "web_search", max_uses: MAX_WEB_SEARCHES },
+    ...(searches ? [{ type: "web_search_20260209", name: "web_search", max_uses: searches }] : []),
     SUMMARY_TOOL,
   ] as unknown as Anthropic.ToolUnion[];
 
   // Cada ronda se registra por separado en ai_usage_log (callClaude), con
   // sus búsquedas web (US$10 por 1.000). La reunión cuenta como unidad en la
   // primera ronda.
-  const seen = new Set<string>();
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const res = await callClaude("sdr_resumen_reunion", {
-      model: CLAUDE_MODEL,
+      model: SUMMARY_MODEL,
       max_tokens: 12000,
       system: SYSTEM,
       tools,
       tool_choice: { type: "auto" },
       thinking: { type: "adaptive" } as unknown as Anthropic.ThinkingConfigParam,
       messages,
-    }, { clientId: ctx.id, userId, units: round === 0 ? 1 : 0, metadata: { empresa: input.empresa, ronda: round + 1 } });
+      // Caché automática del prompt (el SDK instalado aún no la tipa)
+      ...({ cache_control: { type: "ephemeral" } } as object),
+    }, {
+      clientId: ctx.id,
+      userId,
+      units: round === 0 ? 1 : 0,
+      metadata: { empresa: input.empresa, ronda: round + 1, investigacion_guardada: !!prev },
+    });
 
     collectUrls(res.content, seen);
     if (res.stop_reason === "refusal") throw new Error("La IA no pudo generar el resumen");
     const call = res.content.find(
       (b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === SUMMARY_TOOL.name
     );
-    if (call) return normalize(call.input as SummaryAi, seen, input.fecha_reunion);
+    if (call) {
+      const out = normalize(call.input as SummaryAi, seen, input.fecha_reunion);
+      const key = rKey ?? researchKey(clientKey, out.empresa);
+      if (!prev || !sameContact) {
+        await writeResearch(key, {
+          empresa: out.empresa || input.empresa,
+          contacto: out.contacto || input.contacto,
+          sobre_empresa: out.sobre_empresa,
+          contexto_titulo: out.contexto_titulo,
+          contexto: out.contexto,
+          sobre_contacto: out.sobre_contacto,
+          // La investigación de la empresa vence 30 días después de hecha,
+          // aunque se sume el contacto de otra reunión
+          at: prev?.at ?? new Date().toISOString(),
+        });
+      }
+      return out;
+    }
     if (res.stop_reason === "pause_turn") {
       // La búsqueda web pausó el turno: se devuelve tal cual para que siga.
       messages.push({ role: "assistant", content: res.content });
