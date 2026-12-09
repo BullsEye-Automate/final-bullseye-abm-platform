@@ -96,38 +96,19 @@ clientsRouter.get('/clients', requireAdmin, async (req, res) => {
   }
 });
 
-// Los clientes normalmente se crean solos al hacer match con el excel de
-// metas (ver metasSheet.ts) — este endpoint es para el caso donde alguien
-// quiere subir documentación de un cliente antes de que exista cualquier
-// reunión suya en Peitho. external_id es opcional — pedido explícito del
-// usuario (10-09-2026): permite pegar el mismo "ID Cliente" que usa la
-// maestra de BullsEye para vincular con otra herramienta interna, incluso
-// creando el cliente a mano de a uno (fuera del sync masivo de abajo).
-clientsRouter.post('/clients', requireAdmin, async (req, res) => {
-  const { name, external_id: externalId } = req.body ?? {};
-  if (typeof name !== 'string' || !name.trim()) {
-    res.status(400).json({ error: 'Falta el nombre del cliente' });
-    return;
-  }
-  if (externalId !== undefined && externalId !== null && typeof externalId !== 'string') {
-    res.status(400).json({ error: 'external_id debe ser un string o null' });
-    return;
-  }
-
-  try {
-    const { rows } = await pool.query(
-      `insert into clients (name, external_id) values ($1, $2)
-       on conflict (name) do update set name = excluded.name,
-         external_id = coalesce(excluded.external_id, clients.external_id)
-       returning id, name, external_id`,
-      [name.trim(), externalId?.trim() || null]
-    );
-    res.status(201).json(rows[0]);
-  } catch (error) {
-    console.error('Error en POST /clients', error);
-    res.status(500).json({ error: 'Error creando el cliente' });
-  }
-});
+// Alta manual de cliente ELIMINADA a propósito (09-12-2026, bug real: "SR
+// Soluciones Digitales" se creó a mano sin external_id, y el portal de
+// BullsEye no pudo conectarlo porque busca el cliente por external_id
+// primero — ver bullseyeIntegration.ts). Los clientes ahora solo nacen de
+// dos formas, ninguna deja external_id sin posibilidad de completarse
+// solo: (1) match automático con el excel de metas al sincronizar una
+// reunión (metasSheet.ts, sin external_id al principio, pero su nombre
+// calza con la maestra), o (2) la sincronización con la maestra de
+// clientes (syncClientesDesdeMaestra, abajo), que ahora corre sola todos
+// los días además de poder dispararse a mano — así cualquier cliente,
+// creado por cualquiera de los dos caminos, consigue su external_id apenas
+// aparezca en la maestra, sin depender de que alguien lo cree con el dato
+// correcto a mano.
 
 // Sincronización masiva contra la maestra de clientes de BullsEye (otra
 // pestaña del mismo spreadsheet de metas) — crea/actualiza todos los

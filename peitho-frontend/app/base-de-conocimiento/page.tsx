@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { fetchClients, fetchMe } from "@/lib/peithoBackend";
-import NewClientForm from "@/components/NewClientForm";
 import SyncMaestraButton from "@/components/SyncMaestraButton";
 
 // Un usuario "client" solo tiene un cliente propio — se lo manda directo a
@@ -46,15 +45,12 @@ export default async function BaseDeConocimientoPage() {
         <SyncMaestraButton />
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-        <NewClientForm />
-      </div>
-
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
         {clients.length === 0 ? (
           <p className="text-sm text-gray-500 p-6">
             Todavía no hay clientes registrados. Se crean solos cuando una reunión hace match con el excel de metas,
-            o puedes agregar uno a mano arriba.
+            o al sincronizar con la maestra de clientes (botón arriba) — ya no se pueden agregar a mano, para que
+            siempre queden vinculados a su ID de la maestra.
           </p>
         ) : (
           <ul className="divide-y divide-gray-50">

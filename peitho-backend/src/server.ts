@@ -6,6 +6,7 @@ import { retryStuckAnalyses } from './routes/webhooks';
 import { deleteExpiredMeetingVideos } from './videoRetention';
 import { renewExpiringCalendarWatches, catchUpAllActiveChannels } from './calendarWatchRenewal';
 import { sendDailyMeetingAlerts } from './dailyAlerts';
+import { syncClientesDesdeMaestra } from './clientesMaestra';
 
 const port = process.env.PORT ? Number(process.env.PORT) : 3001;
 
@@ -215,6 +216,22 @@ catchUpAllActiveChannels().catch((error) =>
 // siguen "Agendada", bot no admitido, sin match contra el excel de metas).
 // 8am hora de Chile: después de que cualquier reunión del día anterior ya
 // tuvo tiempo de sobra de pasar por los chequeos automáticos de arriba.
+// Sincronización diaria con la maestra de clientes (09-12-2026, pedido
+// explícito del usuario tras un bug real: un cliente creado a mano en
+// /base-de-conocimiento —"SR Soluciones Digitales"— se quedó con
+// external_id=null para siempre porque nadie corrió el botón manual de
+// sincronización, y el portal de BullsEye no pudo conectarlo (busca el
+// cliente por external_id primero, ver bullseyeIntegration.ts). Correr esto
+// solo todos los días cierra ese gap automáticamente para CUALQUIER cliente
+// cuyo nombre calce con una fila "Activo" de la maestra — tanto los creados
+// a mano (alta manual ya deshabilitada, ver routes/clients.ts) como los que
+// se siguen creando solos al matchear una reunión nueva (metasSheet.ts, que
+// nunca setea external_id). 30 min antes del correo de alertas, para que
+// cualquier cliente nuevo ya tenga su external_id si ese correo necesitara
+// usarlo más adelante.
+scheduleDaily('sincronización de clientes con la maestra', 7, 30, 'America/Santiago', async () => {
+  await syncClientesDesdeMaestra();
+});
 scheduleDaily('correo diario de alertas', 8, 0, 'America/Santiago', sendDailyMeetingAlerts);
 
 // Si el proceso anterior murió a mitad de un research (ej. Ctrl+C, o un
