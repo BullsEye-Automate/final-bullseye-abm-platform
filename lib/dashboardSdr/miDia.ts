@@ -42,7 +42,15 @@ export async function myTasks(slice: SdrSlice): Promise<DayTasks> {
   for (const g of groups.values()) {
     const label = g.token ? g.clients.join(", ") : "HubSpot de BullsEye";
     try {
-      const owner = await ownerIdFor({ emails: [email], names: [slice.name] }, g.token);
+      let owner: string | null;
+      try { owner = await ownerIdFor({ emails: [email], names: [slice.name] }, g.token, true); }
+      catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        out.errors.push(/HubSpot 40[13]/.test(msg)
+          ? `${label}: el token de este HubSpot no tiene permiso para leer usuarios (crm.objects.owners.read). El cliente debe agregarlo a su app privada y actualizar el token en Configuración → Cliente → HubSpot del cliente.`
+          : `${label}: no se pudo leer la lista de usuarios de HubSpot (${msg.slice(0, 120)}).`);
+        continue;
+      }
       if (!owner) { out.noOwner.push(label); continue; }
       const res = await hsFetchWithRetry(`${HS}/crm/v3/objects/tasks/search`, {
         method: "POST", headers: hsHeaders(g.token),

@@ -340,8 +340,9 @@ async function hsWrite(url: string, method: string, token: string | undefined, b
 
 const normName = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
 // Usuario de HubSpot: por correo y, si no calza, por nombre (cruce con el valor de la propiedad SDR)
-export async function ownerIdFor(o: { emails: (string | null)[]; names: (string | null)[] }, token?: string): Promise<string | null> {
-  const owners = await fetchHSOwners(token).catch(() => []);
+// strict = si HubSpot no deja listar usuarios (falta permiso del token), lanza el error en vez de responder «no encontrado»
+export async function ownerIdFor(o: { emails: (string | null)[]; names: (string | null)[] }, token?: string, strict = false): Promise<string | null> {
+  const owners = await fetchHSOwners(token).catch((e) => { if (strict) throw e; return []; });
   for (const e of o.emails) {
     if (!e) continue;
     const hit = owners.find((x) => (x.email ?? "").toLowerCase() === e.trim().toLowerCase());

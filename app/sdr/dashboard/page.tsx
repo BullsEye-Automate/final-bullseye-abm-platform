@@ -1651,7 +1651,7 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
           <button type="button" onClick={loadTasks} disabled={tLoading} className="text-xs px-2.5 py-1.5 rounded-lg border hover:bg-black/5 flex items-center gap-1 disabled:opacity-50">{tLoading ? <IconLoader2 size={12} className="animate-spin" /> : <IconRefresh size={12} />} Releer HubSpot</button>
         </div>
         {tErr && <p className="text-sm text-danger-fg">{tErr}</p>}
-        {tasks?.noOwner.length ? <p className="text-xs text-warning-fg">No encontramos tu usuario en: {tasks.noOwner.join("; ")}. Ahí no se pueden leer tus seguimientos.</p> : null}
+        {tasks?.noOwner.length ? <p className="text-xs text-warning-fg">No encontramos tu usuario en: {tasks.noOwner.join("; ")}. Ahí no se pueden leer tus seguimientos: tu usuario de HubSpot de ese cliente debe tener tu correo de BullsEye (o tu nombre como en la Maestra). Si no tienes usuario, el cliente debe crearlo.</p> : null}
         {tasks?.errors.length ? <p className="text-xs text-danger-fg">No se pudo leer: {tasks.errors.join("; ")}</p> : null}
         {tLoading && !tasks && <p className="text-sm text-ink-muted flex items-center gap-2"><IconLoader2 size={14} className="animate-spin" /> Leyendo tus tareas en HubSpot…</p>}
         {tasks && !visible.length && <p className="text-sm text-ink-muted">Sin seguimientos pendientes entre hace 60 días y los próximos 7. Agéndalos desde la ficha de cada empresa.</p>}
