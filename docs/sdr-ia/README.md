@@ -51,3 +51,5 @@ El agente suena natural y humano en el tono, pero **nunca dice ser una persona**
 5. Número chileno con llamada saliente (Twilio o habilitar salida en el SIP).
 6. Etapa siguiente para llamar prospectos: lista de contactos, horarios, registro en HubSpot (y de la reunión agendada en la planilla de reuniones) y paso a humano.
 7. Que Mario comparta su Google Calendar con la cuenta de servicio y conectar la agenda desde el laboratorio.
+
+- **Llamadas de Allo guardadas (10-dic-2026, pedido de jkarmy@):** la lista de llamadas de cada cliente y período queda en `sdr_ia:calls:v2:<client_id>:<días>` (1 año) y la página la muestra al instante; Allo solo se vuelve a leer con «Releer Allo» o, la primera vez, si el cliente no tiene ni lista ni libreto. El libreto, el agente y la agenda cargan sin esperar a Allo (`GET /api/sdr-ia` ya no lee Allo; `?part=calls` sí). Vienen marcadas las llamadas del último libreto y sus indicaciones. Leer Allo no usa IA: la IA solo se cobra al generar un libreto.

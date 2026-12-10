@@ -48,13 +48,32 @@ function toScored(c: AlloCallItem): ScoredCall {
   };
 }
 
-export async function listClientCalls(clientId: string, days: number, fresh = false): Promise<{ calls: ScoredCall[]; numbers: number; total: number }> {
-  const today = dayStr(new Date());
-  const key = `sdr_ia:calls:${clientId}:${days}:${today}`;
+export type CallList = { calls: ScoredCall[]; numbers: number; total: number; readAt: string };
+
+// Lista guardada por cliente y período: se lee de Allo solo la primera vez o con
+// «Releer Allo» (pedido de jkarmy@ 10-dic-2026: al recargar la página volvía a
+// leer todo Allo). Leer Allo no usa IA, pero tarda hasta un minuto.
+const callsKey = (clientId: string, days: number) => `sdr_ia:calls:v2:${clientId}:${days}`;
+const CALLS_TTL = 365 * 86_400_000;
+
+export async function cachedClientCalls(clientId: string, days: number): Promise<CallList | null> {
+  const hit = await readKey<CallList>(callsKey(clientId, days));
+  if (hit) return hit;
+  // Lista de hoy con el formato anterior (por día, 6 h): se reutiliza y se
+  // guarda en el nuevo para no volver a leer Allo
+  const old = await readKey<Omit<CallList, "readAt">>(`sdr_ia:calls:${clientId}:${days}:${dayStr(new Date())}`);
+  if (!old) return null;
+  const moved: CallList = { ...old, readAt: new Date().toISOString() };
+  await writeKey(callsKey(clientId, days), moved, CALLS_TTL);
+  return moved;
+}
+
+export async function listClientCalls(clientId: string, days: number, fresh = false): Promise<CallList> {
   if (!fresh) {
-    const hit = await readKey<{ calls: ScoredCall[]; numbers: number; total: number }>(key);
+    const hit = await cachedClientCalls(clientId, days);
     if (hit) return hit;
   }
+  const today = dayStr(new Date());
   const numbers = await clientAlloNumbers(clientId);
   const from = dayStr(new Date(Date.now() - days * 86_400_000));
   const all: AlloCallItem[] = [];
@@ -66,8 +85,8 @@ export async function listClientCalls(clientId: string, days: number, fresh = fa
   const scored = connected.map(toScored);
   // Primero las con puntaje (mayor a menor), luego las que agendaron, luego las más largas
   scored.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || Number(b.meeting) - Number(a.meeting) || b.duration - a.duration);
-  const out = { calls: scored.slice(0, 150), numbers: numbers.length, total: all.length };
-  await writeKey(key, out, 6 * 3_600_000);
+  const out: CallList = { calls: scored.slice(0, 150), numbers: numbers.length, total: all.length, readAt: new Date().toISOString() };
+  await writeKey(callsKey(clientId, days), out, CALLS_TTL);
   return out;
 }
 

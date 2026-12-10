@@ -50,7 +50,8 @@ export default function SdrIaPage() {
   const [fixedRules, setFixedRules] = useState("");
   const [days, setDays] = useState(90);
   const [calls, setCalls] = useState<Call[]>([]);
-  const [meta, setMeta] = useState<{ numbers: number; total: number } | null>(null);
+  const [meta, setMeta] = useState<{ numbers: number; total: number; readAt?: string } | null>(null);
+  const [callsLoading, setCallsLoading] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [versions, setVersions] = useState<Version[]>([]);
   const [verId, setVerId] = useState<string>("");
@@ -95,29 +96,55 @@ export default function SdrIaPage() {
     }).catch((e) => setError(String(e)));
   }, []);
 
-  const load = useCallback(async (fresh = false) => {
+  type CallList = { calls: Call[]; numbers: number; total: number; readAt?: string };
+  // Llamadas: se muestran desde la lista guardada; de Allo solo se leen la
+  // primera vez (sin lista ni libreto) o con «Releer Allo»
+  const applyCalls = useCallback((l: CallList | null, keepIds?: string[]) => {
+    if (!l) { setCalls([]); setMeta(null); return; }
+    setCalls(l.calls ?? []);
+    setMeta({ numbers: l.numbers, total: l.total, readAt: l.readAt });
+    const ids = new Set((l.calls ?? []).map((c) => c.id));
+    const kept = (keepIds ?? []).filter((id) => ids.has(id));
+    // Preselección: las del último libreto o hasta 8 con puntaje ≥ 80 o que agendaron
+    const pre = kept.length >= 2 ? kept : (l.calls ?? []).filter((c) => (c.score ?? 0) >= 80 || c.meeting).slice(0, 8).map((c) => c.id);
+    setSelected(new Set(pre));
+  }, []);
+
+  const loadCalls = useCallback(async (fresh: boolean, keepIds?: string[]) => {
+    if (!clientId) return;
+    setCallsLoading(true); setError(null);
+    try {
+      const r = await fetch(`/api/sdr-ia?client_id=${clientId}&days=${days}&part=calls${fresh ? "&fresh=1" : ""}`);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+      applyCalls(j, keepIds);
+    } catch (e) { setError((e as Error).message); }
+    setCallsLoading(false);
+  }, [clientId, days, applyCalls]);
+
+  const load = useCallback(async () => {
     if (!clientId) return;
     setLoading(true); setError(null);
     try {
-      const r = await fetch(`/api/sdr-ia?client_id=${clientId}&days=${days}${fresh ? "&fresh=1" : ""}`);
+      const r = await fetch(`/api/sdr-ia?client_id=${clientId}&days=${days}`);
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
-      setCalls(j.calls ?? []);
-      setMeta({ numbers: j.numbers, total: j.total });
+      const lastIds: string[] = j.versions?.[0]?.callIds ?? [];
+      applyCalls(j.callList ?? null, lastIds);
       setVersions(j.versions ?? []);
       setVerId(j.versions?.[0]?.id ?? "");
+      if (j.versions?.[0]?.notes) setNotes(j.versions[0].notes);
       setAgent(j.agent ?? null);
       setLlmDefault(j.agentLlmDefault ?? "claude-haiku-5-5");
       setCalendar(j.calendar ?? null); setCalendarLink(j.calendarLink ?? null);
       setBookings(j.bookings ?? []); setServiceAccount(j.serviceAccount ?? null);
       if (j.agent) { setVoiceId(j.agent.voiceId); setAgentName(j.agent.agentName); setLlm(j.agent.llm); }
       else if (j.defaultVoiceId) setVoiceId(j.defaultVoiceId);
-      // Preselección: hasta 8 con puntaje ≥ 80 o que agendaron
-      const pre = (j.calls as Call[]).filter((c) => (c.score ?? 0) >= 80 || c.meeting).slice(0, 8).map((c) => c.id);
-      setSelected(new Set(pre));
-    } catch (e) { setError((e as Error).message); }
-    setLoading(false);
-  }, [clientId, days]);
+      setLoading(false);
+      // Sin lista guardada y sin libreto: hay que leer Allo para partir
+      if (!j.callList && !(j.versions ?? []).length) await loadCalls(false);
+    } catch (e) { setError((e as Error).message); setLoading(false); }
+  }, [clientId, days, applyCalls, loadCalls]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -203,13 +230,18 @@ export default function SdrIaPage() {
             <h2 className="text-base font-semibold">1. Mejores llamadas de los SDR</h2>
             <p className="text-xs text-ink-muted">
               Salientes conectadas (≥ 1 min) de {meta?.numbers ?? "…"} números de Allo del cliente · {meta?.total ?? "…"} llamadas en el período · {scoredCount} con puntaje de Allo.
-              Elige entre 2 y 12 (las con puntaje alto o que agendaron vienen marcadas).
+              Elige entre 2 y 12 (vienen marcadas las del último libreto o, si no hay, las con puntaje alto o que agendaron).
+              {meta?.readAt && <> Leídas de Allo el {atCL(meta.readAt)}; quedan guardadas y solo se vuelven a leer con «Releer Allo».</>}
             </p>
           </div>
-          <button className="btn-secondary" onClick={() => load(true)} disabled={loading}><IconRefresh size={16} /> Releer Allo</button>
+          <button className="btn-secondary" onClick={() => loadCalls(true, Array.from(selected))} disabled={callsLoading || loading}><IconRefresh size={16} /> {meta ? "Releer Allo" : "Leer llamadas de Allo"}</button>
         </div>
         {loading ? (
+          <div className="flex items-center gap-2 text-sm text-ink-muted py-6"><IconLoader2 className="animate-spin" size={16} /> Cargando…</div>
+        ) : callsLoading ? (
           <div className="flex items-center gap-2 text-sm text-ink-muted py-6"><IconLoader2 className="animate-spin" size={16} /> Leyendo llamadas de Allo… (puede tardar un minuto)</div>
+        ) : !meta ? (
+          <p className="text-sm text-ink-muted py-4">Las llamadas de este período aún no se han leído de Allo. Solo hace falta para generar un libreto nuevo: usa «Leer llamadas de Allo».</p>
         ) : !calls.length ? (
           <p className="text-sm text-ink-muted py-4">Sin llamadas conectadas en el período. Revisa que el cliente tenga números de Allo asignados en Configuración → Cliente.</p>
         ) : (

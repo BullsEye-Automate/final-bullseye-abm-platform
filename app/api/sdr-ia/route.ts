@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { currentUserEmail } from "@/lib/academiaSdr/server/client";
 import { canUseSdrIa } from "@/lib/sdrIa/access";
-import { listClientCalls } from "@/lib/sdrIa/calls";
+import { cachedClientCalls, listClientCalls } from "@/lib/sdrIa/calls";
 import { readKey, writeKey } from "@/lib/sdrIa/store";
 import { AGENT_LLM_DEFAULT, agentFirstMessage, agentPrompt, FIXED_RULES, generatePlaybook, type Playbook, type PlaybookVersion } from "@/lib/sdrIa/playbook";
 import { attachToolsToAgent, createAgent, DEFAULT_VOICE_ID, elevenConfigured, listPhoneNumbers, listVoices, liveAgentVoice, outboundCall, signedUrl, updateAgent } from "@/lib/sdrIa/elevenlabs";
@@ -63,8 +63,13 @@ export async function GET(req: NextRequest) {
     const client = await clientById(clientId);
     if (!client) return NextResponse.json({ error: "Cliente no válido" }, { status: 400 });
     const days = Math.min(Math.max(Number(sp.get("days")) || 90, 14), 180);
+    // Llamadas de Allo aparte: solo se leen de Allo si se piden (part=calls);
+    // el resto de la página usa la lista guardada, si hay
+    if (sp.get("part") === "calls") {
+      return NextResponse.json(await listClientCalls(client.id, days, sp.get("fresh") === "1"));
+    }
     const [calls, store, agent, calendar, calendarLink, bookings] = await Promise.all([
-      listClientCalls(client.id, days, sp.get("fresh") === "1"),
+      cachedClientCalls(client.id, days),
       readKey<Store>(pbKey(client.id)),
       readKey<AgentLink>(agKey(client.id)),
       readCalendarConfig(client.id),
@@ -75,7 +80,7 @@ export async function GET(req: NextRequest) {
     // que está viva para que «Actualizar agente» no vuelva a una anterior
     const liveVoice = agent && elevenConfigured() ? await liveAgentVoice(agent.agentId) : null;
     const agentOut = agent ? { ...agent, voiceId: liveVoice || agent.voiceId } : null;
-    return NextResponse.json({ client, days, ...calls, versions: store?.versions ?? [], agent: agentOut, agentLlmDefault: AGENT_LLM_DEFAULT, defaultVoiceId: DEFAULT_VOICE_ID,
+    return NextResponse.json({ client, days, callList: calls, versions: store?.versions ?? [], agent: agentOut, agentLlmDefault: AGENT_LLM_DEFAULT, defaultVoiceId: DEFAULT_VOICE_ID,
       calendar, calendarLink, bookings: (bookings ?? []).slice(0, 20), serviceAccount: serviceAccountEmail() });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
