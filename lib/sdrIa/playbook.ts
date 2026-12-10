@@ -1,3 +1,4 @@
+import type Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase";
 import { callClaude } from "@/lib/claude";
 import { loadIcpContent } from "@/lib/icpStore";
@@ -157,17 +158,27 @@ ${callsText}
 
 Entrega el libreto con la herramienta entregar_libreto.`;
 
-  const msg = await callClaude("sdr_ia_libreto", {
-    model: PLAYBOOK_MODEL,
-    max_tokens: 16_000,
-    system,
-    tools: [PLAYBOOK_TOOL],
-    tool_choice: { type: "tool", name: "entregar_libreto" },
-    messages: [{ role: "user", content: user }],
-  }, { clientId: opts.clientId, units: 1, metadata: { llamadas: calls.length } });
-
-  const block = msg.content.find((b) => b.type === "tool_use");
-  if (!block || block.type !== "tool_use") throw new Error("La IA no devolvió el libreto");
+  // Sonnet 5.5 no acepta tool_choice forzado ("tool"/"any"): se usa "auto" y,
+  // si termina sin llamar a la herramienta, se le pide una vez más.
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: user }];
+  let block: Anthropic.ToolUseBlock | undefined;
+  for (let round = 0; round < 2 && !block; round++) {
+    const msg = await callClaude("sdr_ia_libreto", {
+      model: PLAYBOOK_MODEL,
+      max_tokens: 16_000,
+      system,
+      tools: [PLAYBOOK_TOOL],
+      tool_choice: { type: "auto" },
+      messages,
+    }, { clientId: opts.clientId, units: round === 0 ? 1 : 0, metadata: { llamadas: calls.length, ronda: round + 1 } });
+    if (msg.stop_reason === "refusal") throw new Error("La IA no pudo generar el libreto");
+    block = msg.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === "entregar_libreto");
+    if (!block) {
+      messages.push({ role: "assistant", content: msg.content.length ? msg.content : "…" });
+      messages.push({ role: "user", content: "Entrega ahora el libreto completo llamando a la herramienta entregar_libreto." });
+    }
+  }
+  if (!block) throw new Error("La IA no devolvió el libreto");
   const p = block.input as Playbook;
   return {
     id: `v${Date.now()}`,
