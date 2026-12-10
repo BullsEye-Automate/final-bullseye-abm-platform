@@ -8,6 +8,8 @@
 //   POST  /v1/convai/twilio/outbound-call   { agent_id, agent_phone_number_id, to_number }
 //   POST  /v1/convai/sip-trunk/outbound-call (mismo cuerpo)
 //   GET   /v1/convai/conversation/get-signed-url?agent_id= → { signed_url } (conversación en el navegador)
+import { DYNAMIC_VARIABLE_DEFAULTS } from "@/lib/sdrIa/playbook";
+
 const BASE = "https://api.elevenlabs.io";
 
 export function elevenConfigured(): boolean {
@@ -69,6 +71,9 @@ function conversationConfig(s: AgentSpec) {
       first_message: s.firstMessage,
       language: "es",
       prompt: { prompt: s.prompt, llm: s.llm },
+      // Valores por defecto de {{nombre}}, {{empresa}} y {{cargo}}: sin ellos una
+      // conversación que no los mande fallaría
+      dynamic_variables: { dynamic_variable_placeholders: DYNAMIC_VARIABLE_DEFAULTS },
     },
     tts: { voice_id: s.voiceId, model_id: "eleven_v4_turbo" },
     turn: { turn_timeout: 7 },
