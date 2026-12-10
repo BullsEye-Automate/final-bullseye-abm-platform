@@ -2,7 +2,7 @@ import { hsFetchWithRetry, hsHeaders } from "@/lib/hubspot";
 import { batchAssociations, batchRead } from "@/lib/radarAbm/server/hubspot";
 import { hubspotTokenFor, loadClientSettings } from "@/lib/radarAbm/server/store";
 import { readMasterPeople, resolveSdr } from "@/lib/respuestasLemlist/directory";
-import { ownerIdFor } from "./ficha";
+import { ownerIdFor, similarOwners } from "./ficha";
 import type { SdrSlice } from "./types";
 
 // Dashboard SDR → «Mi día» (27-nov-2026, etapa 1 de «trabajar desde la app»):
@@ -18,7 +18,8 @@ export type DayTask = {
   ctHs: string | null; ctn: string | null;   // contacto
   title: string; body: string; due: string | null; type: string | null;
 };
-export type DayTasks = { at: string; tasks: DayTask[]; errors: string[]; noOwner: string[] };
+export type NoOwnerInfo = { label: string; email: string | null; name: string; total: number; similar: { name: string; email: string | null }[] };
+export type DayTasks = { at: string; tasks: DayTask[]; errors: string[]; noOwner: string[]; noOwnerInfo?: NoOwnerInfo[] };
 
 const HS = "https://api.hubapi.com";
 const DAY = 86_400_000;
@@ -37,7 +38,7 @@ export async function myTasks(slice: SdrSlice): Promise<DayTasks> {
     g.clients.push(c);
     groups.set(k, g);
   }
-  const out: DayTasks = { at: new Date().toISOString(), tasks: [], errors: [], noOwner: [] };
+  const out: DayTasks = { at: new Date().toISOString(), tasks: [], errors: [], noOwner: [], noOwnerInfo: [] };
   const now = Date.now();
   for (const g of groups.values()) {
     const label = g.token ? g.clients.join(", ") : "HubSpot de BullsEye";
@@ -51,7 +52,12 @@ export async function myTasks(slice: SdrSlice): Promise<DayTasks> {
           : `${label}: no se pudo leer la lista de usuarios de HubSpot (${msg.slice(0, 120)}).`);
         continue;
       }
-      if (!owner) { out.noOwner.push(label); continue; }
+      if (!owner) {
+        out.noOwner.push(label);
+        const sim = await similarOwners(slice.name, email, g.token).catch(() => ({ total: 0, similar: [] }));
+        out.noOwnerInfo!.push({ label, email, name: slice.name, ...sim });
+        continue;
+      }
       const res = await hsFetchWithRetry(`${HS}/crm/v3/objects/tasks/search`, {
         method: "POST", headers: hsHeaders(g.token),
         body: JSON.stringify({
