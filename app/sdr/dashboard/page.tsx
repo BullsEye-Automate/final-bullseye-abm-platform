@@ -120,7 +120,35 @@ export default function DashboardSdrPage() {
   const openSdr = (key: string) => { setView((v) => (v === "listas" || v === "dia" ? v : "sdr")); setClient(""); setSdr(key); load(key, false, month); window.scrollTo({ top: 0 }); };
   const changeMonth = (m: string) => { setMonth(m); load(sdr, false, m); };
 
-  const slice = data?.sdr ?? null;
+  // Status de cada contacto = «Asignación BullsEye por llamar - <cliente>»
+  // leído en vivo de HubSpot (2-dic-2026, pedido de BullsEye: el informe de
+  // Pulso podía traer un status inferido por actividad o atrasado). Se aplica
+  // sobre el informe apenas llega; si falla, queda el de Pulso.
+  const [ctLive, setCtLive] = useState<{ sdr: string; at: string; statuses: Record<string, Record<string, string>>; errors: [string, string][] } | null>(null);
+  const liveKey = data?.sdr ? `${data.sdr.key}|${data.month ?? ""}` : "";
+  useEffect(() => {
+    if (!liveKey) return;
+    const key = liveKey.split("|")[0];
+    let alive = true;
+    fetch(`/api/sdr/dashboard/vivo?sdr=${encodeURIComponent(key)}&contactos=status`)
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); return j as { at: string; statuses: Record<string, Record<string, string>>; errors: Record<string, string> }; })
+      .then((j) => { if (alive) setCtLive({ sdr: key, at: j.at, statuses: j.statuses ?? {}, errors: Object.entries(j.errors ?? {}) }); })
+      .catch((e) => { if (alive) setCtLive({ sdr: key, at: "", statuses: {}, errors: [["", (e as Error).message]] }); });
+    return () => { alive = false; };
+  }, [liveKey]);
+
+  const slice = useMemo(() => {
+    const s = data?.sdr ?? null;
+    if (!s || !ctLive || ctLive.sdr !== s.key) return s;
+    let changed = false;
+    const contacts = s.contacts.map((x) => {
+      const st = ctLive.statuses[x.c]?.[x.hs];
+      if (!st || st === x.st) return x;
+      changed = true;
+      return { ...x, st };
+    });
+    return changed ? { ...s, contacts } : s;
+  }, [data, ctLive]);
   const today = data?.today ?? new Date().toISOString().slice(0, 10);
   const curMonth = today.slice(0, 7);
   const selMonth = data?.month ?? curMonth;
@@ -139,11 +167,11 @@ export default function DashboardSdrPage() {
     fcReady: !!data?.fcReady,
     canBill: !!data?.me.canBill,
     onFc: (id, v) => setData((d) => (d && d.sdr ? { ...d, sdr: { ...d.sdr, meetings: d.sdr.meetings.map((m) => (m.id === id ? { ...m, fc: v ? 1 : undefined } : m)) } } : d)),
-    onSaved: (type, c, hs, st) => setData((d) => (d && d.sdr ? { ...d, sdr: {
+    onSaved: (type, c, hs, st) => { if (type === "contact") setCtLive((v) => (v ? { ...v, statuses: { ...v.statuses, [c]: { ...(v.statuses[c] ?? {}), [hs]: st } } } : v)); setData((d) => (d && d.sdr ? { ...d, sdr: {
       ...d.sdr,
       companies: type === "company" ? d.sdr.companies.map((x) => (x.c === c && x.hs === hs ? { ...x, st } : x)) : d.sdr.companies,
       contacts: type === "contact" ? d.sdr.contacts.map((x) => (x.c === c && x.hs === hs ? { ...x, st } : x)) : d.sdr.contacts,
-    } } : d)),
+    } } : d)); },
   };
   const monthName = MONTHS_L[Number(selMonth.slice(5, 7)) - 1] + (selMonth.slice(0, 4) !== curMonth.slice(0, 4) ? ` ${selMonth.slice(0, 4)}` : "");
 
@@ -219,6 +247,9 @@ export default function DashboardSdrPage() {
         </div>
       )}
 
+      {slice && ctLive?.sdr === slice.key && ctLive.errors.length > 0 && (view === "sdr" || view === "listas") && (
+        <div className="text-xs text-warning-fg">No se pudo leer en vivo el status de asignación de los contactos{ctLive.errors.map(([c, e]) => ` · ${c ? `${c}: ` : ""}${e}`).join("")}. Ahí se muestra el del informe de Pulso.</div>
+      )}
       {data && pastMonth && (view === "sdr" || view === "celula") && (
         <div className="flex items-center gap-2 text-sm p-3 rounded-lg bg-warning-bg text-warning-fg border border-warning-bg">
           <IconCalendarEvent size={16} className="shrink-0" />
@@ -1620,7 +1651,7 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
           <button type="button" onClick={loadTasks} disabled={tLoading} className="text-xs px-2.5 py-1.5 rounded-lg border hover:bg-black/5 flex items-center gap-1 disabled:opacity-50">{tLoading ? <IconLoader2 size={12} className="animate-spin" /> : <IconRefresh size={12} />} Releer HubSpot</button>
         </div>
         {tErr && <p className="text-sm text-danger-fg">{tErr}</p>}
-        {tasks?.noOwner.length ? <p className="text-xs text-warning-fg">No encontramos tu usuario en: {tasks.noOwner.join("; ")}. Ahí no se pueden leer tus seguimientos.</p> : null}
+        {tasks?.noOwner.length ? <p className="text-xs text-warning-fg">No encontramos tu usuario en: {tasks.noOwner.join("; ")}. Ahí no se pueden leer tus seguimientos: tu usuario de HubSpot de ese cliente debe tener tu correo de BullsEye (o tu nombre como en la Maestra). Si no tienes usuario, el cliente debe crearlo.</p> : null}
         {tasks?.errors.length ? <p className="text-xs text-danger-fg">No se pudo leer: {tasks.errors.join("; ")}</p> : null}
         {tLoading && !tasks && <p className="text-sm text-ink-muted flex items-center gap-2"><IconLoader2 size={14} className="animate-spin" /> Leyendo tus tareas en HubSpot…</p>}
         {tasks && !visible.length && <p className="text-sm text-ink-muted">Sin seguimientos pendientes entre hace 60 días y los próximos 7. Agéndalos desde la ficha de cada empresa.</p>}
