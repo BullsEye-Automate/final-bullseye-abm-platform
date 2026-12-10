@@ -7,6 +7,7 @@
 //   GET   /v1/convai/phone-numbers          → números importados (Twilio / SIP)
 //   POST  /v1/convai/twilio/outbound-call   { agent_id, agent_phone_number_id, to_number }
 //   POST  /v1/convai/sip-trunk/outbound-call (mismo cuerpo)
+//   GET   /v1/convai/conversation/get-signed-url?agent_id= → { signed_url } (conversación en el navegador)
 const BASE = "https://api.elevenlabs.io";
 
 export function elevenConfigured(): boolean {
@@ -114,4 +115,12 @@ export async function outboundCall(agentId: string, phone: ElPhone, toNumber: st
   });
   if (d.success === false) throw new Error(d.message || "ElevenLabs no pudo iniciar la llamada");
   return { conversationId: d.conversation_id ?? null, message: d.message ?? "Llamada iniciada" };
+}
+
+// URL firmada (vence en minutos) para conversar con el agente desde el
+// navegador sin exponer la llave de ElevenLabs.
+export async function signedUrl(agentId: string): Promise<string> {
+  const d = await el<{ signed_url?: string }>(`/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agentId)}`);
+  if (!d.signed_url) throw new Error("ElevenLabs no devolvió la URL de la conversación");
+  return d.signed_url;
 }
