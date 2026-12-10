@@ -1206,6 +1206,7 @@ function modalReq(id){
   ${r.adjunto?`<div class="card" style="padding:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span class="kic">${ic('upload',15)}</span><div style="flex:1;min-width:180px"><b>${esc(r.adjunto.nombre)}</b><div class="muted" style="font-size:12.5px">${fmt(r.adjunto.filas)} filas · ${fmt(r.adjunto.columnas)} columnas${r.adjunto.recortado?` · recortado de ${fmt(r.adjunto.totalOriginal)} filas`:''}${r.adjunto.quitadasPorHistorial?` · se quitaron ${fmt(r.adjunto.quitadasPorHistorial)} ya trabajadas`:''}</div></div><button class="btn sm" id="adj-csv">Descargar CSV</button><button class="btn sm" id="adj-xlsx">Descargar Excel</button></div>`:''}
   ${isAdmin&&r.estado==='revision'?`<div class="card" style="padding:14px;background:var(--r-soft);display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="flex:1;min-width:200px">Consumo alto: esta solicitud espera tu aprobación.</b><button class="btn danger" id="rq-rech">Rechazar</button><button class="btn pri" id="rq-apr">Aprobar y enviar a la cola</button></div>`:''}
   <div id="rq-res"></div>
+  ${r.tipo==='Listado de empresas'&&(r.resultadoCount||r.estado==='lista')?'<div id="rq-prop"></div>':''}
   ${r.estado==='lista'&&(mine||isAdmin||(r.email&&r.email===myKey()))?(r.evaluacion?`<div class="card" style="padding:12px 14px"><b>Evaluación:</b> <span class="pill ${({si:'g',parcial:'y',no:'r'})[r.evaluacion.valor]}">${({si:'Me sirvió',parcial:'Me sirvió en parte',no:'No me sirvió'})[r.evaluacion.valor]}</span>${r.evaluacion.comentario?` <span class="muted">${esc(r.evaluacion.comentario)}</span>`:''}</div>`:`<div class="card" style="padding:14px;display:grid;gap:10px"><b>¿Te sirvió esta entrega?</b><textarea id="ev-c" maxlength="600" placeholder="Opcional: qué faltó o qué estuvo bien" style="width:100%;border:1px solid var(--border);border-radius:10px;padding:9px 11px;background:var(--surface);color:var(--text);font:inherit;min-height:60px"></textarea><div class="actions"><button class="btn sm" data-eval="si">Me sirvió</button><button class="btn sm" data-eval="parcial">En parte</button><button class="btn sm danger" data-eval="no">No me sirvió</button></div></div>`):''}
   <div class="mact">`;
   if(isAdmin)h+=`<label class="muted" style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-right:auto">Estado <select id="rq-est">${Object.entries(ESTADOS).map(([k,v])=>`<option value="${k}" ${r.estado===k?'selected':''}>${v.t}</option>`).join('')}</select></label>`;
@@ -1214,6 +1215,7 @@ function modalReq(id){
   h+=`<button class="btn" data-act="close">Cerrar</button></div>`;
   openModal(h,true);
   if(r.resultadoCount||r.estado==='lista')loadResult(r);
+  if($('#rq-prop'))paintPropose(r);
   document.querySelectorAll('[data-eval]').forEach(b=>b.addEventListener('click',async ev=>{ev.stopPropagation();const v=b.dataset.eval;const c=$('#ev-c')?$('#ev-c').value.trim():'';if(v!=='si'&&!c){toast('Cuéntanos brevemente qué faltó.',true);$('#ev-c').focus();return}
     const ok=await write(()=>db.doc('solicitudes/'+r.id).update({evaluacion:{valor:v,comentario:c,fecha:new Date().toISOString()},actualizado:new Date().toISOString()}),'Gracias por evaluar la entrega');if(ok)closeModal()}));
   const getAdj=async()=>{const rows=[];let cols=[];for(let i=0;i<(r.adjunto.partes||1);i++){const sn=await db.doc(`adjuntos/${r.id}-${i}`).get();if(sn.exists){const d=sn.data();cols=d.columnas||cols;rows.push(...(d.filas||[]))}}return{cols,rows}};
@@ -1225,6 +1227,45 @@ function modalReq(id){
   const rch=$('#rq-rech');if(rch)rch.addEventListener('click',async()=>{if(rch.dataset.sure!=='1'){rch.dataset.sure='1';rch.textContent='Sí, rechazar';return}const ok=await write(()=>db.doc('solicitudes/'+r.id).update({estado:'cancelada',notaEntrega:'Rechazada por consumo alto. Conversa con tu líder para acotarla.',actualizado:new Date().toISOString()}),'Solicitud rechazada');if(ok)closeModal()});
   const est=$('#rq-est');if(est)est.addEventListener('change',async()=>{const v=est.value;const now=new Date().toISOString();const patch={estado:v,actualizado:now};if(v==='lista'&&!r.entregado)patch.entregado=now;await write(()=>db.doc('solicitudes/'+r.id).update(patch),'Estado actualizado')});
   const c=$('#rq-cancel');if(c)c.addEventListener('click',async()=>{if(c.dataset.sure!=='1'){c.dataset.sure='1';c.textContent='Sí, cancelar';return}const ok=await write(()=>db.doc('solicitudes/'+r.id).update({estado:'cancelada',actualizado:new Date().toISOString()}),'Solicitud cancelada');if(ok)closeModal()});
+}
+/* Proponer al cliente (dic-2026): las empresas de un «Listado de empresas» pasan como propuesta de BullsEye a Pulso ABM → Cuentas objetivo → Pendientes de aprobación. Vista previa con la revisión de ya trabajadas; el envío va por tandas de 30. API /api/centro/solicitudes/proponer */
+const PROP_EST={nueva:['g','Nueva'],revisar:['y','Por revisar'],bloqueada:['n','Ya trabajada / excluida'],en_wishlist:['n','Ya en Pulso ABM']};
+function paintPropose(r){
+  const box=$('#rq-prop');if(!box)return;const p=r.propuestaCliente;
+  box.innerHTML=`<div class="card" style="padding:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>Proponer al cliente en Pulso ABM</b><div class="muted" style="font-size:12.5px;margin-top:2px">${p&&p.enviadas?`Ya se propusieron ${fmt(p.enviadas)} empresas${p.ultima?` · última vez ${niceDate(p.ultima.at)} (${esc(p.ultima.por)})`:''}. `:''}Las empresas elegidas le llegan al cliente como propuesta para aprobar o rechazar, ordenadas por fit.</div></div><button class="btn pri" id="pp-open">Revisar y proponer</button></div>`;
+  $('#pp-open').addEventListener('click',()=>loadPropose(r));
+}
+async function loadPropose(r){
+  const box=$('#rq-prop');if(!box)return;
+  box.innerHTML='<div class="card" style="padding:14px"><div class="muted" style="display:flex;gap:8px;align-items:center"><span class="spin"></span> Revisando las empresas contra la wishlist, las exclusiones y lo ya trabajado del cliente…</div></div>';
+  let j;try{const res=await fetch('/api/centro/solicitudes/proponer?id='+encodeURIComponent(r.id),{credentials:'same-origin'});j=await res.json().catch(()=>({}));if(!res.ok)throw new Error(j.error||'No se pudo revisar')}catch(e){if($('#rq-prop'))box.innerHTML=`<div class="card" style="padding:14px"><p class="err-text" style="margin:0">${esc(e.message)}</p></div>`;return}
+  if(!$('#rq-prop'))return;
+  const s=j.resumen,rows=j.filas||[];
+  const sel=new Set(rows.filter(x=>x.estado==='nueva').map(x=>x.idx));
+  const ok=x=>x.estado==='nueva'||x.estado==='revisar';
+  box.innerHTML=`<div class="card" style="padding:14px;display:grid;gap:10px"><div><b>Proponer a ${esc(j.cliente)}</b><div class="muted" style="font-size:12.5px;margin-top:2px">${fmt(s.nuevas)} nuevas · ${fmt(s.revisar)} por revisar · ${fmt(s.bloqueadas)} ya trabajadas o excluidas · ${fmt(s.enWishlist)} ya en Pulso ABM. Las «por revisar» van sin marcar: márcalas solo si confirmaste que no se trabajan. Se envían solo las de calce ${j.minFit}% o más con el ICP.</div></div>
+  ${j.puede?'':'<p class="err-text" style="margin:0">Solo las prospectoras y la líder de prospección pueden proponer empresas al cliente.</p>'}
+  <div class="cx-table" style="max-height:340px"><table><thead><tr><th><input type="checkbox" id="pp-all" aria-label="Todas"></th><th>Empresa</th><th>Estado</th><th>Calce ICP</th><th>Sitio web</th><th>Detalle</th></tr></thead><tbody>${rows.map(x=>{const e=PROP_EST[x.estado]||PROP_EST.bloqueada;return `<tr><td><input type="checkbox" data-pp="${x.idx}" ${sel.has(x.idx)?'checked':''} ${ok(x)&&j.puede?'':'disabled'}></td><td class="l"><b>${esc(x.empresa)}</b>${x.pais?`<div class="rt-sub">${esc(x.pais)}${x.industria?' · '+esc(x.industria):''}</div>`:''}</td><td><span class="pill ${e[0]}">${e[1]}</span></td><td>${x.fit!=null?x.fit+'%':'<span class="muted">Se calcula al enviar</span>'}</td><td>${x.web?esc(String(x.web).replace(/^https?:\/\/(www\.)?/,'').replace(/\/$/,'')):'<span class="muted">–</span>'}</td><td title="${esc(x.motivo||x.porque)}" style="max-width:280px;white-space:normal;font-size:12px">${esc((x.motivo||x.porque||'').slice(0,160))}</td></tr>`}).join('')}</tbody></table></div>
+  <label class="muted" style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="pp-low"> Enviar también las de calce bajo (menos de ${j.minFit}%)</label>
+  <p class="muted" id="pp-msg" style="margin:0;font-size:13px"></p>
+  <div class="actions"><button class="btn ghost sm" id="pp-cancel">Cancelar</button><button class="btn pri" id="pp-send" ${j.puede?'':'disabled'}>Proponer ${fmt(sel.size)} al cliente</button></div></div>`;
+  const upd=()=>{const b=$('#pp-send');if(b)b.textContent=`Proponer ${fmt(sel.size)} al cliente`};
+  box.querySelectorAll('[data-pp]').forEach(c=>c.addEventListener('change',()=>{const i=+c.dataset.pp;c.checked?sel.add(i):sel.delete(i);upd()}));
+  $('#pp-all').addEventListener('change',e=>{box.querySelectorAll('[data-pp]:not(:disabled)').forEach(c=>{c.checked=e.target.checked;const i=+c.dataset.pp;c.checked?sel.add(i):sel.delete(i)});upd()});
+  $('#pp-cancel').addEventListener('click',()=>paintPropose(r));
+  $('#pp-send').addEventListener('click',async()=>{
+    if(!sel.size){toast('Marca al menos una empresa.',true);return}
+    const b=$('#pp-send');if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=`Confirmar: proponer ${fmt(sel.size)} a ${j.cliente}`;return}
+    b.disabled=true;const ids=[...sel],low=$('#pp-low').checked,msg=$('#pp-msg');let env=0;const omit=[];
+    for(let i=0;i<ids.length;i+=30){
+      msg.textContent=`Enviando ${fmt(Math.min(i+30,ids.length))} de ${fmt(ids.length)}… (calculando el fit de las que no lo traen)`;
+      try{const res=await fetch('/api/centro/solicitudes/proponer',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({id:r.id,idxs:ids.slice(i,i+30),includeLowFit:low})});const o=await res.json().catch(()=>({}));if(!res.ok)throw new Error(o.error||'No se pudo enviar');env+=(o.enviadas||[]).length;omit.push(...(o.omitidas||[]))}
+      catch(e){omit.push({empresa:`Tanda ${i/30+1}`,motivo:e.message});break}
+    }
+    toast(env?`${fmt(env)} empresas propuestas a ${j.cliente}. Las verá en Pulso ABM → Cuentas objetivo.`:'No se envió ninguna empresa.',!env);
+    await loadPropose(r);
+    const m=$('#pp-msg');if(m)m.innerHTML=`<b>${fmt(env)} propuestas enviadas.</b>${omit.length?` ${fmt(omit.length)} no se enviaron: `+omit.slice(0,12).map(x=>`${esc(x.empresa)} (${esc(x.motivo)})`).join(' · ')+(omit.length>12?'…':''):''}`;
+  });
 }
 async function loadResult(r){
   const box=$('#rq-res');if(!box||!db)return;box.innerHTML='<div class="muted" style="display:flex;gap:8px;align-items:center"><span class="spin"></span> Cargando resultado…</div>';
