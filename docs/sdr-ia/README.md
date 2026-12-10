@@ -33,6 +33,14 @@ El agente suena natural y humano en el tono, pero **nunca dice ser una persona**
 - Números: el chileno (SIP, «Cote») **solo recibe**; el +1 775 (Twilio, «weCAD US») sí llama → sirve para probar, no para prospectos chilenos (baja contestación).
 - Agentes antiguos de 2025 sin uso: BullsEye Agent, Nisum, weCAD4You, Fintual Test, Jaime - Omnitok, test, Support agent.
 
+## Objetivo de la llamada y agenda real (10-dic-2026, pedido de jkarmy@)
+
+- **Objetivo:** agendar una reunión de 20–30 min con quien recibe en el cliente (Simplex: Mario Ojeda) «para contarle un poco más sobre cómo podemos ayudar a su empresa», **sin presionar**: se ofrece tras 2–3 respuestas que muestran calce y se insiste a lo más una vez.
+- **Agenda real = Google Calendar compartido** (decisión de jkarmy@): el cliente comparte su calendario con la cuenta de servicio de BullsEye (`client_email` de `GOOGLE_SERVICE_ACCOUNT_JSON`) con permiso «Hacer cambios en eventos». Sin delegación de dominio. Requiere la Google Calendar API habilitada en el proyecto de la cuenta de servicio.
+- **Laboratorio → «4. Agenda del cliente»:** correo del calendario, quién recibe, copia, link fijo de la reunión, duración, horario (por defecto 9–18) y días hábiles ofrecidos; «Probar» lee los horarios libres; «Conectar agenda al agente» crea en ElevenLabs el secreto y las herramientas webhook `consultar_disponibilidad` / `agendar_reunion`, las suma al agente (sin quitar las que tiene) y agrega al prompt el bloque «Agenda real de <quien recibe>» entre `<!-- agenda:inicio -->` y `<!-- agenda:fin -->` (quita la línea antigua «no tienes acceso a la agenda»). «Actualizar agente» mantiene el bloque y las herramientas si la agenda está conectada.
+- **Webhooks** (`/api/sdr-ia/tools/disponibilidad` y `/agendar`, `?client_id=`): públicos en `middleware.ts` porque validan `x-sdr-ia-key` = clave que genera la app (`sdr_ia:tool_secret`) y que ElevenLabs guarda como secreto; sin ella, 404. Disponibilidad: días hábiles de Chile desde mañana (nunca el mismo día), 10 min de margen con cada evento, propone dos (una de mañana y una de tarde, en días distintos) + otras por día; acepta `dia` y `franja`. Agendar: vuelve a revisar que el horario siga libre (si no, `ocupado` + opciones nuevas), crea el evento en el calendario **sin invitados** (Google no deja a una cuenta de servicio invitar sin delegación) con los datos del prospecto en la descripción, y manda la invitación al prospecto por correo con `.ics` (Resend, remitente `SDR_IA_MAIL_FROM` → `CELULAS_ALERTS_FROM`, copia y respuestas a quien recibe). El correo dice que la coordinó un asistente de IA.
+- Guardado: `sdr_ia:calendar:<cliente>` (configuración), `sdr_ia:calendar_link:<cliente>` (ids del secreto y herramientas), `sdr_ia:bookings:<cliente>` (últimas 100 reuniones agendadas; el laboratorio muestra las 20 últimas). Código en `lib/sdrIa/calendar.ts` y `lib/sdrIa/calendarTools.ts`; pruebas en `tests/sdrIa/`.
+
 ## Pendientes / próximos pasos
 
 1. Probar a Camila (navegador o «Llamarme ahora») y afinar velocidad, calidez y entonación con lo que diga jkarmy@.
@@ -40,4 +48,5 @@ El agente suena natural y humano en el tono, pero **nunca dice ser una persona**
 3. Generar un libreto nuevo en el portal (ya sale en chileno) antes de volver a usar «Actualizar agente».
 4. Pruebas automáticas en ElevenLabs antes de llamar prospectos: «¿eres un robot?», «no me llames», prospecto molesto, no es la persona, pide precio.
 5. Número chileno con llamada saliente (Twilio o habilitar salida en el SIP).
-6. Etapa siguiente para llamar prospectos: lista de contactos, horarios, registro en HubSpot, agendamiento real y paso a humano.
+6. Etapa siguiente para llamar prospectos: lista de contactos, horarios, registro en HubSpot (y de la reunión agendada en la planilla de reuniones) y paso a humano.
+7. Que Mario comparta su Google Calendar con la cuenta de servicio y conectar la agenda desde el laboratorio.

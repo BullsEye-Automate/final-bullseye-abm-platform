@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import BrowserTest from "./BrowserTest";
+import AgendaSection, { type Booking, type CalendarCfg, type CalendarLink } from "./AgendaSection";
 import { IconLoader2, IconRobot, IconPhoneCall, IconRefresh, IconExternalLink, IconLock } from "@tabler/icons-react";
 
 // Laboratorio SDR IA (dic-2026, privado de Cote Karmy): 1) elegir las mejores
@@ -76,6 +77,11 @@ export default function SdrIaPage() {
   const [testName, setTestName] = useState("Cote");
   const [testCompany, setTestCompany] = useState("");
   const [testTitle, setTestTitle] = useState("Gerente de Marketing Digital");
+  // Agenda del cliente
+  const [calendar, setCalendar] = useState<CalendarCfg | null>(null);
+  const [calendarLink, setCalendarLink] = useState<CalendarLink | null>(null);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [serviceAccount, setServiceAccount] = useState<string | null>(null);
 
   const client = clients.find((c) => c.id === clientId);
   const version = versions.find((v) => v.id === verId) ?? versions[0];
@@ -102,6 +108,8 @@ export default function SdrIaPage() {
       setVerId(j.versions?.[0]?.id ?? "");
       setAgent(j.agent ?? null);
       setLlmDefault(j.agentLlmDefault ?? "claude-haiku-5-5");
+      setCalendar(j.calendar ?? null); setCalendarLink(j.calendarLink ?? null);
+      setBookings(j.bookings ?? []); setServiceAccount(j.serviceAccount ?? null);
       if (j.agent) { setVoiceId(j.agent.voiceId); setAgentName(j.agent.agentName); setLlm(j.agent.llm); }
       else if (j.defaultVoiceId) setVoiceId(j.defaultVoiceId);
       // Preselección: hasta 8 con puntaje ≥ 80 o que agendaron
@@ -369,6 +377,12 @@ export default function SdrIaPage() {
             </div>
           )}
         </section>
+      )}
+
+      {/* 4. Agenda del cliente */}
+      {clientId && (
+        <AgendaSection clientId={clientId} clientName={client?.name ?? ""} hasAgent={!!agent} serviceAccount={serviceAccount}
+          calendar={calendar} link={calendarLink} bookings={bookings} />
       )}
     </div>
   );

@@ -31,6 +31,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/test-debug", // endpoint de diagnóstico
   "/api/auth/gmail/callback",      // callback OAuth Google — Google redirige sin sesión
   "/api/centro/mcp",          // conector MCP del Centro de prospección — valida CENTRO_MCP_SECRET en la URL
+  "/api/sdr-ia/tools",        // herramientas del agente SDR IA en ElevenLabs — validan x-sdr-ia-key (sdr_ia:tool_secret)
 ];
 
 function isPublicPath(pathname: string, method: string): boolean {

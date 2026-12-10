@@ -148,3 +148,69 @@ export async function signedUrl(agentId: string): Promise<string> {
   if (!d.signed_url) throw new Error("ElevenLabs no devolvió la URL de la conversación");
   return d.signed_url;
 }
+
+// ── Herramientas webhook (agenda real del cliente) ─────────────────────────
+//   POST  /v1/convai/secrets  { type: "new", name, value } → { secret_id }
+//   POST  /v1/convai/tools    { tool_config }              → { id }
+//   PATCH /v1/convai/tools/{id} { tool_config }
+//   tool_ids del agente en conversation_config.agent.prompt.tool_ids
+export async function createSecret(name: string, value: string): Promise<string> {
+  const d = await el<{ secret_id?: string }>(`/v1/convai/secrets`, { method: "POST", body: JSON.stringify({ type: "new", name, value }) });
+  if (!d.secret_id) throw new Error("ElevenLabs no devolvió el id del secreto");
+  return d.secret_id;
+}
+
+export type WebhookToolSpec = {
+  name: string;
+  description: string;
+  url: string;
+  secretId: string;
+  body: { properties: Record<string, { type: string; description: string }>; required: string[] };
+  timeoutSecs?: number;
+};
+
+function toolConfig(t: WebhookToolSpec) {
+  return {
+    type: "webhook",
+    name: t.name,
+    description: t.description,
+    response_timeout_secs: t.timeoutSecs ?? 20,
+    api_schema: {
+      url: t.url,
+      method: "POST",
+      request_headers: { "x-sdr-ia-key": { secret_id: t.secretId } },
+      request_body_schema: { type: "object", description: "Datos para la herramienta", properties: t.body.properties, required: t.body.required },
+    },
+  };
+}
+
+// Crea la herramienta o, si ya existe (id guardado), la actualiza
+export async function upsertWebhookTool(t: WebhookToolSpec, existingId?: string | null): Promise<string> {
+  if (existingId) {
+    try {
+      await el(`/v1/convai/tools/${encodeURIComponent(existingId)}`, { method: "PATCH", body: JSON.stringify({ tool_config: toolConfig(t) }) });
+      return existingId;
+    } catch (e) {
+      if (!/ElevenLabs 404/.test((e as Error).message)) throw e;
+    }
+  }
+  const d = await el<{ id?: string }>(`/v1/convai/tools`, { method: "POST", body: JSON.stringify({ tool_config: toolConfig(t) }) });
+  if (!d.id) throw new Error("ElevenLabs no devolvió el id de la herramienta");
+  return d.id;
+}
+
+// Suma herramientas al agente sin quitar las que ya tiene y, si se pide,
+// reescribe el texto del prompt (se parte del prompt vivo de ElevenLabs).
+export async function attachToolsToAgent(agentId: string, toolIds: string[], rewritePrompt?: (prompt: string) => string): Promise<void> {
+  const d = await el<{ conversation_config?: { agent?: { prompt?: Record<string, any> } } }>(`/v1/convai/agents/${encodeURIComponent(agentId)}`);
+  const live = { ...(d.conversation_config?.agent?.prompt ?? {}) };
+  const current: string[] = Array.isArray(live.tool_ids) ? live.tool_ids : [];
+  // ElevenLabs rechaza `tools` (formato antiguo) junto con `tool_ids`
+  delete live.tools;
+  const prompt: Record<string, any> = { ...live, tool_ids: Array.from(new Set([...current, ...toolIds])) };
+  if (rewritePrompt && typeof live.prompt === "string") prompt.prompt = rewritePrompt(live.prompt);
+  await el(`/v1/convai/agents/${encodeURIComponent(agentId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ conversation_config: { agent: { prompt } } }),
+  });
+}
