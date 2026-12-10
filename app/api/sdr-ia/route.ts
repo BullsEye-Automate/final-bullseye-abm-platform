@@ -1,0 +1,145 @@
+import { NextRequest, NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabase";
+import { currentUserEmail } from "@/lib/academiaSdr/server/client";
+import { canUseSdrIa } from "@/lib/sdrIa/access";
+import { listClientCalls } from "@/lib/sdrIa/calls";
+import { readKey, writeKey } from "@/lib/sdrIa/store";
+import { AGENT_LLM_DEFAULT, agentFirstMessage, agentPrompt, FIXED_RULES, generatePlaybook, type Playbook, type PlaybookVersion } from "@/lib/sdrIa/playbook";
+import { createAgent, elevenConfigured, listPhoneNumbers, listVoices, outboundCall, updateAgent } from "@/lib/sdrIa/elevenlabs";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+// Laboratorio SDR IA (dic-2026): solo las personas de lib/sdrIa/access.ts.
+// Al resto se le responde 404 para no revelar que el módulo existe.
+// GET ?check=1                 → { allowed } (menú)
+// GET                          → clientes con números de Allo (Simplex por defecto)
+// GET ?client_id=&days=&fresh= → llamadas con puntaje, libretos y agente
+// POST { action, client_id, … }:
+//   generate   { callIds, notes }            → nueva versión del libreto
+//   save       { versionId, system_prompt, first_message } → edición manual
+//   voices     { search }                    → voces de ElevenLabs
+//   phones                                   → números de ElevenLabs
+//   sync_agent { versionId, voiceId, agentName, llm } → crea o actualiza el agente
+//   test_call  { phoneId, toNumber, contactName, company }       → el agente llama a ese número
+
+type AgentLink = { agentId: string; voiceId: string; agentName: string; llm: string; versionId: string; syncedAt: string; syncedBy: string };
+type Store = { versions: PlaybookVersion[] };
+
+const notFound = () => NextResponse.json({ error: "No encontrado" }, { status: 404 });
+const pbKey = (id: string) => `sdr_ia:playbook:${id}`;
+const agKey = (id: string) => `sdr_ia:agent:${id}`;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function clientById(id: unknown): Promise<{ id: string; name: string } | null> {
+  if (typeof id !== "string" || !UUID_RE.test(id)) return null;
+  const { data } = await supabaseAdmin().from("clients").select("id, name").eq("id", id).maybeSingle();
+  return (data as { id: string; name: string } | null) ?? null;
+}
+
+export async function GET(req: NextRequest) {
+  const email = await currentUserEmail();
+  const allowed = canUseSdrIa(email);
+  const sp = req.nextUrl.searchParams;
+  if (sp.get("check") === "1") return NextResponse.json({ allowed });
+  if (!allowed) return notFound();
+
+  try {
+    const clientId = sp.get("client_id");
+    if (!clientId) {
+      const db = supabaseAdmin();
+      const { data: nums } = await db.from("client_allo_numbers").select("client_id");
+      const ids = Array.from(new Set((nums ?? []).map((r: { client_id: string }) => r.client_id)));
+      const { data: cl } = ids.length ? await db.from("clients").select("id, name").in("id", ids).order("name") : { data: [] };
+      const clients = (cl ?? []) as { id: string; name: string }[];
+      const simplex = clients.find((c) => c.name.toLowerCase().includes("simplex"));
+      return NextResponse.json({ clients, defaultClientId: simplex?.id ?? clients[0]?.id ?? null, elevenConfigured: elevenConfigured(), fixedRules: FIXED_RULES });
+    }
+    const client = await clientById(clientId);
+    if (!client) return NextResponse.json({ error: "Cliente no válido" }, { status: 400 });
+    const days = Math.min(Math.max(Number(sp.get("days")) || 90, 14), 180);
+    const [calls, store, agent] = await Promise.all([
+      listClientCalls(client.id, days, sp.get("fresh") === "1"),
+      readKey<Store>(pbKey(client.id)),
+      readKey<AgentLink>(agKey(client.id)),
+    ]);
+    return NextResponse.json({ client, days, ...calls, versions: store?.versions ?? [], agent, agentLlmDefault: AGENT_LLM_DEFAULT });
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const email = await currentUserEmail();
+  if (!canUseSdrIa(email)) return notFound();
+  const body = await req.json().catch(() => ({}));
+  try {
+    const action = String(body.action ?? "");
+    if (action === "voices") return NextResponse.json({ voices: await listVoices(String(body.search ?? "")) });
+    if (action === "phones") return NextResponse.json({ phones: await listPhoneNumbers() });
+
+    const client = await clientById(body.client_id);
+    if (!client) return NextResponse.json({ error: "Cliente no válido" }, { status: 400 });
+    const store: Store = (await readKey<Store>(pbKey(client.id))) ?? { versions: [] };
+
+    if (action === "generate") {
+      const callIds = (Array.isArray(body.callIds) ? body.callIds : []).map(String).filter(Boolean).slice(0, 12);
+      if (callIds.length < 2) return NextResponse.json({ error: "Elige al menos 2 llamadas" }, { status: 400 });
+      const v = await generatePlaybook({ clientId: client.id, clientName: client.name, callIds, notes: String(body.notes ?? "").slice(0, 4000), by: email! });
+      store.versions = [v, ...store.versions].slice(0, 20);
+      await writeKey(pbKey(client.id), store);
+      return NextResponse.json({ version: v, versions: store.versions });
+    }
+
+    if (action === "save") {
+      const v = store.versions.find((x) => x.id === body.versionId);
+      if (!v) return NextResponse.json({ error: "Versión no encontrada" }, { status: 404 });
+      const p: Playbook = { ...v.playbook };
+      if (typeof body.system_prompt === "string") p.system_prompt = body.system_prompt.slice(0, 40_000);
+      if (typeof body.first_message === "string") p.first_message = body.first_message.slice(0, 1000);
+      v.playbook = p;
+      v.editedAt = new Date().toISOString();
+      await writeKey(pbKey(client.id), store);
+      return NextResponse.json({ versions: store.versions });
+    }
+
+    if (action === "sync_agent") {
+      const v = store.versions.find((x) => x.id === body.versionId);
+      if (!v) return NextResponse.json({ error: "Versión no encontrada" }, { status: 404 });
+      const voiceId = String(body.voiceId ?? "").trim();
+      if (!voiceId) return NextResponse.json({ error: "Elige una voz" }, { status: 400 });
+      const agentName = String(body.agentName ?? "").trim().slice(0, 40) || "Camila";
+      const llm = String(body.llm ?? "").trim() || AGENT_LLM_DEFAULT;
+      const spec = {
+        name: `SDR IA · ${client.name}`,
+        prompt: agentPrompt(v.playbook, client.name, agentName),
+        firstMessage: agentFirstMessage(v.playbook, client.name, agentName),
+        voiceId,
+        llm,
+      };
+      const prev = await readKey<AgentLink>(agKey(client.id));
+      let agentId = prev?.agentId;
+      if (agentId) await updateAgent(agentId, spec);
+      else agentId = await createAgent(spec);
+      const link: AgentLink = { agentId, voiceId, agentName, llm, versionId: v.id, syncedAt: new Date().toISOString(), syncedBy: email! };
+      await writeKey(agKey(client.id), link);
+      return NextResponse.json({ agent: link, created: !prev?.agentId });
+    }
+
+    if (action === "test_call") {
+      const agent = await readKey<AgentLink>(agKey(client.id));
+      if (!agent) return NextResponse.json({ error: "Primero publica el agente en ElevenLabs" }, { status: 400 });
+      const to = String(body.toNumber ?? "").replace(/[^\d+]/g, "");
+      if (!/^\+\d{8,15}$/.test(to)) return NextResponse.json({ error: "Número en formato internacional, ej. +56912345678" }, { status: 400 });
+      const phone = (await listPhoneNumbers()).find((p) => p.id === body.phoneId);
+      if (!phone) return NextResponse.json({ error: "Elige el número de ElevenLabs desde el que llama el agente" }, { status: 400 });
+      const nombre = String(body.contactName ?? "").trim().slice(0, 60) || "Cote";
+      const r = await outboundCall(agent.agentId, phone, to, { nombre, empresa: String(body.company ?? "").trim().slice(0, 80) || "tu empresa" });
+      return NextResponse.json(r);
+    }
+
+    return NextResponse.json({ error: "Acción no válida" }, { status: 400 });
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+  }
+}

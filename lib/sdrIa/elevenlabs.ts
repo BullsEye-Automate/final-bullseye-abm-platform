@@ -1,0 +1,114 @@
+// Cliente server-side de ElevenLabs Agents (Conversational AI) para el
+// laboratorio SDR IA. Llave en ELEVENLABS_API_KEY (Vercel), header xi-api-key.
+// Endpoints (docs de la API, dic-2026):
+//   POST  /v1/convai/agents/create          → { agent_id }
+//   PATCH /v1/convai/agents/{agent_id}      → agente completo
+//   GET   /v2/voices?search=&language=&page_size=
+//   GET   /v1/convai/phone-numbers          → números importados (Twilio / SIP)
+//   POST  /v1/convai/twilio/outbound-call   { agent_id, agent_phone_number_id, to_number }
+//   POST  /v1/convai/sip-trunk/outbound-call (mismo cuerpo)
+const BASE = "https://api.elevenlabs.io";
+
+export function elevenConfigured(): boolean {
+  return !!process.env.ELEVENLABS_API_KEY?.trim();
+}
+
+async function el<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const key = process.env.ELEVENLABS_API_KEY?.trim();
+  if (!key) throw new Error("Falta ELEVENLABS_API_KEY en Vercel (ElevenLabs → Settings → API keys).");
+  const res = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers: { "xi-api-key": key, "Content-Type": "application/json", ...(init.headers ?? {}) },
+    cache: "no-store",
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let detail = text.slice(0, 400);
+    try { const j = JSON.parse(text); detail = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail ?? j).slice(0, 400); } catch { /* texto plano */ }
+    throw new Error(`ElevenLabs ${res.status}: ${detail}`);
+  }
+  return (text ? JSON.parse(text) : {}) as T;
+}
+
+export type ElVoice = { voice_id: string; name: string; accent: string | null; gender: string | null; category: string | null; preview_url: string | null; spanish: boolean };
+
+// Voces de la cuenta y de la biblioteca con español verificado (latinoamericano primero)
+export async function listVoices(search = ""): Promise<ElVoice[]> {
+  const q = new URLSearchParams({ page_size: "100", include_total_count: "false" });
+  if (search) q.set("search", search);
+  const d = await el<{ voices: any[] }>(`/v2/voices?${q}`);
+  const voices: ElVoice[] = (d.voices ?? []).map((v) => {
+    const langs: { language?: string; accent?: string }[] = Array.isArray(v.verified_languages) ? v.verified_languages : [];
+    const es = langs.find((l) => (l.language ?? "").toLowerCase().startsWith("es"));
+    return {
+      voice_id: v.voice_id,
+      name: v.name ?? v.voice_id,
+      accent: es?.accent ?? v.labels?.accent ?? null,
+      gender: v.labels?.gender ?? null,
+      category: v.category ?? null,
+      preview_url: v.preview_url ?? null,
+      spanish: !!es || /spanish|español|latin|chile|mexic/i.test(`${v.labels?.language ?? ""} ${v.labels?.accent ?? ""} ${v.name ?? ""}`),
+    };
+  });
+  return voices.sort((a, b) => Number(b.spanish) - Number(a.spanish) || a.name.localeCompare(b.name));
+}
+
+export type AgentSpec = {
+  name: string;
+  prompt: string;
+  firstMessage: string;
+  voiceId: string;
+  llm: string;
+  maxDurationSeconds?: number;
+};
+
+function conversationConfig(s: AgentSpec) {
+  return {
+    agent: {
+      first_message: s.firstMessage,
+      language: "es",
+      prompt: { prompt: s.prompt, llm: s.llm },
+    },
+    tts: { voice_id: s.voiceId, model_id: "eleven_v4_turbo" },
+    turn: { turn_timeout: 7 },
+    conversation: { max_duration_seconds: s.maxDurationSeconds ?? 600 },
+  };
+}
+
+export async function createAgent(s: AgentSpec): Promise<string> {
+  const d = await el<{ agent_id: string }>(`/v1/convai/agents/create`, {
+    method: "POST",
+    body: JSON.stringify({ name: s.name, tags: ["bullseye", "sdr-ia"], conversation_config: conversationConfig(s) }),
+  });
+  if (!d.agent_id) throw new Error("ElevenLabs no devolvió el id del agente");
+  return d.agent_id;
+}
+
+export async function updateAgent(agentId: string, s: AgentSpec): Promise<void> {
+  await el(`/v1/convai/agents/${encodeURIComponent(agentId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name: s.name, conversation_config: conversationConfig(s) }),
+  });
+}
+
+export type ElPhone = { id: string; number: string; label: string; provider: string };
+
+export async function listPhoneNumbers(): Promise<ElPhone[]> {
+  const d = await el<any>(`/v1/convai/phone-numbers`);
+  const arr: any[] = Array.isArray(d) ? d : d.phone_numbers ?? [];
+  return arr.map((p) => ({ id: p.phone_number_id ?? p.id, number: p.phone_number ?? "", label: p.label ?? "", provider: p.provider ?? "twilio" }));
+}
+
+// Llamada de prueba saliente: el agente llama al número indicado
+export async function outboundCall(agentId: string, phone: ElPhone, toNumber: string, dynamicVariables: Record<string, string> = {}): Promise<{ conversationId: string | null; message: string }> {
+  const path = phone.provider === "sip_trunk" ? "/v1/convai/sip-trunk/outbound-call" : "/v1/convai/twilio/outbound-call";
+  const d = await el<{ success?: boolean; message?: string; conversation_id?: string | null }>(path, {
+    method: "POST",
+    body: JSON.stringify({
+      agent_id: agentId, agent_phone_number_id: phone.id, to_number: toNumber,
+      conversation_initiation_client_data: { dynamic_variables: dynamicVariables },
+    }),
+  });
+  if (d.success === false) throw new Error(d.message || "ElevenLabs no pudo iniciar la llamada");
+  return { conversationId: d.conversation_id ?? null, message: d.message ?? "Llamada iniciada" };
+}
