@@ -155,7 +155,7 @@ export default function SdrIaPage() {
     const j = await api({ action: "phones" });
     setPhones(j.phones);
     if (j.phones[0]) setPhoneId(j.phones[0].id);
-    if (!j.phones.length) setOkMsg("Aún no hay números en ElevenLabs: importa uno (Twilio o SIP) en ElevenLabs → Agents → Phone numbers.");
+    if (!j.phones.length) setOkMsg("No hay números de ElevenLabs que puedan llamar hacia afuera: importa uno (Twilio o SIP con salida) en ElevenLabs → Agents → Phone numbers.");
   });
   const testCall = () => run("call", async () => {
     const j = await api({ action: "test_call", client_id: clientId, phoneId, toNumber, contactName: testName, company: testCompany });
