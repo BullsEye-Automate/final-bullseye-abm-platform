@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import BrowserTest from "./BrowserTest";
 import { IconLoader2, IconRobot, IconPhoneCall, IconRefresh, IconExternalLink, IconLock } from "@tabler/icons-react";
 
 // Laboratorio SDR IA (dic-2026, privado de Cote Karmy): 1) elegir las mejores
@@ -328,6 +329,14 @@ export default function SdrIaPage() {
             )}
             {agent && <span className="text-xs text-ink-muted">Publicado {atCL(agent.syncedAt)} · versión {versions.find((v) => v.id === agent.versionId) ? atCL(versions.find((v) => v.id === agent.versionId)!.at) : agent.versionId}</span>}
           </div>
+
+          {agent && (
+            <div className="border-t pt-4 space-y-3">
+              <div className="label">Probar en el navegador</div>
+              <p className="text-xs text-ink-muted">Conversa con el agente usando el micrófono del computador, sin número de teléfono. Te saluda con el nombre y la empresa de abajo («Te llamará» y «Empresa ficticia»). Suena algo mejor que por teléfono.</p>
+              <BrowserTest clientId={clientId} contactName={testName} company={testCompany} />
+            </div>
+          )}
 
           {agent && (
             <div className="border-t pt-4 space-y-3">

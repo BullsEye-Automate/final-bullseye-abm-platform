@@ -5,7 +5,7 @@ import { canUseSdrIa } from "@/lib/sdrIa/access";
 import { listClientCalls } from "@/lib/sdrIa/calls";
 import { readKey, writeKey } from "@/lib/sdrIa/store";
 import { AGENT_LLM_DEFAULT, agentFirstMessage, agentPrompt, FIXED_RULES, generatePlaybook, type Playbook, type PlaybookVersion } from "@/lib/sdrIa/playbook";
-import { createAgent, elevenConfigured, listPhoneNumbers, listVoices, outboundCall, updateAgent } from "@/lib/sdrIa/elevenlabs";
+import { createAgent, elevenConfigured, listPhoneNumbers, listVoices, outboundCall, signedUrl, updateAgent } from "@/lib/sdrIa/elevenlabs";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -124,6 +124,12 @@ export async function POST(req: NextRequest) {
       const link: AgentLink = { agentId, voiceId, agentName, llm, versionId: v.id, syncedAt: new Date().toISOString(), syncedBy: email! };
       await writeKey(agKey(client.id), link);
       return NextResponse.json({ agent: link, created: !prev?.agentId });
+    }
+
+    if (action === "browser_session") {
+      const agent = await readKey<AgentLink>(agKey(client.id));
+      if (!agent) return NextResponse.json({ error: "Primero publica el agente en ElevenLabs" }, { status: 400 });
+      return NextResponse.json({ signedUrl: await signedUrl(agent.agentId) });
     }
 
     if (action === "test_call") {
