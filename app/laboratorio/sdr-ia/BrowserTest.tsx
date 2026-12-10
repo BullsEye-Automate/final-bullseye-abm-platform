@@ -10,7 +10,7 @@ import { IconMicrophone, IconPhoneOff, IconLoader2 } from "@tabler/icons-react";
 type Line = { role: "agent" | "user"; text: string };
 type Session = { endSession: () => Promise<void> };
 
-export default function BrowserTest({ clientId, contactName, company }: { clientId: string; contactName: string; company: string }) {
+export default function BrowserTest({ clientId, contactName, company, title }: { clientId: string; contactName: string; company: string; title: string }) {
   const [status, setStatus] = useState<"idle" | "connecting" | "connected">("idle");
   const [mode, setMode] = useState<"speaking" | "listening">("listening");
   const [lines, setLines] = useState<Line[]>([]);
@@ -37,7 +37,7 @@ export default function BrowserTest({ clientId, contactName, company }: { client
       const { Conversation } = await import("@elevenlabs/client");
       session.current = await Conversation.startSession({
         signedUrl: j.signedUrl,
-        dynamicVariables: { nombre: contactName.trim() || "Cote", empresa: company.trim() || "tu empresa" },
+        dynamicVariables: { nombre: contactName.trim() || "Cote", empresa: company.trim() || "tu empresa", cargo: title.trim() || "sin cargo conocido" },
         onConnect: () => setStatus("connected"),
         onDisconnect: () => { setStatus("idle"); session.current = null; },
         onError: (message: string) => setError(message),

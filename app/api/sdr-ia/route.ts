@@ -140,7 +140,12 @@ export async function POST(req: NextRequest) {
       const phone = (await listPhoneNumbers()).find((p) => p.id === body.phoneId);
       if (!phone) return NextResponse.json({ error: "Elige el número de ElevenLabs desde el que llama el agente" }, { status: 400 });
       const nombre = String(body.contactName ?? "").trim().slice(0, 60) || "Cote";
-      const r = await outboundCall(agent.agentId, phone, to, { nombre, empresa: String(body.company ?? "").trim().slice(0, 80) || "tu empresa" });
+      const r = await outboundCall(agent.agentId, phone, to, {
+        nombre,
+        empresa: String(body.company ?? "").trim().slice(0, 80) || "tu empresa",
+        // Cargo del prospecto: el agente adapta la apertura y las preguntas a su rol
+        cargo: String(body.title ?? "").trim().slice(0, 120) || "sin cargo conocido",
+      });
       return NextResponse.json(r);
     }
 
