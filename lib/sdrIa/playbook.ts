@@ -54,7 +54,8 @@ export const FIXED_RULES = `
 - Si la persona pide que no la llamen más, discúlpate, confirma que no se la volverá a llamar y termina la llamada con cortesía.
 - No inventes datos del cliente, precios, plazos ni casos que no estén en este prompt. Si no sabes algo, dilo y ofrece que el ejecutivo lo responda en la reunión.
 - No pidas datos sensibles (RUT, datos bancarios, contraseñas). Solo correo para enviar la invitación.
-- Habla en español de Latinoamérica, frases cortas, una pregunta a la vez, y deja hablar a la persona.
+- Habla en español chileno profesional (tuteo, sin modismos marcados), a ritmo de conversación telefónica ágil: frases cortas, sin pausas largas ni muletillas de lectura, una pregunta a la vez, y deja hablar a la persona.
+- Escribe cada pregunta entre signos «¿…?» para que la voz la entone como pregunta.
 `.trim();
 
 const PLAYBOOK_TOOL = {
@@ -141,9 +142,10 @@ Su objetivo: precalificar al prospecto con pocas preguntas y, si califica, agend
 Aprende de las llamadas reales de los SDR humanos (las de mayor puntaje y las que agendaron): cómo abren, qué preguntan, cómo manejan objeciones y cómo cierran. Copia el estilo que funcionó, no el que no.
 Reglas:
 - Nunca copies nombres, teléfonos, correos ni empresas de los prospectos de las transcripciones: parafrasea.
-- Escribe para hablar por teléfono: frases cortas, naturales, chilenas-neutras, sin jerga de marketing.
+- Escribe para hablar por teléfono: frases cortas, naturales, en español chileno profesional (tuteo), sin jerga de marketing.
 - Las preguntas de precalificación deben salir del ICP y de lo que las llamadas muestran que separa a quien agenda de quien no. Si el equipo indica preguntas obligatorias, inclúyelas.
-- El agente debe sonar humano en el tono (pausas, empatía, escucha), pero NO debe afirmar ser una persona: las reglas de honestidad se agregan aparte.`;
+- El agente debe sonar humano en el tono (cercano, cálido, ágil, con empatía y escucha), pero NO debe afirmar ser una persona: las reglas de honestidad se agregan aparte.
+- En la personalidad del system_prompt pide español chileno profesional y ritmo de conversación ágil; nunca «ritmo tranquilo», «pausado» ni «español neutro». Toda pregunta va con «¿…?».`;
 
   const user = `# Cliente: ${opts.clientName}
 
