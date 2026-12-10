@@ -5,7 +5,7 @@ import { canUseSdrIa } from "@/lib/sdrIa/access";
 import { listClientCalls } from "@/lib/sdrIa/calls";
 import { readKey, writeKey } from "@/lib/sdrIa/store";
 import { AGENT_LLM_DEFAULT, agentFirstMessage, agentPrompt, FIXED_RULES, generatePlaybook, type Playbook, type PlaybookVersion } from "@/lib/sdrIa/playbook";
-import { createAgent, elevenConfigured, listPhoneNumbers, listVoices, outboundCall, signedUrl, updateAgent } from "@/lib/sdrIa/elevenlabs";
+import { createAgent, DEFAULT_VOICE_ID, elevenConfigured, listPhoneNumbers, listVoices, liveAgentVoice, outboundCall, signedUrl, updateAgent } from "@/lib/sdrIa/elevenlabs";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -63,7 +63,11 @@ export async function GET(req: NextRequest) {
       readKey<Store>(pbKey(client.id)),
       readKey<AgentLink>(agKey(client.id)),
     ]);
-    return NextResponse.json({ client, days, ...calls, versions: store?.versions ?? [], agent, agentLlmDefault: AGENT_LLM_DEFAULT });
+    // La voz se cambia a veces directo en ElevenLabs: el laboratorio muestra la
+    // que está viva para que «Actualizar agente» no vuelva a una anterior
+    const liveVoice = agent && elevenConfigured() ? await liveAgentVoice(agent.agentId) : null;
+    const agentOut = agent ? { ...agent, voiceId: liveVoice || agent.voiceId } : null;
+    return NextResponse.json({ client, days, ...calls, versions: store?.versions ?? [], agent: agentOut, agentLlmDefault: AGENT_LLM_DEFAULT, defaultVoiceId: DEFAULT_VOICE_ID });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }

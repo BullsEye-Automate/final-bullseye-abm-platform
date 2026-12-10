@@ -103,6 +103,7 @@ export default function SdrIaPage() {
       setAgent(j.agent ?? null);
       setLlmDefault(j.agentLlmDefault ?? "claude-haiku-5-5");
       if (j.agent) { setVoiceId(j.agent.voiceId); setAgentName(j.agent.agentName); setLlm(j.agent.llm); }
+      else if (j.defaultVoiceId) setVoiceId(j.defaultVoiceId);
       // Preselección: hasta 8 con puntaje ≥ 80 o que agendaron
       const pre = (j.calls as Call[]).filter((c) => (c.score ?? 0) >= 80 || c.meeting).slice(0, 8).map((c) => c.id);
       setSelected(new Set(pre));

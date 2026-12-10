@@ -56,6 +56,14 @@ export async function listVoices(search = ""): Promise<ElVoice[]> {
   return voices.sort((a, b) => Number(b.spanish) - Number(a.spanish) || a.name.localeCompare(b.name));
 }
 
+// Voz del agente elegida por jkarmy@ (10-dic-2026): «Catalina – Español Chileno»
+// de la biblioteca de ElevenLabs (locutora chilena real que publicó su voz para
+// este uso). Las voces diseñadas con IA sonaban a doblaje neutro.
+export const DEFAULT_VOICE_ID = process.env.SDR_IA_VOICE_ID || "6Gr4AVmTax1pMJO0lHRK";
+// Ajustes de voz que se mandan siempre al crear o actualizar el agente
+// (más rápido que lo normal; ElevenLabs no permite pasar de 1,2)
+export const VOICE_SETTINGS = { speed: 1.15, stability: 0.4, similarity_boost: 0.8 };
+
 export type AgentSpec = {
   name: string;
   prompt: string;
@@ -75,7 +83,7 @@ function conversationConfig(s: AgentSpec) {
       // conversación que no los mande fallaría
       dynamic_variables: { dynamic_variable_placeholders: DYNAMIC_VARIABLE_DEFAULTS },
     },
-    tts: { voice_id: s.voiceId, model_id: "eleven_v4_turbo" },
+    tts: { voice_id: s.voiceId, model_id: "eleven_v4_turbo", ...VOICE_SETTINGS },
     turn: { turn_timeout: 7 },
     conversation: { max_duration_seconds: s.maxDurationSeconds ?? 600 },
   };
@@ -95,6 +103,17 @@ export async function updateAgent(agentId: string, s: AgentSpec): Promise<void> 
     method: "PATCH",
     body: JSON.stringify({ name: s.name, conversation_config: conversationConfig(s) }),
   });
+}
+
+// Voz con que habla hoy el agente en ElevenLabs (puede haberse cambiado allá)
+export async function liveAgentVoice(agentId: string): Promise<string | null> {
+  try {
+    const d = await el<{ conversation_config?: { tts?: { voice_id?: string } } }>(`/v1/convai/agents/${encodeURIComponent(agentId)}`);
+    return d.conversation_config?.tts?.voice_id ?? null;
+  } catch (e) {
+    console.warn("[sdr-ia] No se pudo leer la voz del agente:", (e as Error).message);
+    return null;
+  }
 }
 
 export type ElPhone = { id: string; number: string; label: string; provider: string };

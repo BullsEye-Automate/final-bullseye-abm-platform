@@ -175,6 +175,7 @@ Apertura (obligatoria, acordada con BullsEye):
 - El primer mensaje es siempre «${FIRST_MESSAGE}» (solo confirma que habla con la persona).
 - Cuando confirma, el agente dice de corrido: «${OPENING_TEMPLATE}». La propuesta de valor va en UNA frase simple, lo que el cliente logra para empresas como la del prospecto. Ejemplo aprobado para Simplex: «${OPENING_EXAMPLE}».
 - Si las llamadas reales muestran una buena forma de presentar la propuesta, úsala dentro de esa estructura.
+- En el paso 2 del system_prompt escribe la apertura completa entre comillas y ordena al agente decirla TEXTUAL, palabra por palabra, sin resumirla: las muletillas («Mira, muy cortito», «una empresa que se llama», «donde básicamente») van a propósito para sonar natural (el modelo de voz tiende a quitarlas). Lo único que el agente puede cambiar es el área de la última pregunta, según el cargo. Tampoco debe repetir el nombre con tono de pregunta.
 Personalización por cargo (obligatoria): en la sección «## Personalización por cargo» del system_prompt arma, desde los cargos del ICP y del buyer persona, de 4 a 8 grupos de roles (ej. Marketing, CRM / Email, E-commerce, Growth / Performance, Trade Marketing, gerencia general, según lo que venda el cliente). Para cada grupo: cargos típicos (en español e inglés), el área en palabras simples para la apertura, el beneficio de ${opts.clientName} que más le importa y la pregunta con que conviene partir. Cierra con qué hacer si el cargo no es del área.`;
 
   const user = `# Cliente: ${opts.clientName}
