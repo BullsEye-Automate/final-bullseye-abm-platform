@@ -340,8 +340,9 @@ async function hsWrite(url: string, method: string, token: string | undefined, b
 
 const normName = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
 // Usuario de HubSpot: por correo y, si no calza, por nombre (cruce con el valor de la propiedad SDR)
-export async function ownerIdFor(o: { emails: (string | null)[]; names: (string | null)[] }, token?: string): Promise<string | null> {
-  const owners = await fetchHSOwners(token).catch(() => []);
+// strict = si HubSpot no deja listar usuarios (falta permiso del token), lanza el error en vez de responder «no encontrado»
+export async function ownerIdFor(o: { emails: (string | null)[]; names: (string | null)[] }, token?: string, strict = false): Promise<string | null> {
+  const owners = await fetchHSOwners(token).catch((e) => { if (strict) throw e; return []; });
   for (const e of o.emails) {
     if (!e) continue;
     const hit = owners.find((x) => (x.email ?? "").toLowerCase() === e.trim().toLowerCase());
@@ -357,6 +358,18 @@ export async function ownerIdFor(o: { emails: (string | null)[]; names: (string 
     if (pre.length === 1) return pre[0].id;
   }
   return null;
+}
+
+// Diagnóstico cuando no se encuentra al SDR: usuarios activos del HubSpot cuyo
+// nombre o correo comparte el nombre o un apellido con el SDR (solo nombre y correo)
+export async function similarOwners(name: string | null, email: string | null, token?: string): Promise<{ total: number; similar: { name: string; email: string | null }[] }> {
+  const owners = await fetchHSOwners(token).catch(() => []);
+  const words = new Set([...(name ? normName(name).split(" ") : []), ...(email ? normName(email.split("@")[0].replace(/[._-]/g, " ")).split(" ") : [])].filter((w) => w.length >= 4));
+  const similar = owners.filter((x) => {
+    const f = normName(`${x.firstName ?? ""} ${x.lastName ?? ""} ${(x.email ?? "").split("@")[0].replace(/[._-]/g, " ")}`).split(" ");
+    return f.some((w) => words.has(w));
+  }).slice(0, 8).map((x) => ({ name: `${x.firstName ?? ""} ${x.lastName ?? ""}`.trim() || "(sin nombre)", email: x.email ?? null }));
+  return { total: owners.length, similar };
 }
 
 // SDR de la empresa ("SDR - <cliente>") → correo de la Maestra
