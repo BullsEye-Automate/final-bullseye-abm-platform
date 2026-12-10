@@ -79,6 +79,7 @@ export const AI_PROCESSES = {
   // ── SDR ──────────────────────────────────────────────────────────────────
   sdr_llamadas_hubspot:     { ...SDR_LLAMADAS, grupo: "P22", retirar: true, functionName: "hubspot_calls_analyze", descripcion: "Análisis de llamadas HubSpot (antiguo)" },
   sdr_resumen_reunion:      { area: "SDR", dueno: "ihincapie", keyName: "sdr-resumen-reunion-ihincapie", envVar: "ANTHROPIC_KEY_SDR_RESUMEN", grupo: "P05", unidad: "reunión", functionName: "formulario_reunion_resumen", descripcion: "Resumen de reunión para WhatsApp (con búsqueda web)" },
+  sdr_ia_libreto:           { area: "SDR", dueno: "jkarmy", keyName: "sdr-laboratorio-jkarmy", envVar: "ANTHROPIC_KEY_SDR_LAB", grupo: "P25", unidad: "libreto", functionName: "sdr_ia_libreto", descripcion: "Laboratorio jkarmy: libretos" },
   sdr_respuestas_lemlist:   { area: "SDR", dueno: "amadriz", keyName: "sdr-respuestas-lemlist-amadriz", envVar: "ANTHROPIC_KEY_SDR_RESPUESTAS", grupo: "P11", unidad: "respuesta", functionName: "lemlist_reply_classify", descripcion: "Clasificación de respuestas de Lemlist" },
 
   // ── Reporting ────────────────────────────────────────────────────────────
