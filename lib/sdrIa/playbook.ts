@@ -48,7 +48,32 @@ export type PlaybookVersion = {
 // ElevenLabs (no dependen de lo que escriba la IA ni de la edición manual).
 // Decisión del 10-dic-2026: el agente suena natural, pero nunca niega ser una
 // IA si se lo preguntan, y respeta a quien no quiere ser llamado.
+// Apertura acordada con jkarmy@ (10-dic-2026, piloto Simplex): el agente
+// parte con «¿Aló? ¿Hablo con…?» y, cuando confirman, se presenta, dice la
+// propuesta en una frase y confirma el área según el cargo del prospecto.
+export const FIRST_MESSAGE = "¿Aló? ¿Hablo con {{nombre}}?";
+export const OPENING_TEMPLATE =
+  "Hola {{nombre}}, gracias por contestar. Mira, muy cortito: te llamo desde una empresa que se llama {cliente}, donde básicamente <propuesta de valor en una frase>. Y según entiendo, tú estás a cargo de <área según el cargo> en tu empresa, ¿cierto?";
+// Ejemplo real aprobado (Simplex), para que la IA imite el tono y el largo
+const OPENING_EXAMPLE =
+  "Hola {{nombre}}, gracias por contestar. Mira, muy cortito: te llamo desde una empresa que se llama Simplex, donde básicamente ayudamos a empresas B2C que usan CRM y hacen muchas campañas a convertir más, usando inteligencia artificial para crear las piezas y los contenidos personalizados. Y según entiendo, tú estás a cargo de marketing digital en tu empresa, ¿cierto?";
+// Variables que recibe el agente en cada llamada (y sus valores por defecto en
+// ElevenLabs, para que una conversación sin ellas no falle)
+export const DYNAMIC_VARIABLE_DEFAULTS = { nombre: "Cote", empresa: "tu empresa", cargo: "sin cargo conocido" };
+
 export const FIXED_RULES = `
+## Cómo suenas (habla, no leas)
+- Habla como se habla por teléfono en Chile, no como un texto: frases cortas, nada de oraciones largas ni perfectas.
+- Usa conectores naturales al empezar o reaccionar: "ya", "ya, perfecto", "mira", "oye", "ah, buena", "claro, claro", "te cuento". Varíalos; no repitas el mismo dos veces seguidas.
+- Reacciona breve antes de preguntar ("Ah, ok. ¿Y cuántas…?"), en vez de frases formales tipo "Muchas gracias por la información".
+- No enumeres ni digas "en primer lugar". Evita palabras de texto escrito: "asimismo", "en ese sentido", "cabe destacar", "le comento que", "estimado".
+
+## Uso del cargo del prospecto
+- Cargo según nuestra base: «{{cargo}}» (empresa: {{empresa}}). Puede venir en inglés, abreviado o desactualizado: interprétalo tú, no lo leas tal cual y no lo des por seguro.
+- En la apertura nombra el área de su cargo en palabras simples ("estás a cargo de CRM", "ves e-commerce", "lideras growth") y confírmala con «¿cierto?». Si te corrige, cree lo que dice y ajusta. Si no hay cargo o no es del área, di el área principal a la que le vende {cliente} y, si no es su área, pide amablemente quién lo ve.
+- Según su rol elige el beneficio que destacas y la pregunta con que partes (ver «Personalización por cargo»). Con un cargo muy senior (gerente general, country manager) sé más breve, habla de resultados y ofrece sumar a alguien de su equipo a la reunión.
+- La apertura es la única vez que puedes decir más de 3 frases seguidas.
+
 ## Reglas obligatorias (no negociables)
 - Si la persona pregunta si hablas con un robot, una IA o una grabación, responde con la verdad: eres el asistente virtual de BullsEye que llama en nombre de {cliente}, y ofrece que un ejecutivo humano la contacte si lo prefiere. Nunca digas que eres una persona.
 - Si la persona pide que no la llamen más, discúlpate, confirma que no se la volverá a llamar y termina la llamada con cortesía.
@@ -94,8 +119,8 @@ const PLAYBOOK_TOOL = {
       derivar_a_humano: { type: "array", items: { type: "string" }, description: "Situaciones en que el agente debe ofrecer que un ejecutivo humano continúe." },
       cierre_agenda: { type: "string", description: "Cómo proponer la reunión y confirmar fecha, hora y correo." },
       mensaje_buzon: { type: "string", description: "Mensaje de buzón de voz de máx. 20 segundos." },
-      system_prompt: { type: "string", description: "Prompt completo del agente de voz en español, en Markdown (## Personalidad, ## Objetivo, ## Contexto del cliente, ## Flujo de la llamada, ## Preguntas de precalificación, ## Objeciones, ## Cierre, ## Cuándo derivar). Usa {cliente} y {nombre_agente} donde corresponda. Sin las reglas de honestidad (se agregan aparte)." },
-      first_message: { type: "string", description: "Primera frase del agente al contestar la persona (corta, natural, usa {{nombre}} para el nombre del contacto)." },
+      system_prompt: { type: "string", description: "Prompt completo del agente de voz en español, en Markdown (## Personalidad, ## Objetivo, ## Contexto del cliente, ## Flujo de la llamada, ## Personalización por cargo, ## Preguntas de precalificación, ## Objeciones, ## Cierre, ## Cuándo derivar). Usa {cliente} y {nombre_agente} donde corresponda; {{nombre}}, {{empresa}} y {{cargo}} son variables de cada llamada. El paso 1 del flujo es esperar la respuesta al primer mensaje («¿Aló? ¿Hablo con {{nombre}}?»); el paso 2 es la apertura con la estructura indicada, escrita completa para este cliente. Sin las reglas de estilo, de uso del cargo ni de honestidad (se agregan aparte)." },
+      first_message: { type: "string", description: `Primer mensaje del agente. Debe ser exactamente: ${FIRST_MESSAGE}` },
     },
     required: ["propuesta_valor", "perfil_objetivo", "aperturas", "preguntas", "criterios_reunion", "objeciones", "frases_que_funcionan", "errores_a_evitar", "derivar_a_humano", "cierre_agenda", "mensaje_buzon", "system_prompt", "first_message"],
   },
@@ -145,7 +170,12 @@ Reglas:
 - Escribe para hablar por teléfono: frases cortas, naturales, en español chileno profesional (tuteo), sin jerga de marketing.
 - Las preguntas de precalificación deben salir del ICP y de lo que las llamadas muestran que separa a quien agenda de quien no. Si el equipo indica preguntas obligatorias, inclúyelas.
 - El agente debe sonar humano en el tono (cercano, cálido, ágil, con empatía y escucha), pero NO debe afirmar ser una persona: las reglas de honestidad se agregan aparte.
-- En la personalidad del system_prompt pide español chileno profesional y ritmo de conversación ágil; nunca «ritmo tranquilo», «pausado» ni «español neutro». Toda pregunta va con «¿…?».`;
+- En la personalidad del system_prompt pide español chileno profesional y ritmo de conversación ágil; nunca «ritmo tranquilo», «pausado» ni «español neutro». Toda pregunta va con «¿…?».
+Apertura (obligatoria, acordada con BullsEye):
+- El primer mensaje es siempre «${FIRST_MESSAGE}» (solo confirma que habla con la persona).
+- Cuando confirma, el agente dice de corrido: «${OPENING_TEMPLATE}». La propuesta de valor va en UNA frase simple, lo que el cliente logra para empresas como la del prospecto. Ejemplo aprobado para Simplex: «${OPENING_EXAMPLE}».
+- Si las llamadas reales muestran una buena forma de presentar la propuesta, úsala dentro de esa estructura.
+Personalización por cargo (obligatoria): en la sección «## Personalización por cargo» del system_prompt arma, desde los cargos del ICP y del buyer persona, de 4 a 8 grupos de roles (ej. Marketing, CRM / Email, E-commerce, Growth / Performance, Trade Marketing, gerencia general, según lo que venda el cliente). Para cada grupo: cargos típicos (en español e inglés), el área en palabras simples para la apertura, el beneficio de ${opts.clientName} que más le importa y la pregunta con que conviene partir. Cierra con qué hacer si el cargo no es del área.`;
 
   const user = `# Cliente: ${opts.clientName}
 
@@ -182,6 +212,8 @@ Entrega el libreto con la herramienta entregar_libreto.`;
   }
   if (!block) throw new Error("La IA no devolvió el libreto");
   const p = block.input as Playbook;
+  // La apertura acordada no depende de lo que escriba la IA
+  p.first_message = FIRST_MESSAGE;
   return {
     id: `v${Date.now()}`,
     at: new Date().toISOString(),
