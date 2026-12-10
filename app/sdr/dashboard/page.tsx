@@ -1652,8 +1652,9 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
         </div>
         {tErr && <p className="text-sm text-danger-fg">{tErr}</p>}
         {tasks?.noOwner.length ? <p className="text-xs text-warning-fg">No encontramos tu usuario en: {tasks.noOwner.join("; ")}. Ahí no se pueden leer tus seguimientos: tu usuario de HubSpot de ese cliente debe tener tu correo de BullsEye (o tu nombre como en la Maestra). Si no tienes usuario, el cliente debe crearlo.</p> : null}
-        {tasks?.noOwnerInfo?.length ? <div className="space-y-1 text-xs text-muted">
-          {tasks.noOwnerInfo.map((i) => <p key={i.label}><b>{i.label}:</b> buscamos «{i.name}»{i.email ? ` con el correo ${i.email}` : " (sin correo en la Maestra)"} entre {i.total} usuarios activos. {i.similar.length ? <>Parecidos: {i.similar.map((x) => `${x.name}${x.email ? ` (${x.email})` : ""}`).join(" · ")}.</> : "Ninguno parecido: no tiene usuario activo en ese HubSpot."}</p>)}
+        {tasks?.byCompany?.length ? <p className="text-xs text-muted">En {tasks.byCompany.join("; ")} no tienes usuario propio en HubSpot (o entran con un usuario compartido): se muestran los seguimientos pendientes de tus empresas, de cualquier usuario.</p> : null}
+        {tasks?.noOwnerInfo?.filter((i) => !tasks.byCompany?.includes(i.label)).length ? <div className="space-y-1 text-xs text-muted">
+          {tasks.noOwnerInfo.filter((i) => !tasks.byCompany?.includes(i.label)).map((i) => <p key={i.label}><b>{i.label}:</b> buscamos «{i.name}»{i.email ? ` con el correo ${i.email}` : " (sin correo en la Maestra)"} entre {i.total} usuarios activos. {i.similar.length ? <>Parecidos: {i.similar.map((x) => `${x.name}${x.email ? ` (${x.email})` : ""}`).join(" · ")}.</> : "Ninguno parecido: no tiene usuario activo en ese HubSpot."}</p>)}
         </div> : null}
         {tasks?.errors.length ? <p className="text-xs text-danger-fg">No se pudo leer: {tasks.errors.join("; ")}</p> : null}
         {tLoading && !tasks && <p className="text-sm text-ink-muted flex items-center gap-2"><IconLoader2 size={14} className="animate-spin" /> Leyendo tus tareas en HubSpot…</p>}
