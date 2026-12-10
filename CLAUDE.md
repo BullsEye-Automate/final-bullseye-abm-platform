@@ -260,7 +260,7 @@ Pedido de BullsEye: vista **solo para Colomba (finanzas), Cote Karmy (CEO), Ingr
 
 ### Laboratorio privado (`/laboratorio/sdr-ia`, dic-2026)
 
-Módulo en construcción de jkarmy@, **solo visible para las personas de `lib/sdrIa/access.ts`** (por defecto solo jkarmy@; `SDR_IA_EMAILS` reemplaza la lista): menú con `gate: "sdrIa"`, la página y `/api/sdr-ia` responden 404 al resto. No ampliar el acceso ni mostrarlo en otras pantallas sin que lo pida jkarmy@. Código en `lib/sdrIa/`; guarda en `allo_response_cache` (`sdr_ia:*`, sin migración); proceso de IA `sdr_ia_libreto`; variable `ELEVENLABS_API_KEY`. **Decisiones, configuración de ElevenLabs y pendientes en `docs/sdr-ia/README.md`** (leerlo antes de trabajar en el laboratorio).
+Módulo en construcción de jkarmy@, **solo visible para las personas de `lib/sdrIa/access.ts`** (por defecto solo jkarmy@; `SDR_IA_EMAILS` reemplaza la lista): menú con `gate: "sdrIa"`, la página y `/api/sdr-ia` responden 404 al resto. No ampliar el acceso ni mostrarlo en otras pantallas sin que lo pida jkarmy@. Código en `lib/sdrIa/`; guarda en `allo_response_cache` (`sdr_ia:*`, sin migración); proceso de IA `sdr_ia_libreto`; variable `ELEVENLABS_API_KEY`. **Decisiones, configuración de ElevenLabs y pendientes en `docs/sdr-ia/README.md`** (leerlo antes de trabajar en el laboratorio). **Agenda real** (10-dic-2026): el cliente comparte su Google Calendar con la cuenta de servicio; el agente consulta horarios libres y agenda con las herramientas webhook `/api/sdr-ia/tools/*` (públicas en el middleware, validan `x-sdr-ia-key` = `sdr_ia:tool_secret`).
 
 ### Formulario de reuniones (`/sdr/formulario-reunion`, nov-2026)
 

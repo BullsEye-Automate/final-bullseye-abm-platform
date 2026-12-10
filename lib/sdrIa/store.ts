@@ -5,7 +5,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 // cada cliente.
 //   sdr_ia:playbook:<client_id> → { versions: PlaybookVersion[] } (últimas 20)
 //   sdr_ia:agent:<client_id>    → AgentLink
-//   sdr_ia:calls:<client_id>:<días>:<día> → llamadas con puntaje (6 h)
+//   sdr_ia:calls:v2:<client_id>:<días> → llamadas de Allo leídas (1 año; «Releer Allo» las renueva)
 const LONG_TTL = 5 * 365 * 86_400_000;
 
 export async function readKey<T>(key: string): Promise<T | null> {

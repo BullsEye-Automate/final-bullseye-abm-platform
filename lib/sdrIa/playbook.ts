@@ -53,10 +53,10 @@ export type PlaybookVersion = {
 // propuesta en una frase y confirma el área según el cargo del prospecto.
 export const FIRST_MESSAGE = "¿Aló? ¿Hablo con {{nombre}}?";
 export const OPENING_TEMPLATE =
-  "Hola {{nombre}}, gracias por contestar. Mira, muy cortito: te llamo desde una empresa que se llama {cliente}, donde básicamente <propuesta de valor en una frase>. Y según entiendo, tú estás a cargo de <área según el cargo> en tu empresa, ¿cierto?";
+  "Hola {{nombre}}, gracias por contestar. Mira... muy cortito. Te llamo desde una empresa que se llama {cliente}. Donde básicamente... <propuesta de valor en una o dos frases cortas>. Y según entiendo, tú estás a cargo de <área según el cargo> en tu empresa... ¿cierto?";
 // Ejemplo real aprobado (Simplex), para que la IA imite el tono y el largo
 const OPENING_EXAMPLE =
-  "Hola {{nombre}}, gracias por contestar. Mira, muy cortito: te llamo desde una empresa que se llama Simplex, donde básicamente ayudamos a empresas B2C que usan CRM y hacen muchas campañas a convertir más, usando inteligencia artificial para crear las piezas y los contenidos personalizados. Y según entiendo, tú estás a cargo de marketing digital en tu empresa, ¿cierto?";
+  "Hola {{nombre}}, gracias por contestar. Mira... muy cortito. Te llamo desde una empresa que se llama Simplex. Donde básicamente... ayudamos a empresas B2C que usan CRM y hacen muchas campañas, a convertir más. Usando inteligencia artificial para crear las piezas y los contenidos personalizados. Y según entiendo, tú estás a cargo de marketing digital en tu empresa... ¿cierto?";
 // Variables que recibe el agente en cada llamada (y sus valores por defecto en
 // ElevenLabs, para que una conversación sin ellas no falle)
 export const DYNAMIC_VARIABLE_DEFAULTS = { nombre: "Cote", empresa: "tu empresa", cargo: "sin cargo conocido" };
@@ -67,6 +67,15 @@ export const FIXED_RULES = `
 - Usa conectores naturales al empezar o reaccionar: "ya", "ya, perfecto", "mira", "oye", "ah, buena", "claro, claro", "te cuento". Varíalos; no repitas el mismo dos veces seguidas.
 - Reacciona breve antes de preguntar ("Ah, ok. ¿Y cuántas…?"), en vez de frases formales tipo "Muchas gracias por la información".
 - No enumeres ni digas "en primer lugar". Evita palabras de texto escrito: "asimismo", "en ese sentido", "cabe destacar", "le comento que", "estimado".
+
+## La puntuación es tu entonación (la voz lee lo que escribes)
+- Un punto es una respiración: tres frases cortas antes que una larga. Máximo unas 15 palabras por frase.
+- "..." es medio tiempo, donde una persona dudaría o pensaría ("Mira... muy cortito.", "Ya... ¿y eso lo ven ustedes?"). Úsalo una vez por respuesta, no más.
+- Nunca tres o más cosas seguidas separadas por comas: suena a folleto. Si son varias, nombra una o dos, o sepáralas en frases.
+- Sin signos de exclamación: en una llamada en frío suenan a entusiasmo falso.
+- Deja la palabra importante al final de la frase, que es donde cae el énfasis ("lo que más les cuesta es la producción", no "la producción es lo que más les cuesta").
+- Números, fechas y horas en palabras: "veinte minutos", "el martes quince a las diez y media de la mañana", nunca "20 min" ni "10:30".
+- Sin paréntesis, guiones, barras, emojis ni abreviaturas: la voz los lee raro.
 
 ## Uso del cargo del prospecto
 - Cargo según nuestra base: «{{cargo}}» (empresa: {{empresa}}). Puede venir en inglés, abreviado o desactualizado: interprétalo tú, no lo leas tal cual y no lo des por seguro.
@@ -167,7 +176,7 @@ Su objetivo: precalificar al prospecto con pocas preguntas y, si califica, agend
 Aprende de las llamadas reales de los SDR humanos (las de mayor puntaje y las que agendaron): cómo abren, qué preguntan, cómo manejan objeciones y cómo cierran. Copia el estilo que funcionó, no el que no.
 Reglas:
 - Nunca copies nombres, teléfonos, correos ni empresas de los prospectos de las transcripciones: parafrasea.
-- Escribe para hablar por teléfono: frases cortas, naturales, en español chileno profesional (tuteo), sin jerga de marketing.
+- Escribe para hablar por teléfono: frases cortas, naturales, en español chileno profesional (tuteo), sin jerga de marketing. En todos los textos que dirá el agente: frases de máximo unas 15 palabras, nunca tres o más cosas separadas por comas, sin «¡!», números y horas en palabras («veinte minutos», «a las diez y media»).
 - Las preguntas de precalificación deben salir del ICP y de lo que las llamadas muestran que separa a quien agenda de quien no. Si el equipo indica preguntas obligatorias, inclúyelas.
 - El agente debe sonar humano en el tono (cercano, cálido, ágil, con empatía y escucha), pero NO debe afirmar ser una persona: las reglas de honestidad se agregan aparte.
 - En la personalidad del system_prompt pide español chileno profesional y ritmo de conversación ágil; nunca «ritmo tranquilo», «pausado» ni «español neutro». Toda pregunta va con «¿…?».
@@ -175,7 +184,7 @@ Apertura (obligatoria, acordada con BullsEye):
 - El primer mensaje es siempre «${FIRST_MESSAGE}» (solo confirma que habla con la persona).
 - Cuando confirma, el agente dice de corrido: «${OPENING_TEMPLATE}». La propuesta de valor va en UNA frase simple, lo que el cliente logra para empresas como la del prospecto. Ejemplo aprobado para Simplex: «${OPENING_EXAMPLE}».
 - Si las llamadas reales muestran una buena forma de presentar la propuesta, úsala dentro de esa estructura.
-- En el paso 2 del system_prompt escribe la apertura completa entre comillas y ordena al agente decirla TEXTUAL, palabra por palabra, sin resumirla: las muletillas («Mira, muy cortito», «una empresa que se llama», «donde básicamente») van a propósito para sonar natural (el modelo de voz tiende a quitarlas). Lo único que el agente puede cambiar es el área de la última pregunta, según el cargo. Tampoco debe repetir el nombre con tono de pregunta.
+- En el paso 2 del system_prompt escribe la apertura completa entre comillas y ordena al agente decirla TEXTUAL, palabra por palabra y con su misma puntuación (los puntos y los «...» son las pausas de la voz), sin resumirla: las muletillas («Mira... muy cortito», «una empresa que se llama», «donde básicamente») van a propósito para sonar natural (el modelo de voz tiende a quitarlas). Lo único que el agente puede cambiar es el área de la última pregunta, según el cargo. Tampoco debe repetir el nombre con tono de pregunta.
 Personalización por cargo (obligatoria): en la sección «## Personalización por cargo» del system_prompt arma, desde los cargos del ICP y del buyer persona, de 4 a 8 grupos de roles (ej. Marketing, CRM / Email, E-commerce, Growth / Performance, Trade Marketing, gerencia general, según lo que venda el cliente). Para cada grupo: cargos típicos (en español e inglés), el área en palabras simples para la apertura, el beneficio de ${opts.clientName} que más le importa y la pregunta con que conviene partir. Cierra con qué hacer si el cargo no es del área.`;
 
   const user = `# Cliente: ${opts.clientName}
