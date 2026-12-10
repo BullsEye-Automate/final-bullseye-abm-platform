@@ -2,7 +2,7 @@ import { hsFetchWithRetry, hsHeaders } from "@/lib/hubspot";
 import { batchAssociations, batchRead } from "@/lib/radarAbm/server/hubspot";
 import { hubspotTokenFor, loadClientSettings } from "@/lib/radarAbm/server/store";
 import { readMasterPeople, resolveSdr } from "@/lib/respuestasLemlist/directory";
-import { ownerIdFor } from "./ficha";
+import { ownerIdFor, similarOwners } from "./ficha";
 import type { SdrSlice } from "./types";
 
 // Dashboard SDR → «Mi día» (27-nov-2026, etapa 1 de «trabajar desde la app»):
@@ -18,7 +18,8 @@ export type DayTask = {
   ctHs: string | null; ctn: string | null;   // contacto
   title: string; body: string; due: string | null; type: string | null;
 };
-export type DayTasks = { at: string; tasks: DayTask[]; errors: string[]; noOwner: string[] };
+export type NoOwnerInfo = { label: string; email: string | null; name: string; total: number; similar: { name: string; email: string | null }[] };
+export type DayTasks = { at: string; tasks: DayTask[]; errors: string[]; noOwner: string[]; noOwnerInfo?: NoOwnerInfo[]; byCompany?: string[] };
 
 const HS = "https://api.hubapi.com";
 const DAY = 86_400_000;
@@ -37,7 +38,7 @@ export async function myTasks(slice: SdrSlice): Promise<DayTasks> {
     g.clients.push(c);
     groups.set(k, g);
   }
-  const out: DayTasks = { at: new Date().toISOString(), tasks: [], errors: [], noOwner: [] };
+  const out: DayTasks = { at: new Date().toISOString(), tasks: [], errors: [], noOwner: [], noOwnerInfo: [], byCompany: [] };
   const now = Date.now();
   for (const g of groups.values()) {
     const label = g.token ? g.clients.join(", ") : "HubSpot de BullsEye";
@@ -51,29 +52,54 @@ export async function myTasks(slice: SdrSlice): Promise<DayTasks> {
           : `${label}: no se pudo leer la lista de usuarios de HubSpot (${msg.slice(0, 120)}).`);
         continue;
       }
-      if (!owner) { out.noOwner.push(label); continue; }
-      const res = await hsFetchWithRetry(`${HS}/crm/v3/objects/tasks/search`, {
-        method: "POST", headers: hsHeaders(g.token),
-        body: JSON.stringify({
-          filterGroups: [{ filters: [
-            { propertyName: "hubspot_owner_id", operator: "EQ", value: owner },
-            { propertyName: "hs_task_status", operator: "NEQ", value: "COMPLETED" },
-            { propertyName: "hs_timestamp", operator: "BETWEEN", value: String(now - 60 * DAY), highValue: String(now + 8 * DAY) },
-          ] }],
-          properties: ["hs_task_subject", "hs_task_body", "hs_timestamp", "hs_task_type", "hs_task_status"],
-          sorts: [{ propertyName: "hs_timestamp", direction: "ASCENDING" }], limit: 200,
-        }),
-      });
-      if (!res.ok) throw new Error(`HubSpot ${res.status}`);
-      const rows = ((await res.json()).results ?? []) as { id: string; properties: Record<string, string | null> }[];
+      // Empresas del SDR en los clientes de este HubSpot
+      const myCos = new Set(slice.companies.filter((co) => g.clients.includes(co.c)).map((co) => co.hs));
+      let rows: { id: string; properties: Record<string, string | null> }[] = [];
+      let byCompany = false;
+      if (!owner) {
+        // Usuario compartido (ej. Simplex: todos los SDR entran con un mismo usuario)
+        // o sin usuario: se leen las tareas pendientes de todo el HubSpot y se dejan
+        // solo las asociadas a empresas de la cartera del SDR.
+        const sim = await similarOwners(slice.name, email, g.token).catch(() => ({ total: 0, similar: [] }));
+        out.noOwnerInfo!.push({ label, email, name: slice.name, ...sim });
+        if (!myCos.size) { out.noOwner.push(label); continue; }
+        out.byCompany!.push(label);
+        byCompany = true;
+      }
+      let after: string | undefined;
+      for (let page = 0; page < (byCompany ? 5 : 1); page++) {
+        const res = await hsFetchWithRetry(`${HS}/crm/v3/objects/tasks/search`, {
+          method: "POST", headers: hsHeaders(g.token),
+          body: JSON.stringify({
+            filterGroups: [{ filters: [
+              ...(owner ? [{ propertyName: "hubspot_owner_id", operator: "EQ", value: owner }] : []),
+              { propertyName: "hs_task_status", operator: "NEQ", value: "COMPLETED" },
+              { propertyName: "hs_timestamp", operator: "BETWEEN", value: String(now - 60 * DAY), highValue: String(now + 8 * DAY) },
+            ] }],
+            properties: ["hs_task_subject", "hs_task_body", "hs_timestamp", "hs_task_type", "hs_task_status"],
+            sorts: [{ propertyName: "hs_timestamp", direction: "ASCENDING" }], limit: 200, ...(after ? { after } : {}),
+          }),
+        });
+        if (!res.ok) throw new Error(`HubSpot ${res.status}`);
+        const body = await res.json();
+        rows.push(...((body.results ?? []) as typeof rows));
+        after = body.paging?.next?.after;
+        if (!after) break;
+      }
       if (!rows.length) continue;
       const ids = rows.map((x) => x.id);
       const [toCo, toCt] = await Promise.all([
         batchAssociations("tasks", "companies", ids, g.token).catch(() => new Map<string, string[]>()),
         batchAssociations("tasks", "contacts", ids, g.token).catch(() => new Map<string, string[]>()),
       ]);
-      const coIds = Array.from(new Set(ids.map((i) => toCo.get(i)?.[0]).filter(Boolean) as string[]));
-      const ctIds = Array.from(new Set(ids.map((i) => toCt.get(i)?.[0]).filter(Boolean) as string[]));
+      if (byCompany) {
+        rows = rows.filter((t) => (toCo.get(t.id) ?? []).some((co) => myCos.has(co)));
+        // la empresa de la tarea = la de la cartera del SDR
+        for (const t of rows) { const co = (toCo.get(t.id) ?? []).find((x) => myCos.has(x)); if (co) toCo.set(t.id, [co]); }
+        if (!rows.length) continue;
+      }
+      const coIds = Array.from(new Set(rows.map((t) => toCo.get(t.id)?.[0]).filter(Boolean) as string[]));
+      const ctIds = Array.from(new Set(rows.map((t) => toCt.get(t.id)?.[0]).filter(Boolean) as string[]));
       const [cos, cts] = await Promise.all([
         coIds.length ? batchRead("companies", coIds, ["name"], g.token).catch(() => []) : [],
         ctIds.length ? batchRead("contacts", ctIds, ["firstname", "lastname"], g.token).catch(() => []) : [],
