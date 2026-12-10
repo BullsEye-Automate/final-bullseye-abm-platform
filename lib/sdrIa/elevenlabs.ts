@@ -96,7 +96,10 @@ export type ElPhone = { id: string; number: string; label: string; provider: str
 export async function listPhoneNumbers(): Promise<ElPhone[]> {
   const d = await el<any>(`/v1/convai/phone-numbers`);
   const arr: any[] = Array.isArray(d) ? d : d.phone_numbers ?? [];
-  return arr.map((p) => ({ id: p.phone_number_id ?? p.id, number: p.phone_number ?? "", label: p.label ?? "", provider: p.provider ?? "twilio" }));
+  // Solo los que pueden llamar hacia afuera (un número SIP solo de entrada haría fallar la prueba)
+  return arr
+    .filter((p) => p.supports_outbound !== false)
+    .map((p) => ({ id: p.phone_number_id ?? p.id, number: p.phone_number ?? "", label: p.label ?? "", provider: p.provider ?? "twilio" }));
 }
 
 // Llamada de prueba saliente: el agente llama al número indicado
