@@ -75,6 +75,7 @@ export default function SdrIaPage() {
   const [toNumber, setToNumber] = useState("");
   const [testName, setTestName] = useState("Cote");
   const [testCompany, setTestCompany] = useState("");
+  const [testTitle, setTestTitle] = useState("Gerente de Marketing Digital");
 
   const client = clients.find((c) => c.id === clientId);
   const version = versions.find((v) => v.id === verId) ?? versions[0];
@@ -159,7 +160,7 @@ export default function SdrIaPage() {
     if (!j.phones.length) setOkMsg("No hay números de ElevenLabs que puedan llamar hacia afuera: importa uno (Twilio o SIP con salida) en ElevenLabs → Agents → Phone numbers.");
   });
   const testCall = () => run("call", async () => {
-    const j = await api({ action: "test_call", client_id: clientId, phoneId, toNumber, contactName: testName, company: testCompany });
+    const j = await api({ action: "test_call", client_id: clientId, phoneId, toNumber, contactName: testName, company: testCompany, title: testTitle });
     setOkMsg(`${j.message}. Te debería sonar el teléfono en unos segundos.`);
   });
 
@@ -332,9 +333,16 @@ export default function SdrIaPage() {
 
           {agent && (
             <div className="border-t pt-4 space-y-3">
-              <div className="label">Probar en el navegador</div>
-              <p className="text-xs text-ink-muted">Conversa con el agente usando el micrófono del computador, sin número de teléfono. Te saluda con el nombre y la empresa de abajo («Te llamará» y «Empresa ficticia»). Suena algo mejor que por teléfono.</p>
-              <BrowserTest clientId={clientId} contactName={testName} company={testCompany} />
+              <div className="label">Prospecto de prueba</div>
+              <p className="text-xs text-ink-muted">El agente usa estos datos en la prueba del navegador y en la llamada. Cambia el cargo para ver cómo adapta la apertura y las preguntas (CRM, e-commerce, growth, trade marketing, gerente general…).</p>
+              <div className="grid md:grid-cols-3 gap-2">
+                <div><div className="text-xs text-ink-muted mb-1">Nombre</div><input className="input" value={testName} onChange={(e) => setTestName(e.target.value)} /></div>
+                <div><div className="text-xs text-ink-muted mb-1">Empresa ficticia</div><input className="input" placeholder="Ej. Ferretería Sur" value={testCompany} onChange={(e) => setTestCompany(e.target.value)} /></div>
+                <div><div className="text-xs text-ink-muted mb-1">Cargo</div><input className="input" placeholder="Ej. Head of CRM" value={testTitle} onChange={(e) => setTestTitle(e.target.value)} /></div>
+              </div>
+              <div className="label pt-2">Probar en el navegador</div>
+              <p className="text-xs text-ink-muted">Conversa con el agente usando el micrófono del computador, sin número de teléfono. Suena algo mejor que por teléfono.</p>
+              <BrowserTest clientId={clientId} contactName={testName} company={testCompany} title={testTitle} />
             </div>
           )}
 
@@ -342,7 +350,7 @@ export default function SdrIaPage() {
             <div className="border-t pt-4 space-y-3">
               <div className="label">Llamada de prueba a tu celular</div>
               <p className="text-xs text-ink-muted">El agente llama desde un número importado en ElevenLabs (Twilio o SIP). Úsalo para probarlo tú; para llamar a prospectos falta la etapa siguiente (lista, horarios, registro en HubSpot y paso a humano).</p>
-              <div className="grid md:grid-cols-5 gap-2 items-end">
+              <div className="grid md:grid-cols-3 gap-2 items-end">
                 <div className="md:col-span-2"><div className="text-xs text-ink-muted mb-1">Llama desde</div>
                   <div className="flex gap-2">
                     <select className="input" value={phoneId} onChange={(e) => setPhoneId(e.target.value)}>
@@ -353,8 +361,6 @@ export default function SdrIaPage() {
                   </div>
                 </div>
                 <div><div className="text-xs text-ink-muted mb-1">A tu número</div><input className="input" placeholder="+569…" value={toNumber} onChange={(e) => setToNumber(e.target.value)} /></div>
-                <div><div className="text-xs text-ink-muted mb-1">Te llamará</div><input className="input" value={testName} onChange={(e) => setTestName(e.target.value)} /></div>
-                <div><div className="text-xs text-ink-muted mb-1">Empresa ficticia</div><input className="input" placeholder="Ej. Ferretería Sur" value={testCompany} onChange={(e) => setTestCompany(e.target.value)} /></div>
               </div>
               <button className="btn-primary" onClick={testCall} disabled={!!busy || !phoneId || !toNumber}>
                 <IconPhoneCall size={16} /> {busy === "call" ? "Llamando…" : "Llamarme ahora"}
