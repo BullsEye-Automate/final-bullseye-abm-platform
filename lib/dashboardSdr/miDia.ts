@@ -24,6 +24,47 @@ export type DayTasks = { at: string; tasks: DayTask[]; errors: string[]; noOwner
 const HS = "https://api.hubapi.com";
 const DAY = 86_400_000;
 
+const normTxt = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+
+// Listas de HubSpot del SDR (ej. Simplex: «Empresas - Ignacio» y «Contactos con
+// gestión activa - Ignacio»): listas cuyo nombre termina en « - <nombre del SDR>»
+// (nombre completo o primer nombre). Requiere crm.lists.read; si falla, null.
+async function sdrListMembers(sdrName: string, token?: string): Promise<{ companies: Set<string>; contacts: Set<string>; names: string[] } | null> {
+  const full = normTxt(sdrName), first = full.split(" ")[0];
+  if (!first) return null;
+  const found: { listId: string; name: string; objectTypeId: string }[] = [];
+  for (let offset = 0, i = 0; i < 5; i++) {
+    const r = await hsFetchWithRetry(`${HS}/crm/v3/lists/search`, { method: "POST", headers: hsHeaders(token), body: JSON.stringify({ query: first, count: 100, offset }) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    found.push(...((j.lists ?? []) as typeof found));
+    if (!j.hasMore) break;
+    offset = j.offset;
+  }
+  const suffix = (n: string) => { const k = n.lastIndexOf(" - "); return k < 0 ? "" : normTxt(n.slice(k + 3)); };
+  // nombre completo manda; si no hay, primer nombre
+  let mine = found.filter((l) => suffix(l.name) === full);
+  if (!mine.length) mine = found.filter((l) => suffix(l.name) === first);
+  mine = mine.filter((l) => l.objectTypeId === "0-1" || l.objectTypeId === "0-2");
+  if (!mine.length) return null;
+  const out = { companies: new Set<string>(), contacts: new Set<string>(), names: mine.map((l) => l.name) };
+  for (const l of mine) {
+    let after: string | undefined;
+    for (let i = 0; i < 20; i++) {
+      const u = new URL(`${HS}/crm/v3/lists/${l.listId}/memberships`);
+      u.searchParams.set("limit", "250");
+      if (after) u.searchParams.set("after", after);
+      const r = await hsFetchWithRetry(u.toString(), { headers: hsHeaders(token) });
+      if (!r.ok) return null;
+      const j = await r.json();
+      for (const m of (j.results ?? []) as { recordId: string }[]) (l.objectTypeId === "0-2" ? out.companies : out.contacts).add(String(m.recordId));
+      after = j.paging?.next?.after;
+      if (!after) break;
+    }
+  }
+  return out;
+}
+
 export async function myTasks(slice: SdrSlice): Promise<DayTasks> {
   const people = await readMasterPeople().catch(() => []);
   const r = resolveSdr(people, slice.name);
@@ -54,6 +95,7 @@ export async function myTasks(slice: SdrSlice): Promise<DayTasks> {
       }
       // Empresas del SDR en los clientes de este HubSpot
       const myCos = new Set(slice.companies.filter((co) => g.clients.includes(co.c)).map((co) => co.hs));
+      const myCts = new Set<string>();
       let rows: { id: string; properties: Record<string, string | null> }[] = [];
       let byCompany = false;
       if (!owner) {
@@ -62,8 +104,10 @@ export async function myTasks(slice: SdrSlice): Promise<DayTasks> {
         // solo las asociadas a empresas de la cartera del SDR.
         const sim = await similarOwners(slice.name, email, g.token).catch(() => ({ total: 0, similar: [] }));
         out.noOwnerInfo!.push({ label, email, name: slice.name, ...sim });
-        if (!myCos.size) { out.noOwner.push(label); continue; }
-        out.byCompany!.push(label);
+        const lists = await sdrListMembers(slice.name, g.token).catch(() => null);
+        if (lists) { for (const co of lists.companies) myCos.add(co); for (const ct of lists.contacts) myCts.add(ct); }
+        if (!myCos.size && !myCts.size) { out.noOwner.push(label); continue; }
+        out.byCompany!.push(lists ? `${label} (listas ${lists.names.map((n) => `«${n}»`).join(", ")})` : label);
         byCompany = true;
       }
       let after: string | undefined;
@@ -93,7 +137,7 @@ export async function myTasks(slice: SdrSlice): Promise<DayTasks> {
         batchAssociations("tasks", "contacts", ids, g.token).catch(() => new Map<string, string[]>()),
       ]);
       if (byCompany) {
-        rows = rows.filter((t) => (toCo.get(t.id) ?? []).some((co) => myCos.has(co)));
+        rows = rows.filter((t) => (toCo.get(t.id) ?? []).some((co) => myCos.has(co)) || (toCt.get(t.id) ?? []).some((ct) => myCts.has(ct)));
         // la empresa de la tarea = la de la cartera del SDR
         for (const t of rows) { const co = (toCo.get(t.id) ?? []).find((x) => myCos.has(x)); if (co) toCo.set(t.id, [co]); }
         if (!rows.length) continue;
