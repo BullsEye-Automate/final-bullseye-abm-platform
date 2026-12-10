@@ -259,7 +259,7 @@ Pedido de BullsEye: vista **solo para Colomba (finanzas), Cote Karmy (CEO), Ingr
 
 ### Laboratorio privado (`/laboratorio/sdr-ia`, dic-2026)
 
-Módulo en construcción de jkarmy@, **solo visible para las personas de `lib/sdrIa/access.ts`** (por defecto solo jkarmy@; `SDR_IA_EMAILS` reemplaza la lista): menú con `gate: "sdrIa"`, la página y `/api/sdr-ia` responden 404 al resto. No ampliar el acceso ni mostrarlo en otras pantallas sin que lo pida jkarmy@. Código en `lib/sdrIa/`; guarda en `allo_response_cache` (`sdr_ia:*`, sin migración); proceso de IA `sdr_ia_libreto`; variable `ELEVENLABS_API_KEY`.
+Módulo en construcción de jkarmy@, **solo visible para las personas de `lib/sdrIa/access.ts`** (por defecto solo jkarmy@; `SDR_IA_EMAILS` reemplaza la lista): menú con `gate: "sdrIa"`, la página y `/api/sdr-ia` responden 404 al resto. No ampliar el acceso ni mostrarlo en otras pantallas sin que lo pida jkarmy@. Código en `lib/sdrIa/`; guarda en `allo_response_cache` (`sdr_ia:*`, sin migración); proceso de IA `sdr_ia_libreto`; variable `ELEVENLABS_API_KEY`. **Decisiones, configuración de ElevenLabs y pendientes en `docs/sdr-ia/README.md`** (leerlo antes de trabajar en el laboratorio).
 
 ### Formulario de reuniones (`/sdr/formulario-reunion`, nov-2026)
 
