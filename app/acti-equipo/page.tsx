@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { IconLoader2 } from "@tabler/icons-react";
 import EquipoFacturacion from "@/components/acti/EquipoFacturacion";
+import EquipoEventos from "@/components/acti/EquipoEventos";
 import {
   isTrialPlan,
   monthlyCompanyQuota,
@@ -30,7 +31,7 @@ type Member = {
 };
 
 export default function ActiEquipoPage() {
-  const [tab, setTab] = useState<"socios" | "planes" | "facturacion">("socios");
+  const [tab, setTab] = useState<"socios" | "planes" | "facturacion" | "eventos">("socios");
   return (
     <div className="max-w-6xl">
       <h1 className="text-2xl font-bold text-ink">ACTI · Red de Negocios</h1>
@@ -38,13 +39,13 @@ export default function ActiEquipoPage() {
         Socios ACTI y planes. Un cliente se marca como socio en Configuración → Cliente → Socio ACTI (o al crearlo).
       </p>
       <div className="flex gap-2 mb-5">
-        {(["socios", "planes", "facturacion"] as const).map((t) => (
+        {(["socios", "planes", "facturacion", "eventos"] as const).map((t) => (
           <button key={t} onClick={() => setTab(t)} className={tab === t ? "btn-primary" : "btn-secondary"}>
-            {t === "socios" ? "Socios" : t === "planes" ? "Planes y parámetros" : "Facturación"}
+            {t === "socios" ? "Socios" : t === "planes" ? "Planes y parámetros" : t === "facturacion" ? "Facturación" : "Eventos"}
           </button>
         ))}
       </div>
-      {tab === "socios" ? <Socios /> : tab === "planes" ? <Planes /> : <EquipoFacturacion />}
+      {tab === "socios" ? <Socios /> : tab === "planes" ? <Planes /> : tab === "facturacion" ? <EquipoFacturacion /> : <EquipoEventos />}
     </div>
   );
 }
