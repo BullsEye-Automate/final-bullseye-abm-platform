@@ -62,7 +62,7 @@ export async function listVoices(search = ""): Promise<ElVoice[]> {
 export const DEFAULT_VOICE_ID = process.env.SDR_IA_VOICE_ID || "6Gr4AVmTax1pMJO0lHRK";
 // Ajustes de voz que se mandan siempre al crear o actualizar el agente
 // (más rápido que lo normal; ElevenLabs no permite pasar de 1,2)
-export const VOICE_SETTINGS = { speed: 1.15, stability: 0.4, similarity_boost: 0.8 };
+export const VOICE_SETTINGS = { speed: 1.2, stability: 0.4, similarity_boost: 0.8 };
 
 export type AgentSpec = {
   name: string;
