@@ -127,7 +127,9 @@ export async function pushContactsToLemlist(
         // Routing al segmento para obtener configuración de secuencia
         const routing = await routeContactToSegment(
           { firstName: contact.first_name ?? undefined, lastName: contact.last_name ?? undefined, jobTitle: contact.job_title ?? undefined, companyName, companySize: company?.company_size ? String(company.company_size) : undefined },
-          segments ?? []
+          segments ?? [],
+          null,
+          params.client_id
         );
 
         const matchedSegment = routing.segmentId

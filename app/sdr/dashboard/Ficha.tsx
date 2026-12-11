@@ -4,8 +4,11 @@
 // sus contactos leído en vivo de HubSpot, seguimientos pendientes y registro
 // de notas, WhatsApp, LinkedIn, correos y seguimientos (lib/dashboardSdr/ficha.ts).
 import { useCallback, useEffect, useState } from "react";
-import { IconArrowLeft, IconBrandLinkedin, IconChevronRight, IconBrandWhatsapp, IconCalendarEvent, IconCheck, IconChecklist, IconExternalLink, IconLoader2, IconMail, IconNote, IconPhone, IconRefresh, IconX } from "@tabler/icons-react";
-import type { Ficha, FichaContact, FichaItem, FichaKind } from "@/lib/dashboardSdr/ficha";
+import { IconArrowLeft, IconCalendarPlus, IconCopy, IconBrandLinkedin, IconChevronRight, IconBrandWhatsapp, IconCalendarEvent, IconCheck, IconChecklist, IconExternalLink, IconLoader2, IconMail, IconNote, IconPhone, IconRefresh, IconX } from "@tabler/icons-react";
+import type { ContactDetail, Ficha, FichaContact, FichaItem, FichaKind } from "@/lib/dashboardSdr/ficha";
+import Composer from "./Composer";
+import { PHONE_STATUSES, type PhoneStatus } from "@/lib/dashboardSdr/phoneStatus";
+import { ALLO_LINKS_HELP, callNow } from "./callNow";
 
 type Acct = { id: string; sub: string | null; edit: boolean; portal?: number };
 type Rec = { c: string; hs: string; n: string };
@@ -114,12 +117,49 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
       setDialMsg({ ok: !!j.added, t: sk.length ? `${t} Omitidos: ${sk.map((x) => `${x.n} (${x.why})`).join(", ")}.` : t });
     } catch (e) { setDialMsg({ ok: false, t: (e as Error).message }); } finally { setDialing(false); }
   };
+  // Datos de contacto del contacto enfocado (solo para quien puede trabajar la empresa)
+  const [details, setDetails] = useState<ContactDetail[] | null>(null);
+  const [detErr, setDetErr] = useState<string | null>(null);
+  // Todo el equipo ve los datos de contacto y la validación; validar solo quien puede trabajar la empresa
+  const [canEditPhones, setCanEditPhones] = useState(false);
+  useEffect(() => {
+    setDetails(null); setDetErr(null); setCanEditPhones(false);
+    if (!focus || !acct) return;
+    let alive = true;
+    const qs = new URLSearchParams({ client_id: acct.id, hs: rec.hs, details: focus.hs, ...(acct.sub ? { sub: acct.sub } : {}) });
+    fetch(`/api/sdr/dashboard/ficha?${qs}`)
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); if (alive) { setDetails(j.details ?? []); setCanEditPhones(!!j.canEdit); } })
+      .catch((e) => { if (alive) setDetErr((e as Error).message); });
+    return () => { alive = false; };
+  }, [focus, acct, rec.hs]);
+  const [valMsg, setValMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const validate = async (d: ContactDetail, status: PhoneStatus) => {
+    if (!acct || !focus || !d.e164) return;
+    setValMsg(null);
+    try {
+      const r = await fetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, action: "validate_phone", contact: focus.hs, number: d.e164, status }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+      setDetails((ds) => ds ? ds.map((x) => (x.e164 === d.e164 ? { ...x, validation: j.validation } : x)) : ds);
+      setValMsg(j.hubspot ? { ok: false, t: j.hubspot } : { ok: true, t: `Guardado${d.field === "phone" || d.field === "telefono_lemlist" ? " en la app y en HubSpot" : " en la app"}.` });
+    } catch (e) { setValMsg({ ok: false, t: (e as Error).message }); }
+  };
+  const callContact = async (ct: { hs: string; n: string }) => {
+    if (!acct) return;
+    setDialMsg(null);
+    const r = await callNow({ clientId: acct.id, sub: acct.sub, companyHs: rec.hs, contactHs: ct.hs });
+    setDialMsg(r.ok
+      ? { ok: true, t: `Llamando a ${ct.n} en Allo. Al terminar, cambia su status y agenda el próximo seguimiento aquí.` }
+      : { ok: false, t: r.error });
+  };
   const save = async () => {
     const ok = await post({ action: "create", kind, body, subject: subject || undefined, contact: contact || undefined, due: kind === "task" ? due : undefined, taskType });
     if (ok) { setBody(""); setSubject(""); }
   };
 
   const writable = canWrite && !!data?.writable;
+  // Agendar reunión: el Formulario de reuniones precargado con la empresa (y el contacto)
+  const meetUrl = (ct?: string) => acct ? `/sdr/formulario-reunion?${new URLSearchParams({ client_id: acct.id, hs: rec.hs, ...(acct.sub ? { sub: acct.sub } : {}), ...(ct ? { ct } : {}) })}` : null;
   const portal = acct?.portal;
   const hsLink = (type: "0-1" | "0-2", id: string) => (portal ? `https://app.hubspot.com/contacts/${portal}/record/${type}/${id}` : null);
   const ofCt = (i: FichaItem) => !onlyCt || !focus || (i.ctIds ?? []).includes(focus.hs);
@@ -140,6 +180,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
             {data && <div className="mt-1 flex items-center gap-2 text-sm">{renderStatus("company", { c: rec.c, hs: rec.hs, st: data.company.st ?? "Sin status" }, (st) => setData((d) => (d ? { ...d, company: { ...d.company, st } } : d)))}{data.company.dom && <span className="text-xs text-ink-muted">{data.company.dom}</span>}</div>}
           </div>
           <div className="flex items-center gap-1">
+            {meetUrl() && <a href={meetUrl(focus?.hs)!} target="_blank" rel="noopener noreferrer" title="Abre el Formulario de reuniones con los datos precargados" className="text-xs px-2.5 py-1.5 rounded-lg border bg-white hover:bg-black/5 flex items-center gap-1 mr-1"><IconCalendarPlus size={14} /> Agendar reunión</a>}
             <button type="button" onClick={load} disabled={loading} title="Volver a leer HubSpot" className="p-2 rounded-lg hover:bg-black/5 disabled:opacity-50">{loading ? <IconLoader2 size={16} className="animate-spin" /> : <IconRefresh size={16} />}</button>
             <button type="button" onClick={onClose} title="Cerrar (Esc)" className="p-2 rounded-lg hover:bg-black/5"><IconX size={16} /></button>
           </div>
@@ -161,7 +202,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
           {data && (
             <>
               {focus ? (
-                focusCt && <ContactCard c={focusCt} onDial={writable && focusCt.ph ? () => dial([focusCt.hs]) : undefined} dialing={dialing} dialMsg={dialMsg} hasIcp={data.icp.has} probBase={data.icp.probBase} status={renderStatus("contact", { c: rec.c, hs: focusCt.hs, st: focusCt.st ?? "Sin status" }, (st) => setData((d) => (d ? { ...d, contacts: d.contacts.map((k) => (k.hs === focusCt.hs ? { ...k, st } : k)) } : d)))} />
+                focusCt && <ContactCard c={focusCt} details={details} detErr={detErr} canSee onValidate={canEditPhones ? validate : undefined} valMsg={valMsg} onCall={writable && focusCt.ph ? () => callContact({ hs: focusCt.hs, n: focusCt.n }) : undefined} onDial={writable && focusCt.ph ? () => dial([focusCt.hs]) : undefined} dialing={dialing} dialMsg={dialMsg} hasIcp={data.icp.has} probBase={data.icp.probBase} status={renderStatus("contact", { c: rec.c, hs: focusCt.hs, st: focusCt.st ?? "Sin status" }, (st) => setData((d) => (d ? { ...d, contacts: d.contacts.map((k) => (k.hs === focusCt.hs ? { ...k, st } : k)) } : d)))} />
               ) : (
                 <>
                   {/* Datos de la empresa */}
@@ -209,7 +250,9 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
                               <div className="text-xs text-ink-muted">{c.cargo || "Sin cargo"} · {[c.ph && "teléfono", c.ml && "correo", c.lk && "LinkedIn"].filter(Boolean).join(", ") || "sin datos de contacto"}</div>
                             </div>
                             <div className="text-sm">{renderStatus("contact", { c: rec.c, hs: c.hs, st: c.st ?? "Sin status" }, (st) => setData((d) => (d ? { ...d, contacts: d.contacts.map((k) => (k.hs === c.hs ? { ...k, st } : k)) } : d)))}</div>
-                            {writable && c.ph && <button type="button" disabled={dialing} onClick={() => dial([c.hs])} title="Agregar a mi cola de marcación de Allo" className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5 flex items-center gap-1 disabled:opacity-50"><IconPhone size={12} /> Llamar</button>}
+                            {writable && c.ph && <button type="button" disabled={dialing} onClick={() => dial([c.hs])} title="Agregar a mi cola de marcación de Allo" className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5 flex items-center gap-1 disabled:opacity-50"><IconPhone size={12} /> A la cola</button>}
+                            {writable && c.ph && <button type="button" onClick={() => callContact({ hs: c.hs, n: c.n })} title="Llamar ahora con Allo" className="text-xs px-2 py-1 rounded border border-brand text-brand bg-white hover:bg-brand/5 flex items-center gap-1"><IconPhone size={12} /> Llamar ahora</button>}
+                            {meetUrl(c.hs) && <a href={meetUrl(c.hs)!} target="_blank" rel="noopener noreferrer" title="Agendar reunión con este contacto" className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5 flex items-center gap-1"><IconCalendarPlus size={12} /> Reunión</a>}
                             <button type="button" onClick={() => openContact({ hs: c.hs, n: c.n })} className="text-xs px-2 py-1 rounded border bg-white hover:bg-black/5">Ver ficha</button>
                           </div>
                         ))}
@@ -219,6 +262,9 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
                 </>
               )}
 
+              {focus && focusCt && writable && acct && (
+                <Composer acct={acct} companyHs={rec.hs} contact={{ hs: focusCt.hs, n: focusCt.n, cargo: focusCt.cargo, company: data.company.n }} onLogged={load} />
+              )}
               {/* Registrar */}
               <section className="card space-y-3">
                 <h3 className="text-sm font-semibold">Registrar</h3>
@@ -329,7 +375,52 @@ function HistoryItem({ i }: { i: FichaItem }) {
   );
 }
 
-function ContactCard({ c, hasIcp, probBase, status, onDial, dialing, dialMsg }: { c: FichaContact; hasIcp: boolean; probBase: string | null; status: React.ReactNode; onDial?: () => void; dialing: boolean; dialMsg: { ok: boolean; t: string } | null }) {
+const STATUS_TONE: Record<string, string> = {
+  correcto: "bg-success-bg text-success-fg", equivocado: "bg-danger-bg text-danger-fg", no_es_persona: "bg-danger-bg text-danger-fg",
+  buzon: "bg-warning-bg text-warning-fg", no_contesta: "bg-warning-bg text-warning-fg", sin_validar: "bg-black/5 text-ink-muted",
+};
+const AUTO_LABEL: Record<string, string> = { ok: "Allo: contestó", sospechoso: "Allo: no contesta seguido", malo: "Allo: número malo" };
+const fmtAt = (iso: string) => new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", day: "numeric", month: "short" }).format(new Date(iso));
+
+function ContactDetails({ details, detErr, canSee, onValidate, valMsg }: { details: ContactDetail[] | null; detErr: string | null; canSee: boolean; onValidate?: (d: ContactDetail, s: PhoneStatus) => void; valMsg?: { ok: boolean; t: string } | null }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  if (!canSee) return null;
+  if (detErr) return <p className="text-xs text-danger-fg">{detErr}</p>;
+  if (!details) return <p className="text-xs text-ink-muted flex items-center gap-1.5"><IconLoader2 size={12} className="animate-spin" /> Leyendo los datos de contacto…</p>;
+  if (!details.length) return <p className="text-xs text-ink-muted">HubSpot no tiene datos de contacto de esta persona.</p>;
+  const copy = async (v: string) => { try { await navigator.clipboard.writeText(v); setCopied(v); setTimeout(() => setCopied(null), 1500); } catch { /* sin permiso */ } };
+  return (
+    <div className="rounded-lg border bg-white p-3">
+      <div className="text-xs text-ink-muted mb-2">Datos de contacto (HubSpot)</div>
+      <dl className="grid sm:grid-cols-2 gap-x-4 gap-y-2">
+        {details.map((d, i) => (
+          <div key={`${d.label}-${i}`} className="min-w-0">
+            <dt className="text-[11px] text-ink-muted">{d.label}</dt>
+            <dd className="text-sm flex items-center gap-1.5 min-w-0">
+              {d.href ? <a href={d.href} target={d.kind === "linkedin" ? "_blank" : undefined} rel="noopener noreferrer" className="text-brand hover:underline truncate" title={d.kind === "phone" ? "Llamar con Allo" : undefined}>{d.value}</a> : <span className="truncate">{d.value}</span>}
+              {d.kind !== "text" && <button type="button" onClick={() => copy(d.value)} title="Copiar" className="text-ink-muted hover:text-ink shrink-0"><IconCopy size={12} /></button>}
+              {copied === d.value && <span className="text-[11px] text-success-fg">Copiado</span>}
+            </dd>
+            {d.kind === "phone" && d.e164 && (
+              <dd className="mt-1 flex items-center gap-1.5 flex-wrap">
+                <select aria-label={`Validación de ${d.label}`} value={d.validation?.status ?? "sin_validar"} disabled={!onValidate}
+                  onChange={(e) => onValidate?.(d, e.target.value as PhoneStatus)}
+                  className={`text-[11px] rounded px-1.5 py-0.5 border-0 ${STATUS_TONE[d.validation?.status ?? "sin_validar"]}`}>
+                  {PHONE_STATUSES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+                {d.validation && d.validation.status !== "sin_validar" && <span className="text-[10px] text-ink-muted" title={d.validation.log.map((l) => `${fmtAt(l.at)} · ${PHONE_STATUSES.find((o) => o.value === l.status)?.label} · ${l.by}`).join("\n")}>{fmtAt(d.validation.at)} · {d.validation.by.split("@")[0]}</span>}
+                {d.auto && <span className={`text-[10px] ${d.auto.st === "malo" ? "text-danger-fg" : d.auto.st === "ok" ? "text-success-fg" : "text-warning-fg"}`} title={d.auto.why}>{AUTO_LABEL[d.auto.st]}</span>}
+              </dd>
+            )}
+          </div>
+        ))}
+      </dl>
+      {valMsg && <p className={`mt-2 text-xs ${valMsg.ok ? "text-success-fg" : "text-warning-fg"}`}>{valMsg.t}</p>}
+    </div>
+  );
+}
+
+function ContactCard({ c, hasIcp, probBase, status, onDial, onCall, dialing, dialMsg, details, detErr, canSee, onValidate, valMsg }: { c: FichaContact; hasIcp: boolean; probBase: string | null; status: React.ReactNode; onDial?: () => void; onCall?: () => void; dialing: boolean; dialMsg: { ok: boolean; t: string } | null; details: ContactDetail[] | null; detErr: string | null; canSee: boolean; onValidate?: (d: ContactDetail, s: PhoneStatus) => void; valMsg?: { ok: boolean; t: string } | null }) {
   const other = (c.prev ?? []).filter((m) => !m.same), here = (c.prev ?? []).filter((m) => m.same);
   return (
     <section className="card space-y-3">
@@ -339,11 +430,14 @@ function ContactCard({ c, hasIcp, probBase, status, onDial, dialing, dialMsg }: 
           <div className="text-xs text-ink-muted">{c.cargo || "Sin cargo"} · {[c.ph && "teléfono", c.ml && "correo", c.lk && "LinkedIn"].filter(Boolean).join(", ") || "sin datos de contacto"}</div>
         </div>
         <div className="flex items-center gap-2 text-sm">
-          {onDial && <button type="button" disabled={dialing} onClick={onDial} title="Agregar a mi cola de marcación de Allo" className="text-xs px-2.5 py-1.5 rounded-lg bg-brand text-white disabled:opacity-50 flex items-center gap-1">{dialing ? <IconLoader2 size={12} className="animate-spin" /> : <IconPhone size={12} />} Llamar con Allo</button>}
+          {onCall && <button type="button" onClick={onCall} title="Abre la llamada en tu Allo" className="text-xs px-2.5 py-1.5 rounded-lg bg-brand text-white flex items-center gap-1"><IconPhone size={12} /> Llamar ahora</button>}
+          {onDial && <button type="button" disabled={dialing} onClick={onDial} title="Agregar a mi cola de marcación (Power Dialer) de Allo" className="text-xs px-2.5 py-1.5 rounded-lg border bg-white hover:bg-black/5 disabled:opacity-50 flex items-center gap-1">{dialing ? <IconLoader2 size={12} className="animate-spin" /> : <IconPhone size={12} />} A mi cola de Allo</button>}
           {status}
         </div>
       </div>
       {dialMsg && <p className={`text-xs ${dialMsg.ok ? "text-success-fg" : "text-danger-fg"}`}>{dialMsg.t}</p>}
+      {onCall && <p className="text-[11px] text-ink-muted">¿No se abre Allo? Actívalo una vez en Allo web: «Use Allo for phone links» (Chrome o Edge). <a href={ALLO_LINKS_HELP} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">Cómo hacerlo</a>. Elige en Allo la línea de este cliente.</p>}
+      <ContactDetails details={details} detErr={detErr} canSee={canSee} onValidate={onValidate} valMsg={valMsg} />
       <div className="grid sm:grid-cols-2 gap-3">
         <div className="rounded-lg border bg-white p-3">
           <div className="text-xs text-ink-muted">Calce con el ICP del cliente</div>

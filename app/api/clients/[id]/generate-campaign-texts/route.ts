@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin, getUserIdFromRequest } from "@/lib/supabase";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 import type Anthropic from "@anthropic-ai/sdk";
 
 export const runtime = "nodejs";
@@ -86,13 +85,12 @@ export async function POST(
   const language = detectLanguage(icpCtx.content);
   const prompt = buildPrompt(icpCtx.content, language);
 
-  const message = await anthropic().messages.create({
+  const message = await callClaude("plat_textos_campana", {
     model: CLAUDE_MODEL,
     max_tokens: 2000,
     messages: [{ role: "user", content: prompt }],
-  });
+  }, { clientId: params.id, userId });
 
-  void logAiUsage({ userId, clientId: params.id, functionName: "client_generate_campaign_texts", model: CLAUDE_MODEL, inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens });
 
   const raw = message.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")

@@ -4,16 +4,21 @@ import { identifySdr } from "@/lib/academiaSdr/server/progress";
 import { canEditMeetings } from "@/lib/celulasSdr/editors";
 import { resolveSdrKey } from "@/lib/sdrAnalytics";
 import { loadSdrDashboard } from "@/lib/dashboardSdr/server";
-import { addToAlloQueue, completeTask, createActivity, loadFicha } from "@/lib/dashboardSdr/ficha";
+import { addToAlloQueue, completeTask, contactChannels, createActivity, loadFicha, validatePhone } from "@/lib/dashboardSdr/ficha";
+import { isPhoneStatus } from "@/lib/dashboardSdr/phoneValidation";
+import { canWorkCompany } from "@/lib/dashboardSdr/permissions";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 // Dashboard SDR → ficha de empresa (lib/dashboardSdr/ficha.ts).
 //   GET  ?client_id=&sub=&hs=   → historial, contactos y seguimientos pendientes (todos ven todo)
+//   GET  ?client_id=&sub=&hs=&details=<contacto> → datos de contacto + validación de teléfonos (todo el equipo) y canEdit
 //   POST { client_id, sub, hs, action: "create", kind, body, subject?, due?, taskType?, contact? }
 //   POST { client_id, sub, hs, action: "complete", task }
 //   POST { client_id, sub, hs, action: "dial", contacts: [hs ids] } → cola de Allo de quien hace clic
+//   POST { client_id, sub, hs, action: "validate_phone", contact, number, status } → valida un teléfono (app + HubSpot)
+//   POST { client_id, sub, hs, action: "channels", contact } → correo, celular y LinkedIn para el agente de contenido
 // Escribe el SDR dueño de la empresa (correo de la sesión = Maestra) y las
 // líderes de célula e Ingri (MEETING_EDITOR_EMAILS), igual que «Cambiar status».
 
@@ -24,6 +29,14 @@ export async function GET(req: NextRequest) {
     const p = req.nextUrl.searchParams;
     const clientId = p.get("client_id"), hs = p.get("hs");
     if (!clientId || !hs) return NextResponse.json({ error: "Faltan datos" }, { status: 400 });
+    const ct = p.get("details");
+    if (ct) {
+      // Datos de contacto y validación de teléfonos: los ve todo el equipo (pedido de BullsEye 1-dic-2026);
+      // validar, llamar y escribir siguen siendo del SDR dueño, líderes e Ingri (canEdit)
+      const sub = p.get("sub") || null;
+      const [ch, canEdit] = await Promise.all([contactChannels(clientId, sub, hs, ct), canWorkCompany(email, clientId, sub, hs).catch(() => false)]);
+      return NextResponse.json({ details: ch.details, canEdit });
+    }
     return NextResponse.json(await loadFicha(clientId, p.get("sub") || null, hs));
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message || "Error interno" }, { status: 500 });
@@ -49,7 +62,16 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (b?.action === "dial") {
+    if (b?.action === "validate_phone") {
+      // Validación del número por el SDR (Correcto / Equivocado / No es la persona / Buzón / No contesta / Sin validar)
+      if (!isPhoneStatus(b?.status)) return NextResponse.json({ error: "Estado inválido" }, { status: 400 });
+      return NextResponse.json({ ok: true, ...(await validatePhone({ clientId, sub, hsCompanyId: hs, hsContactId: String(b?.contact ?? ""), e164: String(b?.number ?? ""), status: b.status, by: email })) });
+    }
+        if (b?.action === "channels") {
+      // Correo / celular / LinkedIn del contacto para enviar lo que genera el agente de contenido
+      return NextResponse.json(await contactChannels(clientId, sub, hs, String(b?.contact ?? "")));
+    }
+        if (b?.action === "dial") {
       // A la cola de Allo de quien hace clic (su correo de la sesión)
       const ids = (Array.isArray(b?.contacts) ? b.contacts : []).map(String).filter((x: string) => /^\d+$/.test(x));
       return NextResponse.json({ ok: true, ...(await addToAlloQueue(clientId, sub, hs, ids, email)) });

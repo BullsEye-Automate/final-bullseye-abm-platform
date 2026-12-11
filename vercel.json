@@ -33,6 +33,10 @@
       "schedule": "40 11,13,15 * * 1-5"
     },
     {
+      "path": "/api/cron/voz-mercado",
+      "schedule": "50 10,14,18,22 * * 1-5"
+    },
+    {
       "path": "/api/cron/radar-abm-sync",
       "schedule": "*/10 9-16 * * *"
     },
@@ -43,6 +47,10 @@
     {
       "path": "/api/cron/base-contactos",
       "schedule": "20 3-9 * * *"
+    },
+    {
+      "path": "/api/cron/receptivos",
+      "schedule": "10,40 18-23 * * 0"
     },
     {
       "path": "/api/cron/acti-perfiles",
@@ -125,8 +133,11 @@
     "app/api/calidad-carga/route.ts": { "maxDuration": 300 },
     "app/api/cron/calidad-carga/route.ts": { "maxDuration": 300 },
     "app/api/cron/kam-insights/route.ts": { "maxDuration": 300 },
+    "app/api/cron/voz-mercado/route.ts": { "maxDuration": 300 },
     "app/api/cron/hubspot-pool/route.ts": { "maxDuration": 300 },
     "app/api/cron/base-contactos/route.ts": { "maxDuration": 300 },
+    "app/api/cron/receptivos/route.ts": { "maxDuration": 300 },
+    "app/api/centro/receptivos/route.ts": { "maxDuration": 300 },
     "app/api/cron/acti-perfiles/route.ts": { "maxDuration": 300 },
     "app/api/cron/acti-facturacion/route.ts": { "maxDuration": 300 },
     "app/api/centro/base-contactos/route.ts": { "maxDuration": 300 },

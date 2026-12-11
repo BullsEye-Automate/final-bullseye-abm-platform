@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin, getUserIdFromRequest } from "@/lib/supabase";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 import type Anthropic from "@anthropic-ai/sdk";
 
 export const runtime     = "nodejs";
@@ -97,15 +96,14 @@ export async function POST(
     );
   }
 
-  const message = await anthropic().messages.create({
+  const message = await callClaude("plat_config_clay", {
     model:      CLAUDE_MODEL,
     max_tokens: 800,
     messages: [
       { role: "user", content: META_PROMPT + icpCtx.content }
     ]
-  });
+  }, { clientId: params.id, userId });
 
-  void logAiUsage({ userId, clientId: params.id, functionName: "client_generate_clay_config", model: CLAUDE_MODEL, inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens });
 
   const raw = message.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")

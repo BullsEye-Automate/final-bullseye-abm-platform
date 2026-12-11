@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import CostosIa from "@/components/admin/CostosIa";
 import { IconLoader2, IconRefresh, IconSparkles, IconAlertCircle, IconTrendingUp, IconCpu, IconDownload } from "@tabler/icons-react";
 
 type FunctionRow = { calls: number; input_tokens: number; output_tokens: number; cost_usd: number };
@@ -26,6 +27,8 @@ type UsageData = {
 };
 
 const FUNCTION_LABELS: Record<string, string> = {
+  campana_hibrida_senal:          "Campaña híbrida: señal por empresa",
+  campana_hibrida_hipotesis:      "Campaña híbrida: hipótesis por contacto",
   message_generation_sequence:    "Generación de mensajes (secuencia)",
   message_generation_simple:      "Generación de mensajes (simple)",
   message_review_haiku:           "Revisión de mensajes (Haiku)",
@@ -362,6 +365,9 @@ export default function UsoIAPage() {
         </h1>
         <p className="text-sm text-ink-muted mt-0.5">Análisis detallado de tokens, costo y patrones de consumo por función, cliente y modelo.</p>
       </header>
+
+      {/* Costos por área, proceso, dueño y cliente (registro por proceso, dic-2026) */}
+      <CostosIa />
 
       {/* Filtro de período */}
       <div className="space-y-3">

@@ -1,5 +1,4 @@
-import { anthropic, HAIKU_MODEL } from "@/lib/claude";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { callClaude, HAIKU_MODEL } from "@/lib/claude";
 
 // Respuestas Lemlist → SDR: clasificación del interés con Claude.
 
@@ -38,13 +37,12 @@ Responde SOLO un JSON: {"category": "...", "confidence": 0.0-1.0, "summary": "un
 export async function classifyReply(text: string, ctx: { clientId: string; clientName: string }): Promise<Classification> {
   const clean = (text ?? "").trim();
   if (!clean) return { category: "sin_texto", confidence: 0, summary: "Lemlist no entregó el texto de la respuesta." };
-  const msg = await anthropic().messages.create({
+  const msg = await callClaude("sdr_respuestas_lemlist", {
     model: HAIKU_MODEL,
     max_tokens: 200,
     system: SYSTEM,
     messages: [{ role: "user", content: `Cliente que prospecta: ${ctx.clientName}\n\nRespuesta del prospecto:\n"""\n${clean.slice(0, 3000)}\n"""` }],
-  });
-  void logAiUsage({ clientId: ctx.clientId, functionName: "lemlist_reply_classify", model: HAIKU_MODEL, inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens });
+  }, { clientId: ctx.clientId, units: 1 });
   const raw = (msg.content.find((b: { type: string }) => b.type === "text") as { text: string } | undefined)?.text ?? "";
   const json = raw.match(/\{[\s\S]*\}/)?.[0];
   try {

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin, getUserIdFromRequest } from "@/lib/supabase";
-import { anthropic, CLAUDE_MODEL } from "@/lib/claude";
-import { logAiUsage } from "@/lib/aiUsageLogger";
+import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,7 +29,7 @@ export async function POST(req: NextRequest) {
   // 1. Obtener llamadas pendientes de análisis con contenido real
   let query = db
     .from("calls")
-    .select("id, notes_clean, contact_name, company_name, duration_ms, sdr_name")
+    .select("id, client_id, notes_clean, contact_name, company_name, duration_ms, sdr_name")
     .is("analyzed_at", null)
     .not("notes_clean", "is", null)
     .gt("length(notes_clean)", 30)
@@ -54,7 +53,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ analyzed: 0, skipped: 0 });
   }
 
-  const ai = anthropic();
   let analyzed = 0;
   let skipped = 0;
 
@@ -80,20 +78,12 @@ Criterios de score:
 Notas de la llamada:
 ${call.notes_clean}`;
 
-      const message = await ai.messages.create({
+      const message = await callClaude("sdr_llamadas_hubspot", {
         model: CLAUDE_MODEL,
         max_tokens: 512,
         messages: [{ role: "user", content: prompt }],
-      });
+      }, { clientId: call.client_id ?? body.client_id ?? null, userId, units: 1 });
 
-      void logAiUsage({
-        userId,
-        clientId: body.client_id,
-        functionName: "hubspot_calls_analyze",
-        model: CLAUDE_MODEL,
-        inputTokens: message.usage.input_tokens,
-        outputTokens: message.usage.output_tokens,
-      });
 
       const textContent = message.content.find(
         (c: { type: string }) => c.type === "text"

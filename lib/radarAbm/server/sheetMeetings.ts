@@ -144,6 +144,33 @@ export async function loadFeedbackOverlay(clientId: string, subs: string[] = [])
 }
 export const PEITHO_FLAG = "$peitho";
 
+// Fecha de la primera reunión del cliente en la planilla (fecha de
+// agendamiento o de reunión, la menor), sumando los registros con nombre
+// equivalente. Pulso parte desde ahí cuando es antes del período global
+// (dic-2026, pedido de BullsEye: en la CChC «Todo el período» mostraba solo
+// jul–dic y debía mostrar desde que partieron las reuniones).
+export async function firstMeetingDate(clientId: string, extraIds: string[] = []): Promise<string | null> {
+  const supabase = supabaseAdmin();
+  const { data: allClients } = await supabase.from("clients").select("id, name");
+  const compactName = (s: string | null | undefined) => normCompany(s).replace(/ /g, "");
+  const ownKey = compactName((allClients ?? []).find((c: any) => c.id === clientId)?.name);
+  const ids = new Set<string>([clientId, ...extraIds]);
+  if (ownKey.length >= 4) {
+    for (const c of allClients ?? []) {
+      const k = compactName(c.name);
+      if (k.length >= 4 && (k.startsWith(ownKey) || ownKey.startsWith(k))) ids.add(c.id);
+    }
+  }
+  let min: string | null = null;
+  for (const col of ["fecha_agendamiento", "fecha_reunion"]) {
+    const { data } = await supabase.from("meetings").select(col).in("client_id", [...ids])
+      .not(col, "is", null).gte(col, "2020-01-01").order(col, { ascending: true }).limit(1);
+    const v = String((data?.[0] as any)?.[col] ?? "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v) && (!min || v < min)) min = v;
+  }
+  return min;
+}
+
 export async function loadSheetMeetings(input: {
   clientId: string;
   start: string;

@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabase";
+import { canSeeFinanzas } from "@/lib/finanzas/access";
 
 // Marcas internas de reuniones (solo una marca para contar; no cambia nada en
 // la planilla ni en la facturación real):
@@ -14,8 +15,11 @@ export function billingEmails(): string[] {
   const env = (process.env.DASHBOARD_FACTURAR_EMAILS ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
   return env.length ? env : DEFAULT_EMAILS;
 }
+// «Por facturar» de Pulso ABM: además, todas las personas de Sistema →
+// Reuniones a facturar (Colomba, Cote, Ingri, Robin y las líderes de célula;
+// pedido de Ingri, dic-2026). No cambia quién ve la pestaña Comisionables.
 export function canMarkBilling(email: string | null | undefined): boolean {
-  return !!email && billingEmails().includes(email.trim().toLowerCase());
+  return !!email && (billingEmails().includes(email.trim().toLowerCase()) || canSeeFinanzas(email));
 }
 
 // ── Quién valida las «Reuniones comisionables» (Dashboard SDR) ───────────

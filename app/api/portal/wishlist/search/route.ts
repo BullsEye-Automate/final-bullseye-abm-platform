@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
       cursor,
       pageSize: PAGE_SIZE,
       exclusions,
+      clientId: user.clientId,
       lemlistKey,
       catalog: { industryTaxonomy: lemlistKey ? "lemlist" : "hubspot" },
     });

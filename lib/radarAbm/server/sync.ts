@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabase";
+import { CONTACT_EMAIL_FIELDS, CONTACT_LINKEDIN_FIELDS, CONTACT_PHONE_FIELDS } from "@/lib/hubspotContactFields";
 import { fetchHSOwners } from "@/lib/hubspot";
 import { chileToday } from "@/lib/celulasSdr/calendar";
 import { CO_ORDER, CT_ORDER, EXCLUDE } from "../dictionaries";
@@ -9,7 +10,7 @@ import { batchAssociations, batchRead, dealStages, detectProperties, listPropert
 import { effectiveProperties, hubspotTokenFor, loadClientSettings, loadRadarConfig, meetingsTotal, saveSnapshot, subAccounts, subMapping, universeMode, wishlistOnly } from "./store";
 import { pickSub } from "../subAccounts";
 import { checkClientActive } from "./masterClients";
-import { loadSheetMeetings } from "./sheetMeetings";
+import { firstMeetingDate, loadSheetMeetings } from "./sheetMeetings";
 import { loadClientIcps } from "./icp";
 import { loadAlloMonth } from "@/lib/celulasSdr/server/allo";
 import { periodMonths } from "../engine";
@@ -81,8 +82,8 @@ function periodStart(today: string, months: number): string {
 const ACTIVITIES_BUDGET_MS = 200_000;
 const DEALS_BUDGET_MS = 235_000;
 
-// Campos de teléfono del contacto (los mismos de Calidad de carga)
-const CONTACT_PHONE_PROPS = ["phone", "mobilephone", "telefono_lemlist", "bullseye_telefono_clay", "bullseye_telefono_lusha", "phone_4", "hs_whatsapp_phone_number"];
+// Campos de teléfono, correo y LinkedIn del contacto: todos los que existen
+// para lo mismo en HubSpot (lib/hubspotContactFields.ts)
 
 // sub: uno de los clientes de la cuenta (subAccounts, ej. "Nisum Colombia"):
 // sus propiedades se detectan por su nombre y sus reuniones y llamadas se
@@ -111,7 +112,12 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
     for (const c of all ?? []) if (c.id !== clientId && pickSub(subs, c.name, null) === sub) subClientIds.add(c.id);
   }
   const today = chileToday();
-  const start = periodStart(today, cfg.periodMonths);
+  // Período: el global (Configuración de Pulso) o, si el cliente partió antes,
+  // desde el mes de su primera reunión en la planilla («Todo el período» =
+  // desde que partimos con el cliente)
+  const baseStart = periodStart(today, cfg.periodMonths);
+  const firstMt = await firstMeetingDate(clientId, Array.from(subClientIds)).catch(() => null);
+  const start = firstMt && firstMt < baseStart ? `${firstMt.slice(0, 7)}-01` : baseStart;
 
   // ── Score de Desempeño SDR (Allo) ─────────────────────────────────────
   // Llamadas evaluadas por la IA de Allo en los números asignados al cliente
@@ -122,7 +128,7 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
     const warn: string[] = [];
     try {
       const deadline = Date.now() + 120_000;
-      for (const month of periodMonths([start, today], today)) {
+      for (const month of periodMonths([baseStart, today], today)) {
         if (Date.now() > deadline) { warn.push("Score SDR (Allo): se cortó por tiempo; faltan meses (vuelve a sincronizar)."); break; }
         const r = await loadAlloMonth(month);
         for (const e of r.evals) {
@@ -313,8 +319,10 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
   // Disponibilidad de datos (Dashboard SDR): teléfono, correo y LinkedIn del
   // contacto. Solo las propiedades que existen en este HubSpot.
   const ctPropNames = new Set((catalog.contacts ?? []).map((x) => x.name));
-  const phoneProps = CONTACT_PHONE_PROPS.filter((x) => ctPropNames.has(x));
-  const contactDataProps = [...phoneProps, ...(ctPropNames.has("hs_linkedin_url") ? ["hs_linkedin_url"] : [])];
+  const phoneProps = CONTACT_PHONE_FIELDS.filter((x) => ctPropNames.has(x));
+  const emailProps = CONTACT_EMAIL_FIELDS.filter((x) => ctPropNames.has(x));
+  const linkedinProps = CONTACT_LINKEDIN_FIELDS.filter((x) => ctPropNames.has(x));
+  const contactDataProps = [...phoneProps, ...emailProps, ...linkedinProps];
   const contactProps = Array.from(new Set([
     "firstname", "lastname", "email", "jobtitle", "hubspot_owner_id", "notes_last_contacted", "notes_next_activity_date", contactStatusProp,
     ...(uniCt ? [uniCt.name] : []),
@@ -355,8 +363,27 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
   const derivedCt = new Set<string>(); // contactos con status por actividad
 
   // ── Actividades de la cuenta (empresa + contactos): profundidad por canal
-  const act = await loadActivities({ companyIds, contactIds: keptIds, contactCompany, catalog, token, deadline: startedAt + ACTIVITIES_BUDGET_MS });
+  const keptSet = new Set(keptIds.map(String));
+  const foreignContactIds = clientMode ? [] : rawContacts.map((r) => String(r.id)).filter((id) => !keptSet.has(id));
+  const act = await loadActivities({ companyIds, contactIds: keptIds, foreignContactIds, contactCompany, catalog, token, deadline: startedAt + ACTIVITIES_BUDGET_MS });
   warnings.push(...act.warnings);
+  // Solo actividades de este cliente (dic-2026, pedido de BullsEye: en SR
+  // Soluciones salían 5.774 actividades y contactos "en seguimiento" sin que
+  // sus SDR hubieran llamado; eran de otros clientes sobre las mismas
+  // empresas y contactos). Pulso no sabe quién hizo la llamada, así que:
+  // fuera las de empresas aún en "Asignada" (el cliente no las ha trabajado)
+  // y las anteriores a la fecha de asignación de la empresa.
+  if (!clientMode) {
+    const before = act.activities.length;
+    act.activities = act.activities.filter((a) => {
+      const c = coById.get(a.co);
+      if (!c) return false;
+      if (c.st === "Asignada") return false;
+      return !(a.d && c.asg && a.d < c.asg);
+    });
+    const dropped = before - act.activities.length;
+    if (dropped) warnings.push(`${dropped} actividades no se cuentan por ser de empresas aún en "Asignada" o anteriores a su fecha de asignación (de otros clientes en las mismas empresas).`);
+  }
   const actByCt = new Map<string, RadarActivity[]>();
   for (const a of act.activities) {
     if (a.ct == null) continue;
@@ -400,8 +427,8 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
       ...(toDay(p.notes_next_activity_date) ? { next: toDay(p.notes_next_activity_date) } : {}),
       ...(obj ? { obj } : {}), ...(sig ? { sig } : {}),
       ...(phoneProps.some((x) => (p[x] ?? "").replace(/\D/g, "").length >= 7) ? { ph: 1 as const } : {}),
-      ...(/@/.test(p.email ?? "") ? { ml: 1 as const } : {}),
-      ...((p.hs_linkedin_url ?? "").trim() ? { lk: 1 as const } : {}),
+      ...([...emailProps, "email"].some((x) => /@/.test(p[x] ?? "")) ? { ml: 1 as const } : {}),
+      ...(linkedinProps.some((x) => /linkedin\.com/i.test(p[x] ?? "")) ? { lk: 1 as const } : {}),
       // "Cliente BullsEye" del contacto = este cliente (Dashboard SDR: contactos disponibles para la cuenta)
       ...(filterByClient && isClientContact(p[uniCt!.name]) ? { own: 1 as const } : {}),
     };

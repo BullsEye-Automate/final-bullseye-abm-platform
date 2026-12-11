@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState, useEffect } from "react";
-import {
+import { IconUserPlus,
   IconMail,
   IconLayoutDashboard,
   IconPhone,
@@ -29,12 +29,17 @@ import {
   IconMessageReply,
   IconRoad,
   IconCalendarPlus,
+  IconReceipt,
+  IconRobot,
 } from "@tabler/icons-react";
 import { useClient, ALL_CLIENTS } from "@/lib/clientContext";
 import { useGeneration } from "@/lib/generationContext";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
-type Item = { href: string; label: string; icon: any; disabled?: boolean; also?: string[] };
+// gate: el ítem solo se muestra si /api/finanzas/reuniones?check=1 (finanzas)
+// o /api/sdr-ia?check=1 (laboratorio privado) lo permite
+type Gate = "finanzas" | "sdrIa";
+type Item = { href: string; label: string; icon: any; disabled?: boolean; also?: string[]; gate?: Gate };
 type Section = { label: string; items: Item[] };
 
 const SECTIONS: Section[] = [
@@ -61,6 +66,7 @@ const SECTIONS: Section[] = [
     items: [
       { href: "/sdr/dashboard", label: "Dashboard SDR",       icon: IconLayoutDashboard },
       { href: "/sdr/formulario-reunion", label: "Formulario de reuniones", icon: IconCalendarPlus },
+      { href: "/sdr/asignacion", label: "Asignación de cuentas", icon: IconUserPlus },
       { href: "/telefonos",     label: "Teléfonos",           icon: IconPhone },
       { href: "/llamadas",      label: "Llamadas",            icon: IconHeadset },
       { href: "/sdr/entrenamiento", label: "Entrenamiento cliente", icon: IconSchool },
@@ -73,6 +79,8 @@ const SECTIONS: Section[] = [
       // Vuelve al menú (24-nov-2026, pedido de BullsEye): total de reuniones
       // de todos los clientes sin entrar a Pulso ABM de un cliente
       { href: "/oportunidades/reuniones",              label: "Reuniones",         icon: IconCalendarPlus },
+      // KAM: pega la reunión del SDR y la IA la complementa (solo personas de canSeeFinanzas)
+      { href: "/oportunidades/resumen-reunion",        label: "Resumen de reunión", icon: IconSparkles, gate: "finanzas" },
       { href: "/oportunidades/feedback",               label: "Feedback manual",   icon: IconMessageStar },
       { href: "/oportunidades/resumen-feedback",       label: "Resumen Feedback",  icon: IconChartBar },
       { href: "/oportunidades/peitho",                 label: "Peitho",            icon: IconSparkles },
@@ -98,6 +106,15 @@ const SECTIONS: Section[] = [
       { href: "/configuracion/contexto",  label: "Contexto IA",      icon: IconFileText },
       { href: "/configuracion/icp",       label: "ICP",              icon: IconSettings },
       { href: "/admin/uso-ia",            label: "Uso de IA",        icon: IconChartBar },
+      // Solo Colomba, Cote, Ingri, Robin y las líderes (lib/finanzas/access.ts)
+      { href: "/admin/reuniones-facturacion", label: "Reuniones a facturar", icon: IconReceipt, gate: "finanzas" },
+    ]
+  },
+  {
+    // Laboratorio privado (lib/sdrIa/access.ts): la sección solo aparece si tiene ítems visibles
+    label: "Laboratorio",
+    items: [
+      { href: "/laboratorio/sdr-ia", label: "SDR IA", icon: IconRobot, gate: "sdrIa" },
     ]
   },
   {
@@ -244,6 +261,14 @@ function ClientSelector() {
 export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const pathname = usePathname();
   const { isGenerating, genProgress, contacts } = useGeneration();
+  const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false });
+  useEffect(() => {
+    const check = (gate: Gate, url: string) =>
+      fetch(url).then((r) => (r.ok ? r.json() : null)).then((j) => setGates((g) => ({ ...g, [gate]: !!j?.allowed }))).catch(() => {});
+    check("finanzas", "/api/finanzas/reuniones?check=1");
+    check("sdrIa", "/api/sdr-ia?check=1");
+  }, []);
+  const visible = (item: Item) => !item.gate || gates[item.gate];
 
   async function handleLogout() {
     await supabaseBrowser().auth.signOut();
@@ -281,10 +306,10 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
 
       {/* Navegación */}
       <nav className="flex-1">
-        {SECTIONS.map((section) => (
+        {SECTIONS.filter((section) => section.items.some(visible)).map((section) => (
           <div key={section.label}>
             <div className="sb-section-label">{section.label}</div>
-            {section.items.map((item) => {
+            {section.items.filter(visible).map((item) => {
               const active = pathname?.startsWith(item.href) || !!item.also?.some((p) => pathname?.startsWith(p));
               const Icon = item.icon;
               if (item.disabled) {

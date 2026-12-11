@@ -7,6 +7,7 @@ import { signedAssetUrl } from "@/lib/centroProspeccion/assets";
 import { isValidMcpSecret } from "@/lib/centroProspeccion/mcpSecret";
 import { loadClientLinks } from "@/lib/centroProspeccion/portalLink";
 import { auditCompany, loadAuditContext } from "@/lib/centroProspeccion/recoAudit";
+import { buscarEmpresas } from "@/lib/centroProspeccion/buscarEmpresas";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getPortalIcp, IcpPortalError, setPortalIcp, ICP_FIELD_KEYS } from "@/lib/centroProspeccion/icpPortal";
 
@@ -108,6 +109,23 @@ const TOOLS = [
           maxItems: 500,
           items: { type: "object", properties: { nombre: { type: "string" }, web: { type: "string" } }, required: ["nombre"] },
         },
+      },
+      required: ["cliente_id"],
+    },
+  },
+  {
+    name: "centro_buscar_empresas",
+    description:
+      "PRIMER PASO de todo listado de empresas: busca en nuestra base de empresas (HubSpot de BullsEye) y en la base de empresas de Lemlist con filtros sacados del ICP del cliente + los criterios de la solicitud, quita las ya trabajadas (misma revisión que centro_ya_trabajadas) y devuelve solo las de calce ≥ 60 con el ICP, con sitio, LinkedIn, datos, calce, por qué encaja y fuente. " +
+      "Máx. 60 por llamada; si no alcanzó, devuelve `cursor`: vuelve a llamar con el mismo cliente y ese cursor para seguir. `agotado` = la base no tiene más con esos criterios. Las que traen `revisar` hay que confirmarlas a mano (parecidas a una trabajada). No gasta créditos de Lemlist.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cliente_id: { type: "string", description: "Id de la ficha del cliente en el Centro (clienteId)" },
+        cantidad: { type: "integer", minimum: 1, maximum: 60, description: "Cuántas empresas buscar en esta llamada (máx. 60)" },
+        criterios: { type: "string", description: "Criterios de la solicitud en una o dos frases (país, región, industria, tamaño, tramo…). Mandan sobre el ICP si chocan." },
+        parecidas_a: { type: "array", maxItems: 40, items: { type: "string" }, description: "Nombres de empresas de referencia para buscar parecidas (no se proponen estas mismas)" },
+        cursor: { type: "string", description: "Cursor devuelto por la llamada anterior para seguir la misma búsqueda" },
       },
       required: ["cliente_id"],
     },
@@ -285,6 +303,24 @@ async function callTool(name: string, a: Record<string, unknown>): Promise<unkno
         nuevas: out.filter((x) => x.estado === "nueva").length,
         empresas: out,
       };
+    }
+    case "centro_buscar_empresas": {
+      const links = await loadClientLinks();
+      const fichaId = String(a.cliente_id ?? "");
+      const client = links.byFicha.get(fichaId);
+      if (!client) throw new ToolError(`La ficha ${fichaId} no está vinculada a un cliente del portal: busca solo en la web`);
+      try {
+        const r = await buscarEmpresas(supabaseAdmin(), client.id, {
+          cantidad: Number(a.cantidad) || 30,
+          criterios: typeof a.criterios === "string" ? a.criterios.slice(0, 600) : undefined,
+          parecidasA: Array.isArray(a.parecidas_a) ? (a.parecidas_a as unknown[]).map(String).filter(Boolean) : undefined,
+          cursor: typeof a.cursor === "string" ? a.cursor : null,
+          deadline: Date.now() + 105_000,
+        });
+        return { cliente: client.name, ...r };
+      } catch (e) {
+        throw new ToolError((e as Error).message);
+      }
     }
     case "centro_icp_portal_leer":
       try { return await getPortalIcp(String(a.cliente_id ?? "")); }

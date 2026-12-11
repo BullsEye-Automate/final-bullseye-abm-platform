@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   if (!user) return response;
   const db = supabaseAdmin();
   const key = await getClientOwnLemlistKey(db, user.clientId);
-  const catalog = await buildFilterCatalog(db, key);
+  const catalog = await buildFilterCatalog(db, key, user.clientId);
   // El navegador no necesita saber si hay Lemlist: solo qué filtros mostrar
   return NextResponse.json({ available: catalog.available, options: catalog.options });
 }

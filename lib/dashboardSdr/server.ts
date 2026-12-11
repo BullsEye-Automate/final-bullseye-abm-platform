@@ -31,16 +31,33 @@ import type { SdrCompany, SdrContact, SdrDashboardResponse, SdrIndexRow, SdrMeet
 // allo_response_cache (3 h): cada SDR descarga solo lo suyo; el índice lleva
 // el resumen de cada SDR para la vista de la líder.
 
-const VERSION = "v14";
+const VERSION = "v16";
 const TTL_MS = 3 * 3600_000;
 const MEETING_DAYS = 150; // reuniones con fecha o agendamiento desde hace ~5 meses
 export const NO_SDR_KEY = "sin-sdr";
 
 type IndexCache = Omit<SdrDashboardResponse, "me" | "sdr">;
-const keyIndex = (day: string) => `dashboard_sdr:${VERSION}:${day}:index`;
-const keySdr = (day: string, sdr: string) => `dashboard_sdr:${VERSION}:${day}:sdr:${sdr}`;
+// Mes en curso: claves de siempre; mes anterior: con el mes en la clave
+const mk = (day: string, month: string) => (month === day.slice(0, 7) ? day : `${day}:${month}`);
+const keyIndex = (day: string, month = day.slice(0, 7)) => `dashboard_sdr:${VERSION}:${mk(day, month)}:index`;
+const keySdr = (day: string, sdr: string, month = day.slice(0, 7)) => `dashboard_sdr:${VERSION}:${mk(day, month)}:sdr:${sdr}`;
 
-let running: Promise<{ idx: IndexCache; slices: Map<string, SdrSlice> }> | null = null;
+// Varias pestañas abiertas a la vez comparten el mismo cálculo (uno por mes)
+const running = new Map<string, Promise<{ idx: IndexCache; slices: Map<string, SdrSlice> }>>();
+function build(today: string, month: string) {
+  let p = running.get(month);
+  if (!p) { p = buildAll(today, month).finally(() => running.delete(month)); running.set(month, p); }
+  return p;
+}
+// Meses que se pueden elegir: el actual y los 5 anteriores
+export const PAST_MONTHS = 5;
+export function validMonth(today: string, m?: string | null): string {
+  const cur = today.slice(0, 7);
+  if (!m || !/^\d{4}-\d{2}$/.test(m) || m > cur) return cur;
+  const [y, mo] = cur.split("-").map(Number);
+  const d = new Date(Date.UTC(y, mo - 1 - PAST_MONTHS, 1)).toISOString().slice(0, 7);
+  return m < d ? d : m;
+}
 
 function daysBefore(day: string, n: number): string {
   const d = new Date(`${day}T12:00:00Z`);
@@ -62,7 +79,11 @@ async function clientPortalId(clientId: string): Promise<number | null> {
   } catch { return null; }
 }
 
-export async function buildAll(today: string) {
+// month: mes de las metas, las reuniones y las llamadas (por defecto el de hoy).
+// Mes anterior (dic-2026, pedido de BullsEye: ver cómo cerraron el mes): SDR y
+// clientes = los con meta ese mes; sin los SDR / clientes del mes siguiente.
+// Empresas, contactos y «Por corregir» siguen siendo el estado actual.
+export async function buildAll(today: string, monthArg?: string) {
   const spreadsheetId = process.env.GOOGLE_SHEETS_MEETINGS_ID;
   if (!spreadsheetId) throw new Error("GOOGLE_SHEETS_MEETINGS_ID no configurado");
   const master = await readMaster(spreadsheetId, []);
@@ -78,8 +99,9 @@ export async function buildAll(today: string) {
   const notActive = clients.filter((c) => withSnap.has(c.id) && !findMasterRow(masterRows, c)?.active).map((c) => c.name).sort();
 
   // Metas del mes: SDR × cuenta (las cuentas que comparten ID Cliente van por separado)
-  const month = today.slice(0, 7);
-  const rawGoals = await readAssignment(spreadsheetId, resolvePerson, [], Number(today.slice(0, 4))).catch(() => []);
+  const month = monthArg ?? today.slice(0, 7);
+  const past = month < today.slice(0, 7);
+  const rawGoals = await readAssignment(spreadsheetId, resolvePerson, [], Number(month.slice(0, 4))).catch(() => []);
   const dir = buildClientDirectory(clients, rawGoals);
   const goalBy = new Map<string, number>(); // "<sdr>|<cuenta>" → meta
   const goalPeople = new Map<string, { name: string; accounts: Map<string, string> }>(); // SDR → cuenta → nombre en Asignación
@@ -98,14 +120,26 @@ export async function buildAll(today: string) {
   // SDR nuevo): también aparecen, para que vean su cartera antes de partir (pedido de BullsEye
   // 27-nov-2026, David Stevens). Su cartera se filtra por los clientes de esa meta.
   const nextMonth = (() => { const [y, m] = month.split("-").map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; })();
-  const rawNext = nextMonth.slice(0, 4) === month.slice(0, 4) ? rawGoals
+  const rawNext = past ? [] : nextMonth.slice(0, 4) === month.slice(0, 4) ? rawGoals
     : await readAssignment(spreadsheetId, resolvePerson, [], Number(nextMonth.slice(0, 4))).catch(() => []);
   const upcoming = new Map<string, { name: string; accounts: Map<string, string> }>();
+  // Clientes con meta el mes siguiente de los SDR que ya tienen meta este mes (30-nov-2026,
+  // Ignacio: sus empresas de Noventiq ya estaban asignadas en HubSpot y su meta parte en
+  // diciembre): también entran en su cartera, con su tarjeta sin meta del mes.
+  const nextExtra = new Map<string, Map<string, string>>();
   for (const g of rawNext) {
     if (g.month !== nextMonth || !(g.goal > 0)) continue;
     const key = resolveSdrKey(g.person);
-    if (isExcludedSdr(key) || goalPeople.has(key)) continue;
+    if (isExcludedSdr(key)) continue;
     const acc = dir.goalClientId(g.client);
+    if (goalPeople.has(key)) {
+      if (!goalPeople.get(key)!.accounts.has(acc)) {
+        const m = nextExtra.get(key) ?? new Map<string, string>();
+        if (!m.has(acc)) m.set(acc, dir.clients.get(acc)?.name ?? g.client.trim());
+        nextExtra.set(key, m);
+      }
+      continue;
+    }
     const up = upcoming.get(key) ?? { name: g.person, accounts: new Map<string, string>() };
     if (!up.accounts.has(acc)) up.accounts.set(acc, dir.clients.get(acc)?.name ?? g.client.trim());
     upcoming.set(key, up);
@@ -157,7 +191,7 @@ export async function buildAll(today: string) {
     clientsOf.set(s.key, cs);
     return x;
   };
-  const meetingSince = daysBefore(today, MEETING_DAYS);
+  const meetingSince = [daysBefore(today, MEETING_DAYS), `${month}-01`].sort()[0];
   // (activeKeys se arma arriba con la Maestra)
   const trackRaw = (raw: string | null | undefined, s: { key: string; name: string }, kind: "companies" | "contacts") => {
     const v = (raw ?? "").trim();
@@ -312,7 +346,7 @@ export async function buildAll(today: string) {
   for (const [key, gp] of [...goalPeople, ...upcoming]) {
     const sl = slices.get(key);
     if (!sl) continue;
-    const ok = (c: string) => gp.accounts.has(accountOf.get(c) ?? "");
+    const ok = (c: string) => { const a = accountOf.get(c) ?? ""; return gp.accounts.has(a) || !!nextExtra.get(key)?.has(a); };
     sl.companies = sl.companies.filter((x) => ok(x.c));
     sl.contacts = sl.contacts.filter((x) => ok(x.c));
     sl.meetings = sl.meetings.filter((x) => ok(x.c));
@@ -340,8 +374,9 @@ export async function buildAll(today: string) {
     }
   }
 
-  // SDR del mes siguiente: una tarjeta por cliente de esa meta (sin meta este mes)
-  for (const [key, up] of upcoming) {
+  // SDR del mes siguiente: una tarjeta por cliente de esa meta (sin meta este mes);
+  // también los clientes nuevos del mes siguiente de quienes ya tienen meta este mes
+  for (const [key, up] of [...upcoming, ...[...nextExtra].map(([k, accounts]) => [k, { name: goalPeople.get(k)!.name, accounts }] as const)]) {
     const existing = slices.get(key);
     for (const [acc, accName] of up.accounts) {
       const client = nameOfAccount.get(acc) ?? accName;
@@ -354,28 +389,27 @@ export async function buildAll(today: string) {
     .filter((s) => activeKeys.has(s.key))
     .map((s) => ({
       key: s.key, name: s.name, companies: s.companies.length, contacts: s.contacts.length,
-      clients: [...(clientsOf.get(s.key) ?? [])].sort(), cell: cellOf.get(s.key) ?? null, summary: summarize(s, today),
+      clients: [...(clientsOf.get(s.key) ?? [])].sort(), cell: cellOf.get(s.key) ?? null, summary: summarize(s, today, month),
     }))
     .sort((a, b) => (a.key === NO_SDR_KEY ? 1 : b.key === NO_SDR_KEY ? -1 : a.name.localeCompare(b.name)));
   const cells = [...new Set(master.cells.map((c) => c.leader))].sort();
   const unmatchedList = [...unmatched.values()].sort((a, b) => a.client.localeCompare(b.client) || b.companies - a.companies);
-  const idx: IndexCache = { generated: new Date().toISOString(), today, index, cells, sources, missing, notActive, unmatched: unmatchedList };
+  const idx: IndexCache = { generated: new Date().toISOString(), today, month, index, cells, sources, missing, notActive, unmatched: unmatchedList };
 
   await Promise.all([
-    writeMonthCache(keyIndex(today), idx, TTL_MS),
-    ...[...slices.values()].map((s) => writeMonthCache(keySdr(today, s.key), s, TTL_MS)),
+    writeMonthCache(keyIndex(today, month), idx, TTL_MS),
+    ...[...slices.values()].map((s) => writeMonthCache(keySdr(today, s.key, month), s, TTL_MS)),
   ]);
   return { idx, slices };
 }
 
-export async function loadSdrDashboard(opts: { sdr?: string | null; email?: string | null; fresh?: boolean }): Promise<SdrDashboardResponse> {
+export async function loadSdrDashboard(opts: { sdr?: string | null; email?: string | null; fresh?: boolean; month?: string | null }): Promise<SdrDashboardResponse> {
   const today = chileToday();
-  let idx = opts.fresh ? undefined : await readMonthCache<IndexCache>(keyIndex(today));
+  const month = validMonth(today, opts.month);
+  let idx = opts.fresh ? undefined : await readMonthCache<IndexCache>(keyIndex(today, month));
   let built: Map<string, SdrSlice> | null = null;
   if (!idx) {
-    // Varias pestañas abiertas a la vez comparten el mismo cálculo
-    running = running ?? buildAll(today).finally(() => { running = null; });
-    const r = await running;
+    const r = await build(today, month);
     idx = r.idx;
     built = r.slices;
   }
@@ -385,11 +419,10 @@ export async function loadSdrDashboard(opts: { sdr?: string | null; email?: stri
   const wanted = opts.sdr || (meKey && idx.index.some((r) => r.key === meKey) ? meKey : null);
   let sdr: SdrSlice | null = null;
   if (wanted) {
-    sdr = built?.get(wanted) ?? (await readMonthCache<SdrSlice>(keySdr(today, wanted))) ?? null;
+    sdr = built?.get(wanted) ?? (await readMonthCache<SdrSlice>(keySdr(today, wanted, month))) ?? null;
     if (!sdr && idx.index.some((r) => r.key === wanted)) {
       // El índice sigue vigente pero falta el detalle: se recalcula
-      running = running ?? buildAll(today).finally(() => { running = null; });
-      const r = await running;
+      const r = await build(today, month);
       idx = r.idx;
       sdr = r.slices.get(wanted) ?? null;
     }
@@ -399,7 +432,7 @@ export async function loadSdrDashboard(opts: { sdr?: string | null; email?: stri
   let fcReady = false;
   const canBill = await canMarkComisionable(opts.email);
   if (sdr) ({ slice: sdr, fcReady } = await withMeetingNotes(sdr, canBill));
-  return { ...idx, me: { key: meKey, name: me.sdrName ?? null, canEditAll: canEditMeetings(opts.email), canBill }, sdr, fcReady };
+  return { ...idx, month, me: { key: meKey, name: me.sdrName ?? null, canEditAll: canEditMeetings(opts.email), canBill }, sdr, fcReady };
 }
 
 // Comentario de cada reunión (columna "notas" de la planilla, tabla meetings)

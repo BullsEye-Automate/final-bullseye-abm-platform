@@ -1,8 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { anthropic, CLAUDE_MODEL } from "./claude";
+import { callClaude, CLAUDE_MODEL } from "./claude";
 import { perplexitySearch, PerplexityCitation } from "./perplexity";
 import { normalizeLinkedInUrl } from "./normalizeLinkedIn";
-import { logAiUsage } from "./aiUsageLogger";
 
 export type DiscoveredCompany = {
   company_name: string;
@@ -167,7 +166,7 @@ Prioriza empresas con presencia verificable en LinkedIn. No inventes URLs.${excl
   });
 
   // 2) Claude extrae estructura — usa el ICP del cliente como contexto cacheado
-  const message = await anthropic().messages.create({
+  const message = await callClaude("pros_discovery", {
     model:      CLAUDE_MODEL,
     max_tokens: 4096,
     system: [
@@ -190,16 +189,8 @@ ${research.content}
 A partir de esa evidencia, extrae hasta ${limit} empresas que cumplan el ICP vigente. Devuelve JSON estricto como se definió en el sistema. Si no encuentras suficientes empresas válidas, devuelve menos — nunca inventes.`
       }
     ]
-  });
+  }, { clientId: opts.clientId, userId: opts.userId });
 
-  void logAiUsage({
-    userId:       opts.userId,
-    clientId:     opts.clientId,
-    functionName: "discovery_recommendation",
-    model:        CLAUDE_MODEL,
-    inputTokens:  message.usage.input_tokens,
-    outputTokens: message.usage.output_tokens
-  });
 
   const text = message.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
