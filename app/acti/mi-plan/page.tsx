@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getActiSession } from "@/lib/acti/server";
 import { PLAN_IDS, planFeatures, planPriceLabel } from "@/lib/acti/plans";
+import PlanChange from "@/components/acti/PlanChange";
 
 export const dynamic = "force-dynamic";
 
@@ -57,10 +58,7 @@ export default async function ActiMiPlanPage() {
         })}
       </div>
 
-      <div className="acti-note">
-        ¿Quieres cambiar de plan? Escríbele al equipo de BullsEye. Muy pronto podrás solicitar el cambio directamente desde aquí.
-        Los cambios de plan no se cobran automáticamente: el equipo de BullsEye los confirma contigo.
-      </div>
+      <PlanChange plans={PLAN_IDS.map((id) => ({ id, name: config.plans[id].name }))} current={current.id} />
     </div>
   );
 }

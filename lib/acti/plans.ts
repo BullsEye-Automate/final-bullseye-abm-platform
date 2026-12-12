@@ -57,6 +57,7 @@ export type ActiParams = {
   ivaPct: number;
   chargeVariableOn: "realizada" | "agendada";
   queueReleasePerRun: number;   // solicitudes que pasan de la cola ACTI a la prospección cada 15 min
+  highDemandSocios: number;     // socios distintos que piden la misma empresa en el mes = "Alta demanda"
 };
 
 export type ActiConfig = { plans: Record<ActiPlanId, ActiPlan>; params: ActiParams };
@@ -101,6 +102,7 @@ export const DEFAULT_CONFIG: ActiConfig = {
     ivaPct: 19,
     chargeVariableOn: "realizada",
     queueReleasePerRun: 25,
+    highDemandSocios: 3,
   },
 };
 
@@ -155,6 +157,7 @@ export function normalizeConfig(raw: unknown): ActiConfig {
     ivaPct: num(pr.ivaPct, dp.ivaPct, 0, 100),
     chargeVariableOn: pr.chargeVariableOn === "agendada" ? "agendada" : "realizada",
     queueReleasePerRun: Math.round(num(pr.queueReleasePerRun, dp.queueReleasePerRun, 1, 500)),
+    highDemandSocios: Math.round(num(pr.highDemandSocios, dp.highDemandSocios, 2, 50)),
   };
   return { plans, params };
 }
