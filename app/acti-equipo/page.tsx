@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { IconLoader2 } from "@tabler/icons-react";
 import EquipoFacturacion from "@/components/acti/EquipoFacturacion";
 import EquipoEventos from "@/components/acti/EquipoEventos";
+import { AvanceGarantia, EquipoAdmins, EquipoSolicitudes, PlanRequests, RevenueShareCard } from "@/components/acti/EquipoFase5";
 import {
   isTrialPlan,
   monthlyCompanyQuota,
@@ -30,22 +31,51 @@ type Member = {
   kam_email: string | null;
 };
 
+const TABS = [
+  ["socios", "Socios"],
+  ["solicitudes", "Solicitudes"],
+  ["planes", "Planes y parámetros"],
+  ["facturacion", "Facturación"],
+  ["eventos", "Eventos"],
+  ["admins", "Administradores ACTI"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
 export default function ActiEquipoPage() {
-  const [tab, setTab] = useState<"socios" | "planes" | "facturacion" | "eventos">("socios");
+  const [tab, setTab] = useState<Tab>("socios");
   return (
     <div className="max-w-6xl">
       <h1 className="text-2xl font-bold text-ink">ACTI · Red de Negocios</h1>
       <p className="text-sm text-ink-muted mt-1 mb-5">
         Socios ACTI y planes. Un cliente se marca como socio en Configuración → Cliente → Socio ACTI (o al crearlo).
       </p>
-      <div className="flex gap-2 mb-5">
-        {(["socios", "planes", "facturacion", "eventos"] as const).map((t) => (
+      <div className="flex flex-wrap gap-2 mb-5">
+        {TABS.map(([t, label]) => (
           <button key={t} onClick={() => setTab(t)} className={tab === t ? "btn-primary" : "btn-secondary"}>
-            {t === "socios" ? "Socios" : t === "planes" ? "Planes y parámetros" : t === "facturacion" ? "Facturación" : "Eventos"}
+            {label}
           </button>
         ))}
       </div>
-      {tab === "socios" ? <Socios /> : tab === "planes" ? <Planes /> : tab === "facturacion" ? <EquipoFacturacion /> : <EquipoEventos />}
+      {tab === "socios" ? (
+        <div className="space-y-4">
+          <PlanRequests />
+          <Socios />
+          <AvanceGarantia />
+        </div>
+      ) : tab === "solicitudes" ? (
+        <EquipoSolicitudes />
+      ) : tab === "planes" ? (
+        <Planes />
+      ) : tab === "facturacion" ? (
+        <div className="space-y-4">
+          <EquipoFacturacion />
+          <RevenueShareCard />
+        </div>
+      ) : tab === "eventos" ? (
+        <EquipoEventos />
+      ) : (
+        <EquipoAdmins />
+      )}
     </div>
   );
 }
@@ -243,6 +273,8 @@ function Planes() {
           onChange={(v) => setConfig({ ...config, params: { ...p, noResponseBusinessDays: v } })} />
         <Param label="Revenue share ACTI (% de la base)" value={p.revenueSharePct} disabled={!canEdit}
           onChange={(v) => setConfig({ ...config, params: { ...p, revenueSharePct: v } })} />
+        <Param label="Alta demanda: socios que piden la misma empresa en el mes" value={p.highDemandSocios} disabled={!canEdit}
+          onChange={(v) => setConfig({ ...config, params: { ...p, highDemandSocios: v } })} />
         <Param label="IVA (%)" value={p.ivaPct} disabled={!canEdit}
           onChange={(v) => setConfig({ ...config, params: { ...p, ivaPct: v } })} />
         <div>

@@ -22,6 +22,7 @@ async function hit(path: string, method = "GET") {
 const internal = { id: "u1", email: "equipo@bullseye-abm.com", app_metadata: {} };
 const client = { id: "u2", email: "cliente@x.com", app_metadata: { role: "client", client_id: "c1" } };
 const actiClient = { id: "u3", email: "socio@x.com", app_metadata: { role: "client", client_id: "c2", acti: true } };
+const actiAdmin = { id: "u4", email: "admin@acti.cl", app_metadata: { role: "acti_admin" } };
 
 describe("middleware", () => {
   beforeEach(() => { currentUser = null; });
@@ -85,5 +86,30 @@ describe("middleware", () => {
     expect(await hit("/dashboard")).toEqual({ status: 307, location: "/acti" });
     expect((await hit("/api/portal/radar")).status).toBe(403);
     expect((await hit("/api/acti-equipo/members")).status).toBe(403);
+  });
+
+  it("socio ACTI y cliente normal: no entran a la vista del administrador ACTI", async () => {
+    currentUser = actiClient;
+    expect(await hit("/acti-gremio")).toEqual({ status: 307, location: "/acti" });
+    expect((await hit("/api/acti-gremio/resumen")).status).toBe(403);
+    expect((await hit("/api/acti-equipo/eventos")).status).toBe(403);
+    currentUser = client;
+    expect(await hit("/acti-gremio")).toEqual({ status: 307, location: "/portal" });
+    expect((await hit("/api/acti-gremio/resumen")).status).toBe(403);
+  });
+
+  it("administrador ACTI: solo /acti-gremio, sus APIs y eventos", async () => {
+    currentUser = actiAdmin;
+    expect((await hit("/acti-gremio")).status).toBe(200);
+    expect((await hit("/acti-gremio/socios/c2")).status).toBe(200);
+    expect((await hit("/api/acti-gremio/resumen")).status).toBe(200);
+    expect((await hit("/api/acti-equipo/eventos")).status).toBe(200);
+    expect((await hit("/api/acti-equipo/eventos/e1", "POST")).status).toBe(200);
+    for (const page of ["/dashboard", "/acti", "/portal", "/acti-equipo", "/clientes"]) {
+      expect(await hit(page)).toEqual({ status: 307, location: "/acti-gremio" });
+    }
+    for (const api of ["/api/acti-equipo/members", "/api/acti-equipo/config", "/api/acti/home", "/api/portal/radar", "/api/clients", "/api/companies"]) {
+      expect((await hit(api)).status).toBe(403);
+    }
   });
 });

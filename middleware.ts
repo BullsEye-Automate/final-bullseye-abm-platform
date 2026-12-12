@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { actiClientRoute } from "@/lib/acti/routes";
+import { actiAdminRoute, actiClientRoute, ACTI_ADMIN_ROLE } from "@/lib/acti/routes";
 
 // Prefijos que NO requieren sesión: son los links mágicos que se comparten
 // con clientes externos (protegidos por su propio token en la URL/DB), más
@@ -128,6 +128,14 @@ export async function middleware(req: NextRequest) {
   // Las APIs del portal además validan el client_id contra client_users
   // (lib/portalAuth.ts) — esto es solo la primera barrera.
   const isPortalPath = isPortalRoute(pathname);
+  // Administradores ACTI (rol nuevo, lib/acti/admins.ts): solo /acti-gremio,
+  // sus APIs y la gestión de eventos. Nunca ven el resto de la plataforma.
+  if (user.app_metadata?.role === ACTI_ADMIN_ROLE) {
+    const decision = actiAdminRoute(pathname);
+    if (decision === "allow") return response;
+    if (decision === "forbid") return NextResponse.json({ error: "Sin acceso" }, { status: 403 });
+    return NextResponse.redirect(new URL("/acti-gremio", req.url));
+  }
   if (user.app_metadata?.role === "client") {
     // Socios ACTI (app_metadata.acti, la pone lib/acti/server.ts): quedan en
     // /acti y /api/acti. Sin la marca, la regla de siempre (abajo).

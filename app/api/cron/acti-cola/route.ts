@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { releaseQueue } from "@/lib/acti/requests";
+import { alertHighDemand } from "@/lib/acti/demand";
 import { loadActiConfig } from "@/lib/acti/server";
 
 export const runtime = "nodejs";
@@ -16,7 +17,14 @@ export async function GET(req: NextRequest) {
   }
   try {
     const cfg = await loadActiConfig();
-    return NextResponse.json(await releaseQueue(supabaseAdmin(), cfg.params.queueReleasePerRun));
+    const db = supabaseAdmin();
+    const released = await releaseQueue(db, cfg.params.queueReleasePerRun);
+    // Alta demanda: misma empresa pedida por varios socios en el mes → aviso al equipo (una vez)
+    const demand = await alertHighDemand(db).catch((e) => {
+      console.error("[acti-cola] alta demanda", e);
+      return { alerted: 0 };
+    });
+    return NextResponse.json({ ...released, highDemandAlerted: demand.alerted });
   } catch (e) {
     console.error("[acti-cola]", e);
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });

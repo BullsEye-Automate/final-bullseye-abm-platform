@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { closeMonth } from "@/lib/acti/billingServer";
+import { sendRevenueShareReport } from "@/lib/acti/gremio";
 import { prevMonth } from "@/lib/acti/billing";
 import { chileToday } from "@/lib/acti/home";
 
@@ -22,7 +23,13 @@ export async function GET(req: NextRequest) {
   const { count } = await db.from("acti_billing_months").select("id", { count: "exact", head: true }).eq("month", month);
   if ((count ?? 0) > 0 && !force) return NextResponse.json({ skipped: true, month, reason: "ya cerrado" });
   try {
-    return NextResponse.json(await closeMonth(db, month, "cron"));
+    const result = await closeMonth(db, month, "cron");
+    // Reporte del revenue share a los administradores ACTI y al equipo (una vez por cierre)
+    const report = await sendRevenueShareReport(db, month).catch((e) => {
+      console.error("[acti-facturacion] reporte revenue share", e);
+      return false;
+    });
+    return NextResponse.json({ ...result, revenueShareReport: report });
   } catch (e) {
     console.error("[acti-facturacion]", e);
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
