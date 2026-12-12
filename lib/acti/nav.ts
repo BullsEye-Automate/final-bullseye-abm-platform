@@ -11,7 +11,7 @@ export const ACTI_MODULES: ActiModule[] = [
   { slug: "buscar", href: "/acti/buscar", label: "Buscar cuentas", phase: 2, ready: true, description: "Base de empresas, recomendadas por IA y guardadas." },
   { slug: "solicitudes", href: "/acti/solicitudes", label: "Mis solicitudes", phase: 2, ready: true, description: "El avance de cada empresa que pediste." },
   { slug: "reuniones", href: "/acti/reuniones", label: "Reuniones y feedback", phase: 3, ready: true, description: "Próximas y realizadas, con el análisis de Peitho y tu feedback." },
-  { slug: "eventos", href: "/acti/eventos", label: "Eventos y networking", phase: 4, ready: false, description: "Eventos de ACTI, inscripción y ronda de negocios." },
+  { slug: "eventos", href: "/acti/eventos", label: "Eventos y networking", phase: 4, ready: true, description: "Eventos de ACTI, inscripción y ronda de negocios." },
   { slug: "facturacion", href: "/acti/facturacion", label: "Facturación", phase: 3, ready: true, description: "Detalle del mes e historial." },
   { slug: "mi-plan", href: "/acti/mi-plan", label: "Mi plan", phase: 1, ready: true, description: "Compara los planes y solicita un cambio." },
 ];
