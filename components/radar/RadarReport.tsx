@@ -68,6 +68,8 @@ export default function RadarReport({
   audience,
   actions,
   clientId,
+  allowedParts,
+  reactOverrides,
 }: {
   dataset: RadarDataset;
   config: RadarConfig;
@@ -76,6 +78,8 @@ export default function RadarReport({
   audience: RadarAudience;
   actions?: React.ReactNode;
   clientId?: string | null;            // vista interna: cliente para la wishlist, el ICP y el feedback
+  allowedParts?: string[];             // solo estas vistas (slugs); sin él, todas las de la audiencia (ACTI: vistas del plan)
+  reactOverrides?: Record<string, React.ReactNode>; // reemplaza secciones React por id (ACTI: links a sus módulos)
 }) {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   // Filtro SDR quitado de la barra (pedido de BullsEye); queda vacío
@@ -144,7 +148,9 @@ export default function RadarReport({
   // billingRef: al cambiar filtros se rearma con las marcas al día
   const secs = useMemo(() => render(M, dataset.mapping, { billing: billing ? billingRef.current : null, shots: shotsOn }), [M, dataset.mapping, billing, shotsOn]);
 
-  const parts = visibleParts(audience);
+  const allParts = visibleParts(audience);
+  const restricted = allowedParts ? allParts.filter((i) => allowedParts.includes(PART_SLUGS[i])) : allParts;
+  const parts = restricted.length ? restricted : allParts;
   const pi = parts.includes(view) ? view : parts[0];
   const [, pt, allItems] = PARTS[pi];
   // Vista Feedback: solo las secciones del botón elegido
@@ -313,6 +319,7 @@ export default function RadarReport({
     return out;
   }, [items, secs]);
   const reactSection = (id: string) => {
+    if (reactOverrides && id in reactOverrides) return reactOverrides[id];
     if (id === "wishlist") {
       if (audience === "internal" && !clientId) return <div className="ra-plain-card text-sm text-gray-600">Elige un cliente para ver su wishlist.</div>;
       return <div className="ra-plain-card"><WishlistWorkspace key={clientId ?? "portal"} operatorClientId={audience === "internal" ? clientId ?? undefined : undefined} /></div>;
