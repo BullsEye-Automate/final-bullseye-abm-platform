@@ -416,3 +416,144 @@ export function summarySentence(d: Dashboard, fmtDate: (iso: string) => string):
     (k.pendientes ? `Quedaron ${n(k.pendientes)} sin estado registrado (proyección ${n(k.proyeccion)}, ${pct(k.pctProyeccion)}) ` : "") +
     `y ${n(k.bajo80)} ${k.bajo80 === 1 ? "cliente quedó" : "clientes quedaron"} bajo el 80% de su meta.`;
 }
+
+// ---------- recomendaciones y alertas para trabajar ----------
+// Reglas fijas sobre los mismos números del tablero (sin IA): cada una dice qué
+// pasa, con qué clientes / personas y qué hacer. Pedido de Ingri, 15-dic-2026.
+export type Recomendacion = { nivel: "alta" | "media" | "baja"; area: string; titulo: string; detalle: string; accion: string };
+
+export function recomendaciones(d: Dashboard): Recomendacion[] {
+  const out: Recomendacion[] = [];
+  const k = d.kpis;
+  const pct = (x: number | null) => (x === null ? "—" : `${Math.round(x * 100)}%`);
+  const list = (xs: string[], max = 5) => (xs.length > max ? `${xs.slice(0, max).join(", ")} y ${xs.length - max} más` : xs.join(", "));
+  const conMeta = d.clients.filter((c) => c.meta > 0);
+
+  // 1. Reuniones pasadas sin estado: distorsionan cumplimiento y proyección
+  if (k.pasadasSinEstado > 0)
+    out.push({
+      nivel: k.pasadasSinEstado >= 10 ? "alta" : "media", area: "Registro",
+      titulo: `${k.pasadasSinEstado} reuniones ya pasaron y siguen sin estado`,
+      detalle: "Cuentan como pendientes y se proyectan con la asistencia del equipo, así que el cumplimiento real puede ser otro.",
+      accion: "Pedir a los SDR que marquen Realizado (Si / No / Reagendar) en la planilla o en Células SDR → Registro de reuniones.",
+    });
+
+  // 2. Alerta de fuga: dos meses cerrados bajo el 80%
+  const fugas = conMeta.filter((c) => c.fuga);
+  if (fugas.length)
+    out.push({
+      nivel: "alta", area: "Clientes",
+      titulo: `${fugas.length} ${fugas.length === 1 ? "cliente lleva" : "clientes llevan"} dos meses seguidos bajo el 80%`,
+      detalle: list(fugas.map((c) => c.cliente)),
+      accion: "Agendar conversación del KAM con cada cliente y un plan de recuperación (ICP, base de cuentas, SDR asignados).",
+    });
+
+  // 3. Clientes en riesgo este mes (los que más faltan primero)
+  const riesgo = conMeta.filter((c) => c.estado === "En riesgo" && !c.fuga).sort((a, b) => b.faltan - a.faltan);
+  if (riesgo.length)
+    out.push({
+      nivel: d.isCurrent ? "alta" : "media", area: "Clientes",
+      titulo: `${riesgo.length} ${riesgo.length === 1 ? "cliente proyecta" : "clientes proyectan"} bajo el 80% de su meta`,
+      detalle: list(riesgo.map((c) => `${c.cliente} (${pct(c.pctProy)}, faltan ${c.faltan})`)),
+      accion: d.isCurrent
+        ? "Priorizar agenda en estos clientes los días hábiles que quedan: reforzar SDR, revisar stock de contactos y reagendar los no-show."
+        : "Revisar en la reunión de cierre qué faltó en cada uno.",
+    });
+
+  // 4. Muchas llamadas y pocas (o ninguna) reunión realizada
+  const team = k.llamadasPorRealizada;
+  const caros = d.clients.filter((c) => (c.llamadas ?? 0) >= 150 && (c.realizadas === 0 || (team && c.llamadasPorRealizada && c.llamadasPorRealizada > team * 2)))
+    .sort((a, b) => (b.llamadas ?? 0) - (a.llamadas ?? 0));
+  if (caros.length)
+    out.push({
+      nivel: "alta", area: "Llamadas",
+      titulo: "Clientes con mucha marcación y poca conversión",
+      detalle: list(caros.map((c) => `${c.cliente}: ${(c.llamadas ?? 0).toLocaleString("es-CL")} llamadas y ${c.realizadas} realizadas`)),
+      accion: "Revisar calidad de la base (teléfonos, cargos), el discurso y si el ICP está bien definido antes de seguir marcando.",
+    });
+
+  // 5. Conexión baja por cliente
+  const conexion = d.clients.filter((c) => (c.llamadas ?? 0) >= 100 && c.pctConexion !== null && c.pctConexion < 0.08);
+  if (conexion.length)
+    out.push({
+      nivel: "media", area: "Llamadas",
+      titulo: "Conexión telefónica bajo el 8%",
+      detalle: list(conexion.map((c) => `${c.cliente} (${pct(c.pctConexion)})`)),
+      accion: "Revisar Salud de números (posible spam) y la calidad de los celulares cargados.",
+    });
+
+  // 6. Resultado registrado bajo la meta del 90%
+  if (k.realizadas > 0 && k.pctResultado !== null && k.pctResultado < 0.9) {
+    const sinRes = conMeta.filter((c) => c.realizadas >= 3 && (c.pctResultado ?? 0) < 0.5).map((c) => c.cliente);
+    out.push({
+      nivel: k.pctResultado < 0.5 ? "alta" : "media", area: "Resultado",
+      titulo: `Solo ${pct(k.pctResultado)} de las realizadas tiene resultado (meta 90%)`,
+      detalle: sinRes.length ? `Más atrasados: ${list(sinRes)}.` : "Sin resultado no se puede medir la tasa de oportunidad.",
+      accion: "Pedir a los KAM el feedback del cliente y completar Propuesta/Oportunidad en la planilla.",
+    });
+  }
+
+  // 7. Asistencia bajo 80%
+  if (k.asistencia !== null && k.asistencia < 0.8 && k.realizadas + k.noshow + k.reagendar >= 10)
+    out.push({
+      nivel: k.asistencia < 0.7 ? "alta" : "media", area: "Asistencia",
+      titulo: `Asistencia de ${pct(k.asistencia)} (${k.noshow} no show y ${k.reagendar} por reagendar)`,
+      detalle: k.asistenciaPrev !== null ? `El mes anterior a la misma fecha fue ${pct(k.asistenciaPrev)}.` : "",
+      accion: "Reforzar la reconfirmación el día hábil anterior y rescatar los no show con nueva fecha.",
+    });
+
+  // 8. SDR atrasados contra su meta
+  const day = Number(d.today.slice(8, 10));
+  const avance = d.isCurrent ? Math.min(1, day / daysInMonth(d.month)) : 1;
+  const sdrAtras = d.sdrs.filter((s) => s.meta >= 3 && s.proyeccion / s.meta < 0.7).sort((a, b) => a.proyeccion / a.meta - b.proyeccion / b.meta);
+  if (sdrAtras.length)
+    out.push({
+      nivel: "media", area: "SDR",
+      titulo: `${sdrAtras.length} SDR proyectan bajo el 70% de su meta`,
+      detalle: list(sdrAtras.map((s) => `${s.nombre} (${s.realizadas}/${s.meta}, proy. ${s.proyeccion})`), 6),
+      accion: "Revisar con la líder de célula: agenda de la semana, stock de contactos y cartera asignada.",
+    });
+  if (k.realizadasPorSdr !== null && k.realizadasPorSdr < 20 * avance * 0.8)
+    out.push({
+      nivel: "baja", area: "SDR",
+      titulo: `${k.realizadasPorSdr.toFixed(1).replace(".", ",")} realizadas por SDR (esperado a la fecha: ${Math.round(20 * avance)})`,
+      detalle: `${k.sdrConMeta} SDR con meta este mes; la meta es 20 realizadas por SDR al cierre.`,
+      accion: "Mirar el ranking de SDR para ver quién está bajo el promedio.",
+    });
+
+  // 9. Prospección
+  const p = d.prospeccion;
+  if (p) {
+    const aprob = p.sinGestionDetalle.filter((x) => fold(x.motivo).includes("aprob"));
+    if (aprob.length)
+      out.push({
+        nivel: "alta", area: "Prospección",
+        titulo: `${aprob.length} ${aprob.length === 1 ? "plan quedó" : "planes quedaron"} sin gestión por falta de aprobación del cliente`,
+        detalle: list([...new Set(aprob.map((x) => x.cliente))]),
+        accion: "El KAM debe conseguir la aprobación de las empresas propuestas (o registrarla en nombre del cliente) para no frenar la prospección.",
+      });
+    const bajas = p.byProspectora.filter((x) => x.meta > 0 && (x.pct ?? 0) < 0.8);
+    if (bajas.length)
+      out.push({
+        nivel: "media", area: "Prospección",
+        titulo: "Prospectoras bajo el 80% de su plan (semanas cerradas)",
+        detalle: list(bajas.map((x) => `${x.nombre} (${pct(x.pct)})`)),
+        accion: "Revisar con la líder de prospección si faltó stock de empresas, aprobación o tiempo.",
+      });
+  }
+
+  // 10. Clientes con meta y sin reuniones por realizar en el mes en curso
+  if (d.isCurrent) {
+    const sinAgenda = conMeta.filter((c) => c.pendientes === 0 && c.realizadas < c.meta);
+    if (sinAgenda.length)
+      out.push({
+        nivel: "media", area: "Clientes",
+        titulo: "Clientes con meta pendiente y sin reuniones agendadas por realizar",
+        detalle: list(sinAgenda.map((c) => `${c.cliente} (${c.realizadas}/${c.meta})`)),
+        accion: "Asegurar agenda para las próximas semanas antes del cierre del mes.",
+      });
+  }
+
+  const rank = { alta: 0, media: 1, baja: 2 };
+  return out.sort((a, b) => rank[a.nivel] - rank[b.nivel]);
+}

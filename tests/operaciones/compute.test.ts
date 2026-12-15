@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDashboard, canalOf, estadoOf, metaNum, parseAssignments, parseDmy, parseMeetings, resultadoOf, summarySentence } from "@/lib/operaciones/compute";
+import { buildDashboard, canalOf, estadoOf, metaNum, parseAssignments, parseDmy, parseMeetings, recomendaciones, resultadoOf, summarySentence } from "@/lib/operaciones/compute";
 import { canonClient, newUnmatched, PeopleRegistry, personKey } from "@/lib/operaciones/normalize";
 
 const HEAD = ["Cliente", "Origen", "ID Cliente", "Responsable de la reunión", "Empresa", "Contacto", "Fecha de agendamiento", "Fecha de la reunión", "Hora ", "País", "Realizado", "Propuesta/Oportunidad"];
@@ -146,5 +146,15 @@ describe("tablero", () => {
   });
   it("frase resumen", () => {
     expect(summarySentence(d, () => "15 de diciembre")).toContain("Al 15 de diciembre van 2 reuniones realizadas de 7 comprometidas (29%)");
+  });
+  it("recomendaciones y alertas", () => {
+    const r = recomendaciones(d);
+    const t = r.map((x) => x.titulo).join(" | ");
+    expect(t).toContain("1 reuniones ya pasaron y siguen sin estado");
+    expect(r.find((x) => x.area === "Clientes" && x.titulo.includes("dos meses"))?.detalle).toContain("Simplex");
+    expect(r.find((x) => x.area === "Prospección" && x.titulo.includes("aprobación"))?.detalle).toContain("Vigatec");
+    expect(r.find((x) => x.area === "Resultado")?.titulo).toContain("50%");
+    // las urgentes primero
+    expect(r[0].nivel).toBe("alta");
   });
 });

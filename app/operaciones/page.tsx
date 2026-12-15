@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IconGauge, IconLoader2, IconRefresh } from "@tabler/icons-react";
 import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, LineChart, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
-import { summarySentence, type ClientEstado } from "@/lib/operaciones/compute";
+import { recomendaciones, summarySentence, type ClientEstado, type Recomendacion } from "@/lib/operaciones/compute";
 import type { OperacionesPayload } from "@/lib/operaciones/server";
 
 // Análisis → Operaciones (dic-2026, pedido de Ingri): tablero de gestión de
@@ -189,6 +189,9 @@ export default function OperacionesPage() {
         </div>
       )}
 
+      {/* 2b. recomendaciones y alertas */}
+      {!data.sources.reuniones && !data.sources.asignacion && <Recomendaciones data={data} />}
+
       {/* 3. evolución */}
       {!data.sources.reuniones && <Evolution data={data} onPick={setMonth} />}
 
@@ -215,6 +218,45 @@ export default function OperacionesPage() {
       {/* 8. definiciones */}
       <Definitions data={data} />
     </div>
+  );
+}
+
+// ---------- 2b. recomendaciones y alertas ----------
+const NIVEL: Record<Recomendacion["nivel"], { label: string; cls: string; border: string }> = {
+  alta: { label: "Urgente", cls: "bg-danger-bg text-danger-fg", border: "border-l-[#993C1D]" },
+  media: { label: "Revisar", cls: "bg-warning-bg text-warning-fg", border: "border-l-[#C88A1A]" },
+  baja: { label: "Seguir", cls: "bg-canvas text-ink-muted", border: "border-l-[#9794AC]" },
+};
+function Recomendaciones({ data }: { data: D }) {
+  const recs = useMemo(() => recomendaciones(data), [data]);
+  const [all, setAll] = useState(false);
+  const shown = all ? recs : recs.slice(0, 6);
+  return (
+    <Section title="Recomendaciones y alertas para trabajar"
+      right={<span className="text-xs text-ink-muted">Se generan con reglas fijas sobre los números de este mes</span>}>
+      {recs.length === 0 ? (
+        <div className="text-sm rounded-lg bg-success-bg text-success-fg px-3 py-2">Sin alertas: el mes va según lo esperado.</div>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {shown.map((r, i) => (
+            <li key={i} className={`rounded-lg border border-black/5 border-l-4 ${NIVEL[r.nivel].border} px-3 py-2.5`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`text-[11px] font-semibold rounded px-1.5 py-0.5 ${NIVEL[r.nivel].cls}`}>{NIVEL[r.nivel].label}</span>
+                <span className="text-[11px] text-ink-muted uppercase tracking-wide">{r.area}</span>
+                <span className="text-sm font-semibold text-ink">{r.titulo}</span>
+              </div>
+              {r.detalle && <div className="text-sm text-ink-muted mt-1">{r.detalle}</div>}
+              <div className="text-sm text-ink mt-1"><span className="font-medium">Qué hacer:</span> {r.accion}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {recs.length > 6 && (
+        <button onClick={() => setAll((x) => !x)} className="mt-2 text-sm text-brand font-medium">
+          {all ? "Ver menos" : `Ver las ${recs.length} recomendaciones`}
+        </button>
+      )}
+    </Section>
   );
 }
 
