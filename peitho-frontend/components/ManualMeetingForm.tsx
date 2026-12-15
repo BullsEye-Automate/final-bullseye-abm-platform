@@ -2,18 +2,18 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { supabaseBrowser } from "@/lib/supabase/client";
 import type { ClientListItem } from "@/lib/peithoBackend";
-
-function backendUrl(): string {
-  return process.env.NEXT_PUBLIC_PEITHO_BACKEND_URL ?? "http://localhost:3001";
-}
 
 // Reunión que nunca pasó por Peitho (sin bot, sin evento de Calendar) pero
 // cuya transcripción existe en un archivo (PDF, Word, texto) — pedido
 // explícito del usuario (09-12-2026, caso real: SR Soluciones/AFP Modelo).
-// Sube directo a peitho-backend, mismo motivo que DocumentUploadForm (límite
-// de 4.5MB de una función serverless de Vercel para el proxy de Next.js).
+// Sube vía el proxy de Next.js (/api/meetings/manual), no directo al
+// backend como DocumentUploadForm — una transcripción es texto, mucho más
+// liviana que una presentación con imágenes, así que vale la pena evitar la
+// conexión directa navegador→Railway (confirmado real, 15-12-2026: un
+// usuario tuvo esa conexión directa bloqueada por su red/navegador aunque el
+// backend y el CORS estaban bien — pasar por el mismo origen de la app
+// esquiva ese tipo de bloqueo, no solo CORS).
 export default function ManualMeetingForm({ clients }: { clients: ClientListItem[] }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
@@ -27,14 +27,9 @@ export default function ManualMeetingForm({ clients }: { clients: ClientListItem
     setMeetingId(null);
 
     try {
-      const {
-        data: { session },
-      } = await supabaseBrowser().auth.getSession();
-
       const formData = new FormData(e.currentTarget);
-      const res = await fetch(`${backendUrl()}/meetings/manual`, {
+      const res = await fetch("/api/meetings/manual", {
         method: "POST",
-        headers: session ? { Authorization: `Bearer ${session.access_token}` } : undefined,
         body: formData,
       });
       const data = await res.json().catch(() => ({}));
