@@ -18,7 +18,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
-    try { setHidden(localStorage.getItem(SIDEBAR_KEY) === "1"); } catch {}
+    // Sin preferencia guardada, en pantallas angostas (celular) parte oculto
+    try {
+      const saved = localStorage.getItem(SIDEBAR_KEY);
+      setHidden(saved === null ? window.innerWidth < 768 : saved === "1");
+    } catch {}
   }, []);
 
   function toggle(next: boolean) {
