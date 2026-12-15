@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IconGauge, IconLoader2, IconRefresh } from "@tabler/icons-react";
-import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, LineChart, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
 import { recomendaciones, summarySentence } from "@/lib/operaciones/compute";
 import type { OperacionesPayload } from "@/lib/operaciones/server";
 import { BAR, C1, C2, C3, INK, ESTADO_CLS, ESTADO_DOT, Kpi, MONTHS, MSHORT, NIVEL, RecList, Section, TONE, TONE_TXT, Td, Th, type Tone, dayLabel, dmy, hhmm, monthLabel, monthOptions, monthShort, n0, n1, nf0, nf1, pc, pctTone } from "./ui";
@@ -52,16 +52,22 @@ export default function OperacionesPage() {
 
   const k = data.kpis;
   const prevName = monthLabel(data.month.length ? (() => { const [y, m] = data.month.split("-").map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; })() : data.month);
-  const vsTxt = data.isCurrent ? `vs ${prevName.split(" ")[0]} al día ${Number(data.today.slice(8, 10))}` : `vs ${prevName.split(" ")[0]}`;
-  const deltaN = (cur: number, prev: number, unit = "") => {
+  // Comparación con el mes anterior: se muestra el valor del mes anterior y la diferencia.
+  // En el mes en curso solo cuenta el mes anterior hasta el mismo día (reuniones con fecha ≤ ese día).
+  const prevMes = prevName.split(" ")[0].replace(/^./, (c) => c.toUpperCase());
+  const prevTxt = data.isCurrent ? `${prevMes} al día ${Number(data.today.slice(8, 10))}` : `${prevMes} completo`;
+  const arrow = (d: number) => (d > 0 ? "▲" : d < 0 ? "▼" : "=");
+  const deltaN = (cur: number, prev: number) => {
     const d = cur - prev;
-    return { text: `${d > 0 ? "▲" : d < 0 ? "▼" : "="} ${n0(Math.abs(d))}${unit} ${vsTxt}`, tone: (d >= 0 ? "good" : "bad") as Tone };
+    const dif = d === 0 ? "igual" : `${arrow(d)} ${n0(Math.abs(d))} ${d > 0 ? "más" : "menos"}`;
+    return { text: `${prevTxt}: ${n0(prev)} (${dif})`, tone: (d >= 0 ? "good" : "bad") as Tone };
   };
   const deltaPp = (cur: number | null, prev: number | null, higherIsGood = true) => {
     if (cur === null || prev === null) return undefined;
-    const d = Math.round((cur - prev) * 100);
+    const d = Math.round(cur * 100) - Math.round(prev * 100);
     const good = higherIsGood ? d >= 0 : d <= 0;
-    return { text: `${d > 0 ? "▲" : d < 0 ? "▼" : "="} ${Math.abs(d)} pp ${vsTxt}`, tone: (good ? "good" : "bad") as Tone };
+    const dif = d === 0 ? "igual" : `${arrow(d)} ${Math.abs(d)} puntos`;
+    return { text: `${prevTxt}: ${Math.round(prev * 100)}% (${dif})`, tone: (good ? "good" : "bad") as Tone };
   };
   // Ritmo esperado de realizadas por SDR: 20 al mes (prorrateado en el mes en curso)
   const dim = new Date(Number(data.month.slice(0, 4)), Number(data.month.slice(5, 7)), 0).getDate();
@@ -110,10 +116,10 @@ export default function OperacionesPage() {
             sub={<>{n0(k.noshow)} no show · {n0(k.reagendar)} por reagendar</>} delta={deltaPp(k.asistencia, k.asistenciaPrev)} />
           <Kpi title="Realizadas por SDR con meta" value={n1(k.realizadasPorSdr)} tone={k.realizadasPorSdr === null ? "neutral" : k.realizadasPorSdr >= sdrTarget ? "good" : k.realizadasPorSdr >= sdrTarget * 0.8 ? "warn" : "bad"}
             sub={<>{n0(k.sdrConMeta)} SDR con meta · objetivo 20 al mes{data.isCurrent ? ` (${n1(sdrTarget)} a la fecha)` : ""}</>} />
-          <Kpi title="% con resultado registrado" value={pc(k.pctResultado)} tone={k.pctResultado === null ? "neutral" : k.pctResultado >= 0.9 ? "good" : k.pctResultado >= 0.6 ? "warn" : "bad"}
-            sub="Objetivo 90% de las realizadas" delta={deltaPp(k.pctResultado, k.pctResultadoPrev)} />
-          <Kpi title="Tasa de oportunidad" value={pc(k.tasaOportunidad)} tone="neutral"
-            sub={<>{n0(k.oportunidades)} oportunidades · {n0(k.exploratorias)} exploratorias · {n0(k.noCalifica)} no califica. Indicador compartido con el cliente</>} />
+          <Kpi title="Llamadas por realizada" value={n0(k.llamadasPorRealizada)} tone="neutral"
+            sub="Marcaciones salientes de Allo ÷ reuniones realizadas del mes" />
+          <Kpi title="Por realizar en el mes" value={n0(Math.max(0, k.pendientes - k.pasadasSinEstado))} tone="neutral"
+            sub="Reuniones agendadas desde hoy hasta fin de mes" />
           <Kpi title="Clientes en riesgo" value={`${n0(k.enRiesgo)} de ${n0(k.clientesConMeta)}`} tone={k.enRiesgo ? "bad" : k.enAtencion ? "warn" : "good"}
             sub={<>{n0(k.enAtencion)} en atención · {n0(k.fugas)} con alerta de fuga · cartera de {n0(k.cartera)} cuentas (Nisum y KI como una)</>} />
           <Kpi title="Reuniones pasadas sin estado" value={n0(k.pasadasSinEstado)} tone={k.pasadasSinEstado === 0 ? "good" : k.pasadasSinEstado <= 5 ? "warn" : "bad"}
@@ -157,8 +163,7 @@ export default function OperacionesPage() {
 function Evolution({ data, onPick }: { data: D; onPick: (m: string) => void }) {
   const rows = data.evolution.map((p) => ({
     ...p, label: monthShort(p.month), top: Math.max(p.realizadas, p.meta), pctLabel: p.cumplimiento === null ? "" : pc(p.cumplimiento),
-    asis: p.asistencia === null ? null : Math.round(p.asistencia * 100), res: p.pctResultado === null ? null : Math.round(p.pctResultado * 100),
-    opo: p.tasaOportunidad === null ? null : Math.round(p.tasaOportunidad * 100),
+    asis: p.asistencia === null ? null : Math.round(p.asistencia * 100),
   }));
   // En celular se omiten los % sobre las barras (se superponen); quedan en el tooltip
   const narrow = typeof window !== "undefined" && window.innerWidth < 640;
@@ -197,25 +202,47 @@ function Evolution({ data, onPick }: { data: D; onPick: (m: string) => void }) {
           </ResponsiveContainer>
         </div>
       </Section>
-      <Section title="Asistencia, % con resultado y tasa de oportunidad">
-        <div className="h-72">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={rows} margin={{ top: 10, right: 12, left: -12, bottom: 0 }} onClick={pick}>
-              <CartesianGrid vertical={false} stroke="#eee" />
-              <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-              <YAxis tick={{ fontSize: 12 }} domain={[0, 100]} unit="%" />
-              <Tooltip formatter={(v: any, n: any) => [v === null || v === undefined ? "—" : `${v}%`, n]} labelFormatter={(_: any, p: any) => (p?.[0]?.payload ? monthLabel(p[0].payload.month) : "")} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Line dataKey="asis" name="Asistencia" stroke={C1} strokeWidth={2} dot={{ r: 4 }} connectNulls />
-              <Line dataKey="res" name="% con resultado" stroke={C2} strokeWidth={2} dot={{ r: 4 }} connectNulls />
-              <Line dataKey="opo" name="Tasa de oportunidad" stroke={C3} strokeWidth={2} dot={{ r: 4 }} connectNulls />
-            </LineChart>
-          </ResponsiveContainer>
+      <Section title="Asistencia, mes a mes">
+        <p className="text-sm text-ink-muted -mt-1 mb-3">
+          De las reuniones que ya debían ocurrir, cuántas se hicieron. El número grande es el mes elegido; clic en un mes del gráfico para verlo en el tablero.
+        </p>
+        <div className="flex flex-col divide-y divide-black/5">
+          {MINI.map((g) => {
+            const cur = rows.find((r) => r.month === data.month)?.[g.key] ?? null;
+            return (
+              <div key={g.key} className="flex flex-col sm:flex-row gap-3 py-3 first:pt-0">
+                <div className="sm:w-48 shrink-0">
+                  <div className="text-sm font-semibold text-ink">{g.title}</div>
+                  <div className="text-2xl font-semibold tabular-nums" style={{ color: g.color }}>{cur === null ? "—" : `${cur}%`}</div>
+                  <div className="text-xs text-ink-muted">{g.help}</div>
+                  {g.goal !== null && <div className="text-xs text-ink-muted mt-1">Objetivo: {g.goal}% (línea punteada)</div>}
+                </div>
+                <div className="h-36 flex-1 min-w-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={rows} margin={{ top: 8, right: 8, left: -24, bottom: 0 }} onClick={pick}>
+                      <CartesianGrid vertical={false} stroke="#eee" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} domain={[0, 100]} ticks={[0, 50, 100]} unit="%" />
+                      <Tooltip formatter={(v: any) => [v === null || v === undefined ? "—" : `${v}%`, g.title]} labelFormatter={(_: any, p: any) => (p?.[0]?.payload ? monthLabel(p[0].payload.month) : "")} />
+                      {g.goal !== null && <ReferenceLine y={g.goal} stroke="#999" strokeDasharray="4 4" />}
+                      <Line dataKey={g.key} name={g.title} stroke={g.color} strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </Section>
     </div>
   );
 }
+
+// Los tres indicadores de calidad, cada uno con su pregunta y su objetivo
+const MINI = [
+  { key: "asis" as const, title: "Asistencia", color: C1, goal: 80 as number | null,
+    help: "De las reuniones que ya debían ocurrir, cuántas se hicieron (las otras fueron no show o se reagendaron)." },
+];
 
 // ---------- 4. clientes ----------
 function ClientsTable({ data }: { data: D }) {
@@ -227,7 +254,7 @@ function ClientsTable({ data }: { data: D }) {
           <tr>
             <Th>Cliente</Th><Th>Estado</Th><Th n>Meta</Th><Th n>Realizadas</Th><Th n>Pendientes</Th><Th n>Proyección</Th><Th n>% proy.</Th>
             <Th n>Faltan</Th><Th n>Asistencia</Th><Th n>Llamadas</Th><Th n>Conectadas</Th><Th n>% conexión</Th>
-            <Th n title="Marcaciones salientes ÷ reuniones realizadas">Llam./realizada</Th><Th n>Oportunidades</Th><Th n>% con resultado</Th>
+            <Th n title="Marcaciones salientes ÷ reuniones realizadas">Llam./realizada</Th>
             <Th n>Cumpl. {prevShort}</Th><Th title="Los 2 meses cerrados anteriores bajo el 80%">Alerta 2 meses</Th>
           </tr>
         </thead>
@@ -238,15 +265,27 @@ function ClientsTable({ data }: { data: D }) {
               <Td><span className={`px-2 py-0.5 rounded-full text-xs ${ESTADO_CLS[c.estado]}`}>{ESTADO_DOT[c.estado]} {c.estado}</span></Td>
               <Td n>{c.meta ? n0(c.meta) : "—"}</Td><Td n cls="font-semibold">{n0(c.realizadas)}</Td><Td n>{n0(c.pendientes)}</Td>
               <Td n>{n0(c.proyeccion)}</Td><Td n cls={pctTone(c.pctProy)}>{pc(c.pctProy)}</Td><Td n>{c.meta ? n0(c.faltan) : "—"}</Td>
-              <Td n>{pc(c.asistencia)}</Td><Td n>{n0(c.llamadas)}</Td><Td n>{n0(c.conectadas)}</Td><Td n>{pc(c.pctConexion)}</Td>
-              <Td n cls={c.llamadas && !c.realizadas ? "text-danger-fg" : ""}>{c.llamadas && !c.realizadas ? "sin realizadas" : n0(c.llamadasPorRealizada)}</Td>
-              <Td n>{n0(c.oportunidades)}</Td><Td n cls={pctTone(c.pctResultado, 0.9, 0.6)}>{pc(c.pctResultado)}</Td>
+              <Td n>{pc(c.asistencia)}</Td>
+              <Td n>{c.llamadas === null
+                ? <span className="text-ink-muted" title="Este cliente no tiene una línea de Allo asignada en el tablero">sin línea</span>
+                : c.llamadas === 0
+                  ? <span className="text-ink-muted" title="Su línea de Allo no registra llamadas este mes: las reuniones vienen de otros canales (LinkedIn, correo, inbound) o se llamó desde otra línea">sin llamadas*</span>
+                  : n0(c.llamadas)}</Td>
+              <Td n>{c.llamadas ? n0(c.conectadas) : "—"}</Td><Td n>{c.llamadas ? pc(c.pctConexion) : "—"}</Td>
+              <Td n cls={c.llamadas && !c.realizadas ? "text-danger-fg" : ""}>{c.llamadas && !c.realizadas ? "sin realizadas" : c.llamadas ? n0(c.llamadasPorRealizada) : "—"}</Td>
               <Td n cls={pctTone(c.cumplAnterior)}>{pc(c.cumplAnterior)}</Td>
               <Td>{c.fuga ? <span className="px-2 py-0.5 rounded-full text-xs bg-danger-bg text-danger-fg">⚠ Fuga</span> : ""}</Td>
             </tr>
           ))}
         </tbody>
       </table>
+      {data.clients.some((c) => c.llamadas === 0 || c.llamadas === null) && (
+        <p className="text-xs text-ink-muted mt-2 px-4 md:px-0">
+          * <b>sin llamadas</b>: la línea de Allo del cliente no marcó este mes; sus reuniones salen de otros canales (LinkedIn, correo, inbound) o
+          se llamó desde otra línea (por ejemplo la de EEUU, que es compartida y no se asigna a ningún cliente). <b>sin línea</b>: el cliente no
+          tiene línea de Allo asignada en el tablero. El cliente aparece igual porque tiene meta o reuniones en el mes.
+        </p>
+      )}
     </div>
   );
 }
@@ -260,7 +299,7 @@ function SdrTable({ data }: { data: D }) {
         <thead className="border-b bg-canvas/60">
           <tr>
             <Th>SDR</Th><Th n>Meta</Th><Th n>Realizadas</Th><Th n>Pendientes</Th><Th>Proyección vs meta</Th><Th n>% meta</Th><Th n>Asistencia</Th>
-            <Th n>Oportunidades</Th><Th n>Llamadas</Th><Th n>Llamadas &gt; 1 min</Th><Th n>Llam./realizada</Th><Th>Clientes asignados</Th>
+            <Th n>Llamadas</Th><Th n>Llamadas &gt; 1 min</Th><Th n>Llam./realizada</Th><Th>Clientes asignados</Th>
           </tr>
         </thead>
         <tbody>
@@ -278,7 +317,7 @@ function SdrTable({ data }: { data: D }) {
                   <span className="tabular-nums text-xs">{n0(s.proyeccion)}</span>
                 </div>
               </Td>
-              <Td n cls={pctTone(s.pctMeta)}>{pc(s.pctMeta)}</Td><Td n>{pc(s.asistencia)}</Td><Td n>{n0(s.oportunidades)}</Td>
+              <Td n cls={pctTone(s.pctMeta)}>{pc(s.pctMeta)}</Td><Td n>{pc(s.asistencia)}</Td>
               <Td n>{n0(s.llamadas)}</Td><Td n>{n0(s.llamadas1min)}</Td><Td n>{n0(s.llamadasPorRealizada)}</Td>
               <Td cls="text-xs whitespace-normal min-w-[180px]">{s.clientes.join(", ") || "—"}</Td>
             </tr>
@@ -407,11 +446,11 @@ function Calls({ data }: { data: D }) {
         <div className="overflow-x-auto">
           <div className="text-sm font-medium mb-1">Reuniones del mes por canal (columna Origen)</div>
           <table className="w-full text-sm">
-            <thead className="border-b bg-canvas/60"><tr><Th>Canal</Th><Th n>Agendadas</Th><Th n>Realizadas</Th><Th n>Asistencia</Th><Th n>Oportunidades</Th></tr></thead>
+            <thead className="border-b bg-canvas/60"><tr><Th>Canal</Th><Th n>Agendadas</Th><Th n>Realizadas</Th><Th n>Asistencia</Th></tr></thead>
             <tbody>
               {data.canales.map((r) => (
                 <tr key={r.canal} className="border-b last:border-0">
-                  <Td cls="font-medium">{r.canal}</Td><Td n>{n0(r.agendadas)}</Td><Td n>{n0(r.realizadas)}</Td><Td n>{pc(r.asistencia)}</Td><Td n>{n0(r.oportunidades)}</Td>
+                  <Td cls="font-medium">{r.canal}</Td><Td n>{n0(r.agendadas)}</Td><Td n>{n0(r.realizadas)}</Td><Td n>{pc(r.asistencia)}</Td>
                 </tr>
               ))}
             </tbody>
@@ -435,9 +474,6 @@ function Definitions({ data }: { data: D }) {
     ["Proyección al cierre", `Realizadas + pendientes del mes × asistencia del equipo en los 3 meses cerrados anteriores (80% si no hay datos), redondeada. Este mes se usa ${pc(data.teamRate)}.`],
     ["Estado del cliente", "Sin meta · En meta (proyección ≥ 100%) · Atención (80–99%) · En riesgo (< 80%)."],
     ["Alerta de fuga", "Los 2 meses cerrados anteriores con cumplimiento bajo el 80%."],
-    ["Resultado", "Solo realizadas, columna Propuesta/Oportunidad: Si / Licitación / Demo = oportunidad · Exploratoria · No / Cierre perdido = no califica · vacío / Feedback pendiente / Pendiente = sin resultado · otro valor = otro."],
-    ["% con resultado registrado", "Realizadas con resultado distinto de «sin resultado» ÷ realizadas. Objetivo 90%."],
-    ["Tasa de oportunidad", "Oportunidades ÷ realizadas con resultado. Indicador compartido con el cliente (depende de su equipo comercial): no es la métrica principal de BullsEye."],
     ["Reuniones pasadas sin estado", "Pendientes del mes cuya fecha ya pasó."],
     ["Realizadas por SDR", "Realizadas ÷ SDR con meta en el mes. Objetivo 20 (en el mes en curso se compara contra lo proporcional a los días transcurridos)."],
     ["Comparación", "Mes en curso: con el mes anterior hasta el mismo día. Meses cerrados: mes completo."],

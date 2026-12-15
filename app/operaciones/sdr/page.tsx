@@ -6,7 +6,7 @@ import { IconArrowLeft, IconLoader2, IconRefresh, IconUser } from "@tabler/icons
 import { Bar, CartesianGrid, Cell, ComposedChart, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
 import { sdrRecomendaciones, type SdrView } from "@/lib/operaciones/compute";
 import {
-  BAR, ESTADO_CLS, ESTADO_DOT, INK, Kpi, RecList, Section, Td, Th, dmy, hhmm, monthLabel, monthOptions, monthShort, n0, n1, pc, pctTone, type Tone,
+  BAR, ESTADO_CLS, ESTADO_DOT, INK, Kpi, MONTHS, RecList, Section, Td, Th, dmy, hhmm, monthLabel, monthOptions, monthShort, n0, n1, pc, pctTone, type Tone,
 } from "../ui";
 
 // Análisis → Operaciones → «Mis números» (vista por SDR, 15-dic-2026, pedido de
@@ -120,9 +120,12 @@ export default function MisNumerosPage() {
   const day = Number(v.today.slice(8, 10));
   const dim = new Date(Number(v.month.slice(0, 4)), Number(v.month.slice(5, 7)), 0).getDate();
   const esperado = v.isCurrent ? s.meta * day / dim : s.meta;
-  const vs = v.isCurrent ? "vs mes anterior al mismo día" : "vs mes anterior";
+  // Mes anterior: en el mes en curso, solo hasta el mismo día
+  const pm = Number(v.month.slice(5, 7)) === 1 ? 12 : Number(v.month.slice(5, 7)) - 1;
+  const prevMes = MONTHS[pm - 1].replace(/^./, (c) => c.toUpperCase());
+  const vs = v.isCurrent ? `${prevMes} al día ${day}` : `${prevMes} completo`;
   const dN = s.realizadas - dt.realizadasPrev;
-  const delta = { text: `${dN > 0 ? "▲" : dN < 0 ? "▼" : "="} ${n0(Math.abs(dN))} ${vs}`, tone: (dN >= 0 ? "good" : "bad") as Tone };
+  const delta = { text: `${vs}: ${n0(dt.realizadasPrev)} (${dN === 0 ? "igual" : `${dN > 0 ? "▲" : "▼"} ${n0(Math.abs(dN))} ${dN > 0 ? "más" : "menos"}`})`, tone: (dN >= 0 ? "good" : "bad") as Tone };
   const pctProy = s.meta ? s.proyeccion / s.meta : null;
   const toneP = (x: number | null): Tone => (x === null ? "neutral" : x >= 1 ? "good" : x >= 0.8 ? "warn" : "bad");
 
@@ -141,8 +144,8 @@ export default function MisNumerosPage() {
           sub={<>{n0(dt.noshow)} no show · {n0(dt.reagendar)} por reagendar · equipo {pc(v.equipo.asistencia)}</>} />
         <Kpi title="Agendadas este mes" value={n0(dt.agendadasEnElMes)} tone="neutral"
           sub={<>Por fecha de agendamiento · {n0(dt.proximas.length)} por realizar en el mes</>} />
-        <Kpi title="% con resultado registrado" value={pc(dt.pctResultado)} tone={dt.pctResultado === null ? "neutral" : dt.pctResultado >= 0.9 ? "good" : dt.pctResultado >= 0.6 ? "warn" : "bad"}
-          sub={<>Objetivo 90% · {n0(s.oportunidades)} oportunidades</>} />
+        <Kpi title="Reuniones pasadas sin estado" value={n0(dt.porActualizar.length)} tone={dt.porActualizar.length === 0 ? "good" : "bad"}
+          sub="Ya pasaron y siguen en Pendiente: márcalas en la planilla" />
         <Kpi title="Llamadas (Allo)" value={n0(s.llamadas)} tone="neutral"
           sub={s.llamadas === null ? (data.sources.allo ? "Allo no respondió" : "Sin llamadas en Allo con tu nombre") : <>{n0(s.llamadas1min)} de más de 1 minuto</>} />
         <Kpi title="Llamadas por realizada" value={n0(s.llamadasPorRealizada)}
@@ -159,7 +162,7 @@ export default function MisNumerosPage() {
           <table className="w-full text-sm">
             <thead className="border-b border-black/10"><tr>
               <Th>Cliente</Th><Th>Estado</Th><Th n>Meta</Th><Th n>Realizadas</Th><Th n>Por realizar</Th><Th n>Proyección</Th>
-              <Th n>% proyectado</Th><Th n>No show</Th><Th n>Reagendar</Th><Th n>Asistencia</Th><Th n>Oportunidades</Th><Th n>% con resultado</Th>
+              <Th n>% proyectado</Th><Th n>No show</Th><Th n>Reagendar</Th><Th n>Asistencia</Th>
             </tr></thead>
             <tbody>
               {dt.porCliente.map((c) => (
@@ -168,8 +171,7 @@ export default function MisNumerosPage() {
                   <Td><span className={`text-xs rounded px-1.5 py-0.5 ${ESTADO_CLS[c.estado]}`}>{ESTADO_DOT[c.estado]} {c.estado}</span></Td>
                   <Td n>{n0(c.meta)}</Td><Td n>{n0(c.realizadas)}</Td><Td n>{n0(c.pendientes)}</Td><Td n>{n0(c.proyeccion)}</Td>
                   <Td n cls={pctTone(c.pctProy)}>{pc(c.pctProy)}</Td><Td n>{n0(c.noshow)}</Td><Td n>{n0(c.reagendar)}</Td>
-                  <Td n cls={pctTone(c.asistencia, 0.8, 0.7)}>{pc(c.asistencia)}</Td><Td n>{n0(c.oportunidades)}</Td>
-                  <Td n cls={pctTone(c.pctResultado, 0.9, 0.6)}>{pc(c.pctResultado)}</Td>
+                  <Td n cls={pctTone(c.asistencia, 0.8, 0.7)}>{pc(c.asistencia)}</Td>
                 </tr>
               ))}
             </tbody>
@@ -211,7 +213,6 @@ export default function MisNumerosPage() {
           <li>Meta = suma de tu columna en la pestaña «Asignación» de ese mes.</li>
           <li>Proyección = realizadas + por realizar × asistencia del equipo en los 3 meses cerrados anteriores ({pc(v.teamRate)}).</li>
           <li>Asistencia = realizadas ÷ (realizadas + no show + reagendar).</li>
-          <li>Resultado = columna Propuesta/Oportunidad de las realizadas; objetivo 90% con resultado.</li>
           <li>Llamadas = total de llamadas de tu usuario de Allo en el mes (incluye entrantes).</li>
         </ul>
       </details>

@@ -153,7 +153,14 @@ describe("tablero", () => {
     expect(t).toContain("1 reuniones ya pasaron y siguen sin estado");
     expect(r.find((x) => x.area === "Clientes" && x.titulo.includes("dos meses"))?.detalle).toContain("Simplex");
     expect(r.find((x) => x.area === "Prospección" && x.titulo.includes("aprobación"))?.detalle).toContain("Vigatec");
-    expect(r.find((x) => x.area === "Resultado")?.titulo).toContain("50%");
+    // Propuesta/Oportunidad no se considera (decisión de Ingri)
+    expect(r.some((x) => /resultado|oportunidad/i.test(x.titulo + x.detalle + x.accion))).toBe(false);
+    // al hacer clic se ve el detalle: qué reuniones y qué clientes
+    const sinEstado = r.find((x) => x.titulo.includes("sin estado"))!;
+    expect(sinEstado.tabla?.cols).toEqual(["Fecha de la reunión", "Cliente", "SDR", "Empresa"]);
+    expect(sinEstado.tabla?.rows).toHaveLength(1);
+    expect(sinEstado.tabla?.rows[0][2]).toBe(d.porActualizar[0].sdr);
+    expect(r.find((x) => x.titulo.includes("dos meses"))?.tabla?.rows.map((x) => x[0])).toContain("Simplex");
     // las urgentes primero
     expect(r[0].nivel).toBe("alta");
   });

@@ -277,7 +277,7 @@ export function buildDashboard(inp: BuildInput) {
       cliente, estado: clientEstado(meta, p), meta, realizadas: c.realizadas, pendientes: c.pendientes, proyeccion: p,
       pctProy: ratio(p, meta), faltan: Math.max(0, meta - c.realizadas), asistencia: asist(c),
       llamadas: f ? f.dials : null, conectadas: f ? f.connected : null, pctConexion: f ? ratio(f.connected, f.dials) : null,
-      llamadasPorRealizada: f && c.realizadas ? f.dials / c.realizadas : null, oportunidades: c.oportunidades,
+      llamadasPorRealizada: f && f.dials && c.realizadas ? f.dials / c.realizadas : null, oportunidades: c.oportunidades,
       pctResultado: ratio(c.conResultado, c.realizadas), cumplAnterior: prev1,
       fuga: prev1 !== null && prev2 !== null && prev1 < 0.8 && prev2 < 0.8,
     };
@@ -370,7 +370,10 @@ export function buildDashboard(inp: BuildInput) {
     canal, agendadas: c.agendadas, realizadas: c.realizadas, asistencia: asist(c), oportunidades: c.oportunidades,
   })).filter((c) => c.agendadas > 0);
 
-  const pasadasSinEstado = ms.filter((m) => m.estado === "pendiente" && m.fR < today).length;
+  const sdrName = new Map(sdrs.map((s) => [s.key, s.nombre]));
+  const porActualizar = ms.filter((m) => m.estado === "pendiente" && m.fR < today).sort((a, b) => a.fR.localeCompare(b.fR))
+    .map((m) => ({ fecha: m.fR, cliente: m.cliente, empresa: m.empresa, sdr: sdrName.get(m.sdr) ?? m.sdr }));
+  const pasadasSinEstado = porActualizar.length;
 
   return {
     month, today, isCurrent, teamRate: rate,
@@ -389,7 +392,7 @@ export function buildDashboard(inp: BuildInput) {
       pasadasSinEstado,
       llamadasPorRealizada: allo?.total && tot.realizadas ? allo.total.dials / tot.realizadas : null,
     },
-    clients, sdrs, sdrDetail, evolution, canales,
+    clients, sdrs, sdrDetail, evolution, canales, porActualizar,
     calls: allo ? { total: allo.total, weekly: allo.weekly, errors: allo.errors } : null,
     prospeccion: inp.plans ? buildProspeccion(inp.plans, month, today, inp.prospectoras, ms) : null,
   };
@@ -466,14 +469,22 @@ export function summarySentence(d: Dashboard, fmtDate: (iso: string) => string):
 // ---------- recomendaciones y alertas para trabajar ----------
 // Reglas fijas sobre los mismos números del tablero (sin IA): cada una dice qué
 // pasa, con qué clientes / personas y qué hacer. Pedido de Ingri, 15-dic-2026.
-export type Recomendacion = { nivel: "alta" | "media" | "baja"; area: string; titulo: string; detalle: string; accion: string };
+// tabla = el detalle que se despliega al hacer clic en la alerta (qué reuniones, qué clientes…)
+export type RecTabla = { cols: string[]; rows: (string | number)[][] };
+export type Recomendacion = { nivel: "alta" | "media" | "baja"; area: string; titulo: string; detalle: string; accion: string; tabla?: RecTabla };
 
 export function recomendaciones(d: Dashboard): Recomendacion[] {
   const out: Recomendacion[] = [];
   const k = d.kpis;
   const pct = (x: number | null) => (x === null ? "—" : `${Math.round(x * 100)}%`);
   const list = (xs: string[], max = 5) => (xs.length > max ? `${xs.slice(0, max).join(", ")} y ${xs.length - max} más` : xs.join(", "));
+  const fecha = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  const nf = (x: number | null | undefined) => (x === null || x === undefined ? "—" : Math.round(x).toLocaleString("es-CL"));
   const conMeta = d.clients.filter((c) => c.meta > 0);
+  const tablaClientes = (cs: ClientRow[]): RecTabla => ({
+    cols: ["Cliente", "Meta", "Realizadas", "Pendientes", "Proyección", "% proyectado", "Faltan"],
+    rows: cs.map((c) => [c.cliente, c.meta, c.realizadas, c.pendientes, c.proyeccion, pct(c.pctProy), c.faltan]),
+  });
 
   // 1. Reuniones pasadas sin estado: distorsionan cumplimiento y proyección
   if (k.pasadasSinEstado > 0)
@@ -482,6 +493,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
       titulo: `${k.pasadasSinEstado} reuniones ya pasaron y siguen sin estado`,
       detalle: "Cuentan como pendientes y se proyectan con la asistencia del equipo, así que el cumplimiento real puede ser otro.",
       accion: "Pedir a los SDR que marquen Realizado (Si / No / Reagendar) en la planilla o en Células SDR → Registro de reuniones.",
+      tabla: { cols: ["Fecha de la reunión", "Cliente", "SDR", "Empresa"], rows: (d.porActualizar ?? []).map((m) => [fecha(m.fecha), m.cliente, m.sdr || "—", m.empresa || "—"]) },
     });
 
   // 2. Alerta de fuga: dos meses cerrados bajo el 80%
@@ -492,6 +504,10 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
       titulo: `${fugas.length} ${fugas.length === 1 ? "cliente lleva" : "clientes llevan"} dos meses seguidos bajo el 80%`,
       detalle: list(fugas.map((c) => c.cliente)),
       accion: "Agendar conversación del KAM con cada cliente y un plan de recuperación (ICP, base de cuentas, SDR asignados).",
+      tabla: {
+        cols: ["Cliente", "Cumplimiento mes anterior", "Meta este mes", "Realizadas", "Proyección", "% proyectado"],
+        rows: fugas.map((c) => [c.cliente, pct(c.cumplAnterior), c.meta, c.realizadas, c.proyeccion, pct(c.pctProy)]),
+      },
     });
 
   // 3. Clientes en riesgo este mes (los que más faltan primero)
@@ -504,6 +520,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
       accion: d.isCurrent
         ? "Priorizar agenda en estos clientes los días hábiles que quedan: reforzar SDR, revisar stock de contactos y reagendar los no-show."
         : "Revisar en la reunión de cierre qué faltó en cada uno.",
+      tabla: tablaClientes(riesgo),
     });
 
   // 4. Muchas llamadas y pocas (o ninguna) reunión realizada
@@ -516,6 +533,10 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
       titulo: "Clientes con mucha marcación y poca conversión",
       detalle: list(caros.map((c) => `${c.cliente}: ${(c.llamadas ?? 0).toLocaleString("es-CL")} llamadas y ${c.realizadas} realizadas`)),
       accion: "Revisar calidad de la base (teléfonos, cargos), el discurso y si el ICP está bien definido antes de seguir marcando.",
+      tabla: {
+        cols: ["Cliente", "Llamadas", "Conectadas", "Realizadas", "Llamadas por realizada"],
+        rows: caros.map((c) => [c.cliente, nf(c.llamadas), nf(c.conectadas), c.realizadas, nf(c.llamadasPorRealizada)]),
+      },
     });
 
   // 5. Conexión baja por cliente
@@ -526,26 +547,21 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
       titulo: "Conexión telefónica bajo el 8%",
       detalle: list(conexion.map((c) => `${c.cliente} (${pct(c.pctConexion)})`)),
       accion: "Revisar Salud de números (posible spam) y la calidad de los celulares cargados.",
+      tabla: { cols: ["Cliente", "Llamadas", "Conectadas", "% conexión"], rows: conexion.map((c) => [c.cliente, nf(c.llamadas), nf(c.conectadas), pct(c.pctConexion)]) },
     });
 
-  // 6. Resultado registrado bajo la meta del 90%
-  if (k.realizadas > 0 && k.pctResultado !== null && k.pctResultado < 0.9) {
-    const sinRes = conMeta.filter((c) => c.realizadas >= 3 && (c.pctResultado ?? 0) < 0.5).map((c) => c.cliente);
-    out.push({
-      nivel: k.pctResultado < 0.5 ? "alta" : "media", area: "Resultado",
-      titulo: `Solo ${pct(k.pctResultado)} de las realizadas tiene resultado (meta 90%)`,
-      detalle: sinRes.length ? `Más atrasados: ${list(sinRes)}.` : "Sin resultado no se puede medir la tasa de oportunidad.",
-      accion: "Pedir a los KAM el feedback del cliente y completar Propuesta/Oportunidad en la planilla.",
-    });
-  }
-
-  // 7. Asistencia bajo 80%
+  // 6. Asistencia bajo 80%
   if (k.asistencia !== null && k.asistencia < 0.8 && k.realizadas + k.noshow + k.reagendar >= 10)
     out.push({
       nivel: k.asistencia < 0.7 ? "alta" : "media", area: "Asistencia",
       titulo: `Asistencia de ${pct(k.asistencia)} (${k.noshow} no show y ${k.reagendar} por reagendar)`,
       detalle: k.asistenciaPrev !== null ? `El mes anterior a la misma fecha fue ${pct(k.asistenciaPrev)}.` : "",
       accion: "Reforzar la reconfirmación el día hábil anterior y rescatar los no show con nueva fecha.",
+      tabla: {
+        cols: ["Cliente", "Realizadas", "Asistencia"],
+        rows: d.clients.filter((c) => c.asistencia !== null && c.asistencia < 0.8).sort((a, b) => (a.asistencia ?? 0) - (b.asistencia ?? 0))
+          .map((c) => [c.cliente, c.realizadas, pct(c.asistencia)]),
+      },
     });
 
   // 8. SDR atrasados contra su meta
@@ -558,6 +574,10 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
       titulo: `${sdrAtras.length} SDR proyectan bajo el 70% de su meta`,
       detalle: list(sdrAtras.map((s) => `${s.nombre} (${s.realizadas}/${s.meta}, proy. ${s.proyeccion})`), 6),
       accion: "Revisar con la líder de célula: agenda de la semana, stock de contactos y cartera asignada.",
+      tabla: {
+        cols: ["SDR", "Meta", "Realizadas", "Pendientes", "Proyección", "% proyectado"],
+        rows: sdrAtras.map((s) => [s.nombre, s.meta, s.realizadas, s.pendientes, s.proyeccion, pct(s.proyeccion / s.meta)]),
+      },
     });
   if (k.realizadasPorSdr !== null && k.realizadasPorSdr < 20 * avance * 0.8)
     out.push({
@@ -565,6 +585,10 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
       titulo: `${k.realizadasPorSdr.toFixed(1).replace(".", ",")} realizadas por SDR (esperado a la fecha: ${Math.round(20 * avance)})`,
       detalle: `${k.sdrConMeta} SDR con meta este mes; la meta es 20 realizadas por SDR al cierre.`,
       accion: "Mirar el ranking de SDR para ver quién está bajo el promedio.",
+      tabla: {
+        cols: ["SDR", "Meta", "Realizadas", "Esperado a la fecha"],
+        rows: d.sdrs.filter((s) => s.meta > 0).sort((a, b) => a.realizadas - b.realizadas).map((s) => [s.nombre, s.meta, s.realizadas, Math.round(s.meta * avance)]),
+      },
     });
 
   // 9. Prospección
@@ -577,6 +601,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
         titulo: `${aprob.length} ${aprob.length === 1 ? "plan quedó" : "planes quedaron"} sin gestión por falta de aprobación del cliente`,
         detalle: list([...new Set(aprob.map((x) => x.cliente))]),
         accion: "El KAM debe conseguir la aprobación de las empresas propuestas (o registrarla en nombre del cliente) para no frenar la prospección.",
+        tabla: { cols: ["Semana", "Cliente", "Prospectora", "Motivo"], rows: aprob.map((x) => [x.semana, x.cliente, x.prospectora, x.motivo]) },
       });
     const bajas = p.byProspectora.filter((x) => x.meta > 0 && (x.pct ?? 0) < 0.8);
     if (bajas.length)
@@ -585,6 +610,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
         titulo: "Prospectoras bajo el 80% de su plan (semanas cerradas)",
         detalle: list(bajas.map((x) => `${x.nombre} (${pct(x.pct)})`)),
         accion: "Revisar con la líder de prospección si faltó stock de empresas, aprobación o tiempo.",
+        tabla: { cols: ["Prospectora", "Meta (empresas)", "Logrado", "% del plan"], rows: bajas.map((x) => [x.nombre, x.meta, x.empresas, pct(x.pct)]) },
       });
   }
 
@@ -597,6 +623,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
         titulo: "Clientes con meta pendiente y sin reuniones agendadas por realizar",
         detalle: list(sinAgenda.map((c) => `${c.cliente} (${c.realizadas}/${c.meta})`)),
         accion: "Asegurar agenda para las próximas semanas antes del cierre del mes.",
+        tabla: tablaClientes(sinAgenda),
       });
   }
 
@@ -636,6 +663,7 @@ export function sdrRecomendaciones(v: SdrView): Recomendacion[] {
       nivel: "alta", area: "Registro", titulo: `Tienes ${dt.porActualizar.length} ${dt.porActualizar.length === 1 ? "reunión que ya pasó" : "reuniones que ya pasaron"} sin estado`,
       detalle: dt.porActualizar.slice(0, 6).map((m) => `${fecha(m.fecha)} ${m.empresa || "—"} (${m.cliente})`).join(" · ") + (dt.porActualizar.length > 6 ? ` y ${dt.porActualizar.length - 6} más` : ""),
       accion: "Marca Realizado (Si / No / Reagendar) en la planilla o en Células SDR → Registro de reuniones.",
+      tabla: { cols: ["Fecha de la reunión", "Cliente", "Empresa"], rows: dt.porActualizar.map((m) => [fecha(m.fecha), m.cliente, m.empresa || "—"]) },
     });
   const riesgo = dt.porCliente.filter((c) => c.meta > 0 && c.estado === "En riesgo");
   if (riesgo.length)
@@ -644,6 +672,10 @@ export function sdrRecomendaciones(v: SdrView): Recomendacion[] {
       titulo: `${riesgo.length === 1 ? "Un cliente proyecta" : `${riesgo.length} clientes proyectan`} bajo el 80% de tu meta`,
       detalle: riesgo.map((c) => `${c.cliente}: ${c.realizadas}/${c.meta}, proyección ${c.proyeccion}`).join(" · "),
       accion: v.isCurrent ? "Prioriza agenda en esos clientes y conversa con tu líder si te falta stock de contactos." : "Revisa con tu líder qué faltó.",
+      tabla: {
+        cols: ["Cliente", "Meta", "Realizadas", "Pendientes", "Proyección", "% proyectado"],
+        rows: riesgo.map((c) => [c.cliente, c.meta, c.realizadas, c.pendientes, c.proyeccion, pct(c.pctProy)]),
+      },
     });
   if (v.isCurrent && sdr.meta > 0 && dt.proximas.length === 0 && sdr.realizadas < sdr.meta)
     out.push({
@@ -654,11 +686,6 @@ export function sdrRecomendaciones(v: SdrView): Recomendacion[] {
     out.push({
       nivel: "media", area: "Asistencia", titulo: `Tu asistencia es ${pct(sdr.asistencia)} (${dt.noshow} no show, ${dt.reagendar} por reagendar)`,
       detalle: `El equipo va en ${pct(v.equipo.asistencia)}.`, accion: "Reconfirma el día hábil anterior y rescata los no show con nueva fecha.",
-    });
-  if (sdr.realizadas >= 2 && dt.pctResultado !== null && dt.pctResultado < 0.9)
-    out.push({
-      nivel: "media", area: "Resultado", titulo: `Solo ${pct(dt.pctResultado)} de tus realizadas tiene resultado (meta 90%)`,
-      detalle: "", accion: "Completa Propuesta/Oportunidad cuando tengas el feedback del cliente.",
     });
   if (sdr.llamadasPorRealizada && v.equipo.llamadasPorRealizada && sdr.llamadasPorRealizada > v.equipo.llamadasPorRealizada * 1.5 && (sdr.llamadas ?? 0) >= 100)
     out.push({
