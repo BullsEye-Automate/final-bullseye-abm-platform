@@ -13,6 +13,9 @@ import {
 
 
 /* ---------- estructura del informe ---------- */
+
+// Estado de la reunión como lo usa la planilla: "Reprogramada" interno se muestra como "Reagendar" (pedido de BullsEye)
+const mtStLabel = (st: string): string => (st === "Reprogramada" ? "Reagendar" : st);
 export type Part = [string, string, [number | string, string, string][]];
 export const PARTS: Part[] = [
   ["I", "Visión ejecutiva", [[1, "resumen", "Resumen ejecutivo"], [2, "health", "KPIs principales"], [3, "kpis", "Contexto operativo"]]],
@@ -451,8 +454,8 @@ export function render(M: Model, mapping?: { label: string; property: string | n
 
   const mst: [string, string][] = [["Realizada", "var(--g-int)"], ["Pendiente", "var(--s1)"], ["Reprogramada", "var(--g-act)"], ["No-show", "var(--g-cont)"], ["Cancelada", "var(--g-rej)"]];
   const res: [string | null, string][] = [["Oportunidad", "var(--g-int)"], ["Seguimiento", "var(--s1)"], ["Sin avance", "var(--g-disp)"], ["Descartada", "var(--g-rej)"], [null, "var(--g-pend)"]];
-  s.reuniones = meetingPanel(M, k.realization) + `<div class="tiles">${tile("Agendadas", N(M.agM.length), M.range ? "con fecha de reunión en el rango" : "")}${tile("Realizadas", N(M.held.length))}${tile("Pendientes", N(M.pendM.length))}${tile("No-show", N(M.noshow.length))}${tile("Canceladas", N(M.canc.length))}${tile("Reprogramadas", N(M.reprog.length), "incluye las ya realizadas")}${tile("Tasa de realización", P(k.realization), "sobre reuniones con fecha pasada")}${tile("Empresas con reunión", N(M.coMt.length), `${F1(k.mPerAcc)} reuniones por empresa`)}${tile("Contactos con reunión", N(new Set(M.Mt.map((m: any) => m.ct)).size), `${F1(k.interlocutors)} interlocutores por empresa`)}</div>
-  <div class="grid2" style="margin-top:14px"><div class="rcard"><h4>Estado de las ${M.agM.length} reuniones agendadas</h4>${stack(mst.map(([l, c]) => ({ l, v: cnt(M.agM, (m: any) => m.st === l), c })))}</div>
+  s.reuniones = meetingPanel(M, k.realization) + `<div class="tiles">${tile("Agendadas", N(M.agM.length), M.range ? "con fecha de reunión en el rango" : "")}${tile("Realizadas", N(M.held.length))}${tile("Pendientes", N(M.pendM.length))}${tile("No-show", N(M.noshow.length))}${tile("Canceladas", N(M.canc.length))}${tile("Reagendar", N(M.reprog.length), "incluye las ya realizadas")}${tile("Tasa de realización", P(k.realization), "sobre reuniones con fecha pasada")}${tile("Empresas con reunión", N(M.coMt.length), `${F1(k.mPerAcc)} reuniones por empresa`)}${tile("Contactos con reunión", N(new Set(M.Mt.map((m: any) => m.ct)).size), `${F1(k.interlocutors)} interlocutores por empresa`)}</div>
+  <div class="grid2" style="margin-top:14px"><div class="rcard"><h4>Estado de las ${M.agM.length} reuniones agendadas</h4>${stack(mst.map(([l, c]) => ({ l: mtStLabel(l), v: cnt(M.agM, (m: any) => m.st === l), c })))}</div>
   <div class="rcard"><h4>Qué pasó después de las ${M.held.length} realizadas</h4>${bars(res.map(([l, c]) => ({ l: l || "Sin información de resultado", v: cnt(M.held, (m: any) => (m.res || null) === l), c })))}<p class="note">Agendada ≠ realizada, y reunión ≠ oportunidad: solo se cuenta oportunidad cuando hay resultado registrado o un negocio asociado.</p></div></div>
   ${M.pipe ? `<div class="rcard" style="margin-top:14px"><h4>Pipeline asociado (${M.pipe.n} negocios)</h4>${bars(["Calificación", "Propuesta enviada", "Negociación", "Ganado", "Perdido"].map((st) => ({ l: st, v: sum(M.pipe.byStage[st] || [], (d: any) => d.amount), c: st === "Perdido" ? "var(--g-rej)" : st === "Ganado" ? "var(--g-rel)" : "var(--s1)", r: `(${(M.pipe.byStage[st] || []).length})`, tip: `${st}: ${USD(sum(M.pipe.byStage[st] || [], (d: any) => d.amount))}` })))}<p class="note">Montos en dólares; barras en miles.</p></div>` : `<p class="note">Pipeline: sin información disponible para este cliente.</p>`}`;
   // La evolución de reuniones (agendadas vs realizadas) se quitó a pedido de BullsEye
@@ -503,7 +506,7 @@ export function render(M: Model, mapping?: { label: string; property: string | n
   const billed = bill ? mtRows.filter((m: any) => bill[billingId(m.id)]?.value).length : 0;
   s["reuniones-detalle"] = mtRows.length
     ? `<div class="ra-sortlist">${bill ? `<p class="note" style="margin-top:0"><b>Por facturar:</b> <span data-ra-billcount>${billed}</span> de ${N(mtRows.length)} reuniones del período. Marca solo interna (no cambia la planilla); el detalle de quién y cuándo al pasar el mouse.</p>` : ""}${mtRows.length > 5 ? listBar("Buscar empresa o contacto…", [3, 4], [
-        { col: 8, all: "Todos los estados", vals: mtRows.map((m: any) => m.st) },
+        { col: 8, all: "Todos los estados", vals: mtRows.map((m: any) => mtStLabel(m.st)) },
         { col: 6, all: "Todos los países", vals: mtRows.map(mtTxt.pais) },
         { col: 9, all: "Todos los orígenes", vals: mtRows.map(mtTxt.org) }, { col: 10, all: "Propuesta / oportunidad", vals: mtRows.map(mtTxt.opp) },
         ...(hasTramo ? [{ col: 11, all: "Todos los tramos SII", vals: mtRows.map(tramoOf) }] : []),
@@ -513,7 +516,7 @@ export function render(M: Model, mapping?: { label: string; property: string | n
         // Hora de la reunión (planilla, hora del país de la reunión); pedido de BullsEye 26-nov-2026
         { h: "Hora", f: (m) => esc(m.hora || "—"), v: (m) => `${m.fecha || ""} ${m.hora || ""}` }, { h: "Empresa", f: (m) => esc(m.c?.n ?? m.emp) },
         { h: "Contacto", s: 1, f: (m) => esc(m.k?.n ?? m.ctn ?? "—") }, { h: "Cargo", s: 1, f: (m) => esc(m.cargo || m.k?.cargo || "—") },
-        { h: "País", s: 1, f: (m) => esc(mtTxt.pais(m)) }, { h: "SDR", s: 1, f: (m) => esc(m.sdr) }, { h: "Estado", f: (m) => esc(m.st) }, { h: "Origen", s: 1, f: (m) => esc(m.org || "—") },
+        { h: "País", s: 1, f: (m) => esc(mtTxt.pais(m)) }, { h: "SDR", s: 1, f: (m) => esc(m.sdr) }, { h: "Estado", f: (m) => esc(mtStLabel(m.st)) }, { h: "Origen", s: 1, f: (m) => esc(m.org || "—") },
         { h: "Propuesta / oportunidad", s: 1, f: (m) => esc(m.oppv || m.res || "—") },
         ...(hasTramo ? [{ h: "Tramo SII", s: 1, f: (m: any) => esc(tramoOf(m)) }] : []),
         // Reconfirmación con el prospecto (solo clientes del piloto, ver lib/reconfirmacion)
