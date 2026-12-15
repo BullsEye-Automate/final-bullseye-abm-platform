@@ -556,7 +556,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
     out.push({
       nivel: k.pctResultado < 0.5 ? "alta" : "media", area: "Resultado",
       titulo: `Solo ${pct(k.pctResultado)} de las realizadas tiene resultado (meta 90%)`,
-      detalle: sinRes.length ? `Más atrasados: ${list(sinRes)}.` : "Sin resultado no se puede medir la tasa de oportunidad.",
+      detalle: sinRes.length ? `Más atrasados: ${list(sinRes)}.` : "Sin resultado registrado la planilla queda incompleta.",
       accion: "Pedir a los KAM el feedback del cliente y completar Propuesta/Oportunidad en la planilla.",
       tabla: {
         cols: ["Cliente", "Realizadas", "Con resultado", "% con resultado"],
