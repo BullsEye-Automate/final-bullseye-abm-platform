@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState, useEffect } from "react";
-import { IconUserPlus,
+import { IconUserPlus, IconGauge,
   IconMail,
   IconLayoutDashboard,
   IconPhone,
@@ -38,7 +38,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 
 // gate: el ítem solo se muestra si /api/finanzas/reuniones?check=1 (finanzas)
 // o /api/sdr-ia?check=1 (laboratorio privado) lo permite
-type Gate = "finanzas" | "sdrIa";
+type Gate = "finanzas" | "sdrIa" | "operaciones";
 type Item = { href: string; label: string; icon: any; disabled?: boolean; also?: string[]; gate?: Gate };
 type Section = { label: string; items: Item[] };
 
@@ -90,6 +90,8 @@ const SECTIONS: Section[] = [
   {
     label: "Análisis",
     items: [
+      // Tablero de Operaciones: Ingri, líderes de célula y KAM (lib/operaciones/access.ts)
+      { href: "/operaciones",         label: "Operaciones",         icon: IconGauge, gate: "operaciones" },
       { href: "/analisis/sdr",        label: "Análisis SDR",        icon: IconChartBar },
       { href: "/analisis/salud-numeros", label: "Salud de números", icon: IconPhone },
       { href: "/analisis/respuestas-lemlist", label: "Respuestas Lemlist", icon: IconMessageReply },
@@ -261,11 +263,12 @@ function ClientSelector() {
 export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const pathname = usePathname();
   const { isGenerating, genProgress, contacts } = useGeneration();
-  const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false });
+  const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false, operaciones: false });
   useEffect(() => {
     const check = (gate: Gate, url: string) =>
       fetch(url).then((r) => (r.ok ? r.json() : null)).then((j) => setGates((g) => ({ ...g, [gate]: !!j?.allowed }))).catch(() => {});
     check("finanzas", "/api/finanzas/reuniones?check=1");
+    check("operaciones", "/api/operaciones?check=1");
     check("sdrIa", "/api/sdr-ia?check=1");
   }, []);
   const visible = (item: Item) => !item.gate || gates[item.gate];
