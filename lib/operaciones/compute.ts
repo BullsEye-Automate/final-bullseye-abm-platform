@@ -550,23 +550,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
       tabla: { cols: ["Cliente", "Llamadas", "Conectadas", "% conexión"], rows: conexion.map((c) => [c.cliente, nf(c.llamadas), nf(c.conectadas), pct(c.pctConexion)]) },
     });
 
-  // 6. Resultado registrado bajo la meta del 90%
-  if (k.realizadas > 0 && k.pctResultado !== null && k.pctResultado < 0.9) {
-    const sinRes = conMeta.filter((c) => c.realizadas >= 3 && (c.pctResultado ?? 0) < 0.5).map((c) => c.cliente);
-    out.push({
-      nivel: k.pctResultado < 0.5 ? "alta" : "media", area: "Resultado",
-      titulo: `Solo ${pct(k.pctResultado)} de las realizadas tiene resultado (meta 90%)`,
-      detalle: sinRes.length ? `Más atrasados: ${list(sinRes)}.` : "Sin resultado registrado la planilla queda incompleta.",
-      accion: "Pedir a los KAM el feedback del cliente y completar Propuesta/Oportunidad en la planilla.",
-      tabla: {
-        cols: ["Cliente", "Realizadas", "Con resultado", "% con resultado"],
-        rows: d.clients.filter((c) => c.realizadas > 0).sort((a, b) => (a.pctResultado ?? 0) - (b.pctResultado ?? 0))
-          .map((c) => [c.cliente, c.realizadas, Math.round((c.pctResultado ?? 0) * c.realizadas), pct(c.pctResultado)]),
-      },
-    });
-  }
-
-  // 7. Asistencia bajo 80%
+  // 6. Asistencia bajo 80%
   if (k.asistencia !== null && k.asistencia < 0.8 && k.realizadas + k.noshow + k.reagendar >= 10)
     out.push({
       nivel: k.asistencia < 0.7 ? "alta" : "media", area: "Asistencia",
@@ -702,11 +686,6 @@ export function sdrRecomendaciones(v: SdrView): Recomendacion[] {
     out.push({
       nivel: "media", area: "Asistencia", titulo: `Tu asistencia es ${pct(sdr.asistencia)} (${dt.noshow} no show, ${dt.reagendar} por reagendar)`,
       detalle: `El equipo va en ${pct(v.equipo.asistencia)}.`, accion: "Reconfirma el día hábil anterior y rescata los no show con nueva fecha.",
-    });
-  if (sdr.realizadas >= 2 && dt.pctResultado !== null && dt.pctResultado < 0.9)
-    out.push({
-      nivel: "media", area: "Resultado", titulo: `Solo ${pct(dt.pctResultado)} de tus realizadas tiene resultado (meta 90%)`,
-      detalle: "", accion: "Completa Propuesta/Oportunidad cuando tengas el feedback del cliente.",
     });
   if (sdr.llamadasPorRealizada && v.equipo.llamadasPorRealizada && sdr.llamadasPorRealizada > v.equipo.llamadasPorRealizada * 1.5 && (sdr.llamadas ?? 0) >= 100)
     out.push({

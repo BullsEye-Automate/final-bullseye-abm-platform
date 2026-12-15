@@ -144,8 +144,8 @@ export default function MisNumerosPage() {
           sub={<>{n0(dt.noshow)} no show · {n0(dt.reagendar)} por reagendar · equipo {pc(v.equipo.asistencia)}</>} />
         <Kpi title="Agendadas este mes" value={n0(dt.agendadasEnElMes)} tone="neutral"
           sub={<>Por fecha de agendamiento · {n0(dt.proximas.length)} por realizar en el mes</>} />
-        <Kpi title="% con resultado registrado" value={pc(dt.pctResultado)} tone={dt.pctResultado === null ? "neutral" : dt.pctResultado >= 0.9 ? "good" : dt.pctResultado >= 0.6 ? "warn" : "bad"}
-          sub="Objetivo 90% de tus realizadas" />
+        <Kpi title="Reuniones pasadas sin estado" value={n0(dt.porActualizar.length)} tone={dt.porActualizar.length === 0 ? "good" : "bad"}
+          sub="Ya pasaron y siguen en Pendiente: márcalas en la planilla" />
         <Kpi title="Llamadas (Allo)" value={n0(s.llamadas)} tone="neutral"
           sub={s.llamadas === null ? (data.sources.allo ? "Allo no respondió" : "Sin llamadas en Allo con tu nombre") : <>{n0(s.llamadas1min)} de más de 1 minuto</>} />
         <Kpi title="Llamadas por realizada" value={n0(s.llamadasPorRealizada)}
@@ -162,7 +162,7 @@ export default function MisNumerosPage() {
           <table className="w-full text-sm">
             <thead className="border-b border-black/10"><tr>
               <Th>Cliente</Th><Th>Estado</Th><Th n>Meta</Th><Th n>Realizadas</Th><Th n>Por realizar</Th><Th n>Proyección</Th>
-              <Th n>% proyectado</Th><Th n>No show</Th><Th n>Reagendar</Th><Th n>Asistencia</Th><Th n>% con resultado</Th>
+              <Th n>% proyectado</Th><Th n>No show</Th><Th n>Reagendar</Th><Th n>Asistencia</Th>
             </tr></thead>
             <tbody>
               {dt.porCliente.map((c) => (
@@ -172,7 +172,6 @@ export default function MisNumerosPage() {
                   <Td n>{n0(c.meta)}</Td><Td n>{n0(c.realizadas)}</Td><Td n>{n0(c.pendientes)}</Td><Td n>{n0(c.proyeccion)}</Td>
                   <Td n cls={pctTone(c.pctProy)}>{pc(c.pctProy)}</Td><Td n>{n0(c.noshow)}</Td><Td n>{n0(c.reagendar)}</Td>
                   <Td n cls={pctTone(c.asistencia, 0.8, 0.7)}>{pc(c.asistencia)}</Td>
-                  <Td n cls={pctTone(c.pctResultado, 0.9, 0.6)}>{pc(c.pctResultado)}</Td>
                 </tr>
               ))}
             </tbody>
@@ -214,7 +213,6 @@ export default function MisNumerosPage() {
           <li>Meta = suma de tu columna en la pestaña «Asignación» de ese mes.</li>
           <li>Proyección = realizadas + por realizar × asistencia del equipo en los 3 meses cerrados anteriores ({pc(v.teamRate)}).</li>
           <li>Asistencia = realizadas ÷ (realizadas + no show + reagendar).</li>
-          <li>Resultado registrado = la columna Propuesta/Oportunidad de la planilla tiene un valor; objetivo 90% de las realizadas.</li>
           <li>Llamadas = total de llamadas de tu usuario de Allo en el mes (incluye entrantes).</li>
         </ul>
       </details>

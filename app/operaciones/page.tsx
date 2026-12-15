@@ -116,8 +116,8 @@ export default function OperacionesPage() {
             sub={<>{n0(k.noshow)} no show · {n0(k.reagendar)} por reagendar</>} delta={deltaPp(k.asistencia, k.asistenciaPrev)} />
           <Kpi title="Realizadas por SDR con meta" value={n1(k.realizadasPorSdr)} tone={k.realizadasPorSdr === null ? "neutral" : k.realizadasPorSdr >= sdrTarget ? "good" : k.realizadasPorSdr >= sdrTarget * 0.8 ? "warn" : "bad"}
             sub={<>{n0(k.sdrConMeta)} SDR con meta · objetivo 20 al mes{data.isCurrent ? ` (${n1(sdrTarget)} a la fecha)` : ""}</>} />
-          <Kpi title="% con resultado registrado" value={pc(k.pctResultado)} tone={k.pctResultado === null ? "neutral" : k.pctResultado >= 0.9 ? "good" : k.pctResultado >= 0.6 ? "warn" : "bad"}
-            sub="Objetivo 90% de las realizadas" delta={deltaPp(k.pctResultado, k.pctResultadoPrev)} />
+          <Kpi title="Llamadas por realizada" value={n0(k.llamadasPorRealizada)} tone="neutral"
+            sub="Marcaciones salientes de Allo ÷ reuniones realizadas del mes" />
           <Kpi title="Por realizar en el mes" value={n0(Math.max(0, k.pendientes - k.pasadasSinEstado))} tone="neutral"
             sub="Reuniones agendadas desde hoy hasta fin de mes" />
           <Kpi title="Clientes en riesgo" value={`${n0(k.enRiesgo)} de ${n0(k.clientesConMeta)}`} tone={k.enRiesgo ? "bad" : k.enAtencion ? "warn" : "good"}
@@ -163,7 +163,7 @@ export default function OperacionesPage() {
 function Evolution({ data, onPick }: { data: D; onPick: (m: string) => void }) {
   const rows = data.evolution.map((p) => ({
     ...p, label: monthShort(p.month), top: Math.max(p.realizadas, p.meta), pctLabel: p.cumplimiento === null ? "" : pc(p.cumplimiento),
-    asis: p.asistencia === null ? null : Math.round(p.asistencia * 100), res: p.pctResultado === null ? null : Math.round(p.pctResultado * 100),
+    asis: p.asistencia === null ? null : Math.round(p.asistencia * 100),
   }));
   // En celular se omiten los % sobre las barras (se superponen); quedan en el tooltip
   const narrow = typeof window !== "undefined" && window.innerWidth < 640;
@@ -202,9 +202,9 @@ function Evolution({ data, onPick }: { data: D; onPick: (m: string) => void }) {
           </ResponsiveContainer>
         </div>
       </Section>
-      <Section title="Calidad de las reuniones, mes a mes">
+      <Section title="Asistencia, mes a mes">
         <p className="text-sm text-ink-muted -mt-1 mb-3">
-          Dos preguntas distintas, cada una con su gráfico. El número grande es el mes elegido; clic en un mes del gráfico para verlo en el tablero.
+          De las reuniones que ya debían ocurrir, cuántas se hicieron. El número grande es el mes elegido; clic en un mes del gráfico para verlo en el tablero.
         </p>
         <div className="flex flex-col divide-y divide-black/5">
           {MINI.map((g) => {
@@ -242,8 +242,6 @@ function Evolution({ data, onPick }: { data: D; onPick: (m: string) => void }) {
 const MINI = [
   { key: "asis" as const, title: "Asistencia", color: C1, goal: 80 as number | null,
     help: "De las reuniones que ya debían ocurrir, cuántas se hicieron (las otras fueron no show o se reagendaron)." },
-  { key: "res" as const, title: "% con resultado", color: C2, goal: 90 as number | null,
-    help: "De las realizadas, a cuántas ya se les registró el resultado (Propuesta/Oportunidad) en la planilla." },
 ];
 
 // ---------- 4. clientes ----------
@@ -256,7 +254,7 @@ function ClientsTable({ data }: { data: D }) {
           <tr>
             <Th>Cliente</Th><Th>Estado</Th><Th n>Meta</Th><Th n>Realizadas</Th><Th n>Pendientes</Th><Th n>Proyección</Th><Th n>% proy.</Th>
             <Th n>Faltan</Th><Th n>Asistencia</Th><Th n>Llamadas</Th><Th n>Conectadas</Th><Th n>% conexión</Th>
-            <Th n title="Marcaciones salientes ÷ reuniones realizadas">Llam./realizada</Th><Th n>% con resultado</Th>
+            <Th n title="Marcaciones salientes ÷ reuniones realizadas">Llam./realizada</Th>
             <Th n>Cumpl. {prevShort}</Th><Th title="Los 2 meses cerrados anteriores bajo el 80%">Alerta 2 meses</Th>
           </tr>
         </thead>
@@ -275,7 +273,6 @@ function ClientsTable({ data }: { data: D }) {
                   : n0(c.llamadas)}</Td>
               <Td n>{c.llamadas ? n0(c.conectadas) : "—"}</Td><Td n>{c.llamadas ? pc(c.pctConexion) : "—"}</Td>
               <Td n cls={c.llamadas && !c.realizadas ? "text-danger-fg" : ""}>{c.llamadas && !c.realizadas ? "sin realizadas" : c.llamadas ? n0(c.llamadasPorRealizada) : "—"}</Td>
-              <Td n cls={pctTone(c.pctResultado, 0.9, 0.6)}>{pc(c.pctResultado)}</Td>
               <Td n cls={pctTone(c.cumplAnterior)}>{pc(c.cumplAnterior)}</Td>
               <Td>{c.fuga ? <span className="px-2 py-0.5 rounded-full text-xs bg-danger-bg text-danger-fg">⚠ Fuga</span> : ""}</Td>
             </tr>
@@ -477,8 +474,6 @@ function Definitions({ data }: { data: D }) {
     ["Proyección al cierre", `Realizadas + pendientes del mes × asistencia del equipo en los 3 meses cerrados anteriores (80% si no hay datos), redondeada. Este mes se usa ${pc(data.teamRate)}.`],
     ["Estado del cliente", "Sin meta · En meta (proyección ≥ 100%) · Atención (80–99%) · En riesgo (< 80%)."],
     ["Alerta de fuga", "Los 2 meses cerrados anteriores con cumplimiento bajo el 80%."],
-    ["Resultado", "Solo realizadas: se considera registrado si la columna Propuesta/Oportunidad de la planilla tiene un valor. El tablero no mide oportunidades."],
-    ["% con resultado registrado", "Realizadas con resultado distinto de «sin resultado» ÷ realizadas. Objetivo 90%."],
     ["Reuniones pasadas sin estado", "Pendientes del mes cuya fecha ya pasó."],
     ["Realizadas por SDR", "Realizadas ÷ SDR con meta en el mes. Objetivo 20 (en el mes en curso se compara contra lo proporcional a los días transcurridos)."],
     ["Comparación", "Mes en curso: con el mes anterior hasta el mismo día. Meses cerrados: mes completo."],
