@@ -67,7 +67,10 @@ function sanitizeForStoragePath(fileName: string): string {
 
 // Best-effort: si el formato no se puede procesar, devuelve null en vez de
 // tirar abajo toda la subida — el archivo original igual queda guardado.
-async function extractText(buffer: Buffer, fileName: string): Promise<string | null> {
+// Exportada (09-12-2026): reusada por routes/meetings.ts para extraer texto
+// de una transcripción en PDF subida a mano (ver POST /meetings/manual) —
+// mismo mecanismo, sin duplicar la detección de formato por magic bytes.
+export async function extractText(buffer: Buffer, fileName: string): Promise<string | null> {
   const ext = getExtension(fileName);
 
   try {

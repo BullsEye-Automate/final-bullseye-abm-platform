@@ -13,7 +13,7 @@ import { runAudioJob } from '../audioJobLimiter';
 import { processRecallDone } from './webhooks';
 import { requireAuth, requireAdmin } from '../authMiddleware';
 import { getSupabaseAdminClient } from '../supabaseAdmin';
-import { resolveClientGroupIds } from '../knowledgeBase';
+import { resolveClientGroupIds, extractText } from '../knowledgeBase';
 
 const VIDEO_BUCKET = 'meeting-videos';
 // El link firmado es de un solo uso mental — se pide cada vez que el
@@ -44,6 +44,17 @@ const upload = multer({
       cb(null, `${req.params.id}-${Date.now()}${ext}`);
     },
   }),
+});
+
+// Para POST /meetings/manual — el PDF de transcripción solo se usa para
+// extraer texto (ver extractText en knowledgeBase.ts), nunca se guarda el
+// archivo en sí, así que alcanza con memoria (no disco, a diferencia del
+// `upload` de arriba). Mismo límite de 50MB que la Base de conocimiento
+// (routes/clients.ts) — no hay motivo para que una transcripción pese más.
+const MANUAL_TRANSCRIPT_MAX_MB = 50;
+const uploadManualTranscript = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MANUAL_TRANSCRIPT_MAX_MB * 1024 * 1024 },
 });
 
 // Lo consume el frontend (peitho-frontend): listado de reuniones futuras
@@ -440,6 +451,137 @@ meetingsRouter.post('/meetings/:id/audio', upload.single('audio'), async (req, r
     res.status(500).json({ error: 'Error guardando el audio' });
   }
 });
+
+// El <input type="datetime-local"> del formulario manda "YYYY-MM-DDTHH:mm"
+// sin zona horaria — interpretarlo con `new Date(...)` lo toma como hora
+// local del SERVIDOR (Railway corre en UTC), no la de quien llena el
+// formulario (BullsEye, Chile) — mismo tipo de bug horario ya documentado
+// varias veces en metasSheet.ts. Misma técnica que getUtcOffsetMinutes en
+// server.ts (no exportada desde ahí, se duplica acá: es la única otra
+// función del backend que necesita convertir un reloj de pared a UTC).
+function parseChileLocalDateTime(naive: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(naive);
+  if (!match) return null;
+  const [, year, month, day, hour, minute] = match;
+  const wallClockAsUtc = Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+  const offsetMinutes = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Santiago',
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+      .formatToParts(new Date(wallClockAsUtc))
+      .map((p) => [p.type, p.value])
+  );
+  const asUtcInSantiago = Date.UTC(
+    Number(offsetMinutes.year),
+    Number(offsetMinutes.month) - 1,
+    Number(offsetMinutes.day),
+    Number(offsetMinutes.hour),
+    Number(offsetMinutes.minute),
+    Number(offsetMinutes.second)
+  );
+  const offset = (asUtcInSantiago - wallClockAsUtc) / 60_000;
+  return new Date(wallClockAsUtc - offset * 60_000);
+}
+
+// Reunión que nunca pasó por Peitho (ningún bot, ninguna sincronización de
+// Calendar — ej. el cliente la grabó por su cuenta) pero cuya transcripción
+// sí existe en un archivo (PDF, Word, texto plano — ver extractText en
+// knowledgeBase.ts). Pedido explícito del usuario (09-12-2026, caso real:
+// SR Soluciones/AFP Modelo): poder cargarla a mano para que pase por el
+// mismo análisis que cualquier otra reunión y quede reflejada en el portal.
+// admin-only — crear reuniones "fantasma" sin respaldo en el calendario no
+// es algo que deba quedar disponible para un usuario "client".
+//
+// A diferencia de /meetings/:id/audio (que actualiza una fila que YA existe,
+// creada por calendarSync.ts), acá la fila nace entera en este mismo
+// request — no hay evento de calendario detrás, así que no hay
+// google_event_id/meet_code/meeting_url que guardar, y contacto_match_status
+// se fija en 'manual' para que resolveMeetingClientAndContact (que
+// analyzeMeetingAudio llama siempre, primera línea) no intente "mejorar" el
+// match más tarde con el excel de metas — esta reunión nunca va a estar ahí.
+meetingsRouter.post(
+  '/meetings/manual',
+  requireAuth,
+  requireAdmin,
+  uploadManualTranscript.single('transcript'),
+  async (req, res) => {
+    const { client_id: clientId, contraparte, empresa_nombre: empresaNombre, contacto_cargo: contactoCargo,
+      contacto_industria: contactoIndustria, ejecutivo, start_time: startTime } = req.body ?? {};
+
+    if (typeof clientId !== 'string' || !clientId.trim()) {
+      res.status(400).json({ error: 'Falta el cliente' });
+      return;
+    }
+    if (typeof contraparte !== 'string' || !contraparte.trim()) {
+      res.status(400).json({ error: 'Falta el nombre del contacto' });
+      return;
+    }
+    if (typeof empresaNombre !== 'string' || !empresaNombre.trim()) {
+      res.status(400).json({ error: 'Falta el nombre de la empresa' });
+      return;
+    }
+    const parsedStartTime = typeof startTime === 'string' && startTime ? parseChileLocalDateTime(startTime) : null;
+    if (!parsedStartTime || Number.isNaN(parsedStartTime.getTime())) {
+      res.status(400).json({ error: 'Falta o es inválida la fecha de la reunión' });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: 'Falta el archivo de la transcripción (PDF, Word o texto)' });
+      return;
+    }
+
+    try {
+      const { rows: clientRows } = await pool.query(`select id from clients where id = $1`, [clientId.trim()]);
+      if (!clientRows[0]) {
+        res.status(400).json({ error: 'El cliente no existe' });
+        return;
+      }
+
+      const transcriptText = await extractText(req.file.buffer, req.file.originalname);
+      if (!transcriptText || !transcriptText.trim()) {
+        res.status(400).json({ error: 'No se pudo extraer texto del archivo — probá con otro formato' });
+        return;
+      }
+
+      const { rows } = await pool.query(
+        `insert into meetings (
+           client_id, contraparte, empresa_nombre, contacto_cargo, contacto_industria, ejecutivo,
+           start_time, status, contacto_match_status, transcript_text, meeting_title
+         ) values ($1, $2, $3, $4, $5, $6, $7, 'captured', 'manual', $8, $9)
+         returning id`,
+        [
+          clientId.trim(),
+          contraparte.trim(),
+          empresaNombre.trim(),
+          contactoCargo?.trim() || null,
+          contactoIndustria?.trim() || null,
+          ejecutivo?.trim() || null,
+          parsedStartTime.toISOString(),
+          transcriptText,
+          `${contraparte.trim()} — ${empresaNombre.trim()}`,
+        ]
+      );
+      const meetingId = rows[0].id;
+
+      console.log(`[meetings] reunión manual ${meetingId} creada (cliente ${clientId}) con transcripción cargada a mano`);
+      res.status(201).json({ status: 'ok', id: meetingId });
+
+      runAudioJob(`reunión manual ${meetingId}`, () => analyzeMeetingAudio(meetingId)).catch((error) => {
+        console.error(`[analysis] falló el análisis de la reunión manual ${meetingId}`, error);
+      });
+    } catch (error) {
+      console.error('Error creando la reunión manual', error);
+      res.status(500).json({ error: 'Error creando la reunión' });
+    }
+  }
+);
 
 // Permite pegar a mano la URL de LinkedIn del contacto — usado cuando el
 // research no encuentra el perfil por búsqueda (ej. nombres homónimos, como

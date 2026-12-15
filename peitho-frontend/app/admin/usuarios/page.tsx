@@ -3,6 +3,7 @@ import { fetchMe, fetchUserRoles, fetchClients } from "@/lib/peithoBackend";
 import UserManagement from "@/components/UserManagement";
 import BotCalendarResyncButton from "@/components/BotCalendarResyncButton";
 import RematchMeetingsButton from "@/components/RematchMeetingsButton";
+import ManualMeetingForm from "@/components/ManualMeetingForm";
 
 // Admin-only — el backend también lo exige (requireAdmin en /admin/user-roles),
 // esto es solo para no renderizar la página completa si alguien la teclea a mano.
@@ -29,6 +30,18 @@ export default async function AdminUsuariosPage() {
       <BotCalendarResyncButton />
 
       <RematchMeetingsButton />
+
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-gray-900">Cargar reunión manual</h2>
+          <p className="text-xs text-gray-500 mt-1">
+            Para una reunión que nunca pasó por Peitho (sin bot, sin invitación de Calendar) pero que se grabó por
+            otro medio y ya tiene transcripción en un archivo — crea la reunión y dispara el mismo análisis que
+            cualquier otra.
+          </p>
+        </div>
+        <ManualMeetingForm clients={clients} />
+      </div>
     </div>
   );
 }
