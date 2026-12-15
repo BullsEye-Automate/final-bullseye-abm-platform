@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IconGauge, IconLoader2, IconRefresh } from "@tabler/icons-react";
-import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, LineChart, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
 import { recomendaciones, summarySentence } from "@/lib/operaciones/compute";
 import type { OperacionesPayload } from "@/lib/operaciones/server";
 import { BAR, C1, C2, C3, INK, ESTADO_CLS, ESTADO_DOT, Kpi, MONTHS, MSHORT, NIVEL, RecList, Section, TONE, TONE_TXT, Td, Th, type Tone, dayLabel, dmy, hhmm, monthLabel, monthOptions, monthShort, n0, n1, nf0, nf1, pc, pctTone } from "./ui";
@@ -203,25 +203,51 @@ function Evolution({ data, onPick }: { data: D; onPick: (m: string) => void }) {
           </ResponsiveContainer>
         </div>
       </Section>
-      <Section title="Asistencia, % con resultado y tasa de oportunidad">
-        <div className="h-72">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={rows} margin={{ top: 10, right: 12, left: -12, bottom: 0 }} onClick={pick}>
-              <CartesianGrid vertical={false} stroke="#eee" />
-              <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-              <YAxis tick={{ fontSize: 12 }} domain={[0, 100]} unit="%" />
-              <Tooltip formatter={(v: any, n: any) => [v === null || v === undefined ? "—" : `${v}%`, n]} labelFormatter={(_: any, p: any) => (p?.[0]?.payload ? monthLabel(p[0].payload.month) : "")} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Line dataKey="asis" name="Asistencia" stroke={C1} strokeWidth={2} dot={{ r: 4 }} connectNulls />
-              <Line dataKey="res" name="% con resultado" stroke={C2} strokeWidth={2} dot={{ r: 4 }} connectNulls />
-              <Line dataKey="opo" name="Tasa de oportunidad" stroke={C3} strokeWidth={2} dot={{ r: 4 }} connectNulls />
-            </LineChart>
-          </ResponsiveContainer>
+      <Section title="Calidad de las reuniones, mes a mes">
+        <p className="text-sm text-ink-muted -mt-1 mb-3">
+          Tres preguntas distintas, cada una con su gráfico. El número grande es el mes elegido; clic en un mes del gráfico para verlo en el tablero.
+        </p>
+        <div className="flex flex-col divide-y divide-black/5">
+          {MINI.map((g) => {
+            const cur = rows.find((r) => r.month === data.month)?.[g.key] ?? null;
+            return (
+              <div key={g.key} className="flex flex-col sm:flex-row gap-3 py-3 first:pt-0">
+                <div className="sm:w-48 shrink-0">
+                  <div className="text-sm font-semibold text-ink">{g.title}</div>
+                  <div className="text-2xl font-semibold tabular-nums" style={{ color: g.color }}>{cur === null ? "—" : `${cur}%`}</div>
+                  <div className="text-xs text-ink-muted">{g.help}</div>
+                  {g.goal !== null && <div className="text-xs text-ink-muted mt-1">Objetivo: {g.goal}% (línea punteada)</div>}
+                </div>
+                <div className="h-36 flex-1 min-w-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={rows} margin={{ top: 8, right: 8, left: -24, bottom: 0 }} onClick={pick}>
+                      <CartesianGrid vertical={false} stroke="#eee" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} domain={[0, 100]} ticks={[0, 50, 100]} unit="%" />
+                      <Tooltip formatter={(v: any) => [v === null || v === undefined ? "—" : `${v}%`, g.title]} labelFormatter={(_: any, p: any) => (p?.[0]?.payload ? monthLabel(p[0].payload.month) : "")} />
+                      {g.goal !== null && <ReferenceLine y={g.goal} stroke="#999" strokeDasharray="4 4" />}
+                      <Line dataKey={g.key} name={g.title} stroke={g.color} strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </Section>
     </div>
   );
 }
+
+// Los tres indicadores de calidad, cada uno con su pregunta y su objetivo
+const MINI = [
+  { key: "asis" as const, title: "Asistencia", color: C1, goal: 80 as number | null,
+    help: "De las reuniones que ya debían ocurrir, cuántas se hicieron (las otras fueron no show o se reagendaron)." },
+  { key: "res" as const, title: "% con resultado", color: C2, goal: 90 as number | null,
+    help: "De las realizadas, a cuántas ya se les registró el resultado (Propuesta/Oportunidad) en la planilla." },
+  { key: "opo" as const, title: "Tasa de oportunidad", color: C3, goal: null as number | null,
+    help: "De las que tienen resultado, cuántas terminaron en oportunidad. Si casi ninguna tiene resultado, este % es poco confiable." },
+];
 
 // ---------- 4. clientes ----------
 function ClientsTable({ data }: { data: D }) {
