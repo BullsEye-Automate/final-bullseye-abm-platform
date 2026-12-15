@@ -1,16 +1,16 @@
 // Tablero de Operaciones: lectura de las fuentes en el servidor (credenciales
-// de Google y Allo nunca van al navegador) + caché de 10 min por mes en
-// allo_response_cache (clave operaciones:v3:<mes>). Cada fuente falla por
+// de Google y Allo nunca van al navegador) + caché de 10 min por período en
+// allo_response_cache (clave operaciones:v4:<período>: 2026-12 | 2026-T4 | 2026). Cada fuente falla por
 // separado: el tablero sale igual con el aviso de la sección afectada.
 import { supabaseAdmin } from "@/lib/supabase";
 import { getSheetValues } from "@/lib/googleSheets";
 import { alloFetchRaw } from "@/lib/allo";
 import { readDoc, readDocs } from "@/lib/centroProspeccion/store";
-import { addMonths, buildDashboard, daysInMonth, parseAssignments, parseMeetings, type AlloData, type AlloFunnel, type PlanDoc } from "./compute";
+import { addMonths, buildDashboard, daysInMonth, periodOf, type Period, parseAssignments, parseMeetings, type AlloData, type AlloFunnel, type PlanDoc } from "./compute";
 import { canonClient, newUnmatched, PeopleRegistry } from "./normalize";
 
 const SHEET_ID = "11vYlkzNlRwmEpGbeDNWpceDlhh36-B9gIgXU_emuRRk";
-const CACHE_PREFIX = "operaciones:v3:";
+const CACHE_PREFIX = "operaciones:v4:";
 const CACHE_MS = 10 * 60_000;
 const CACHE_ERR_MS = 2 * 60_000;
 
@@ -88,9 +88,9 @@ function funnelOf(d: any): AlloFunnel {
   };
 }
 
-async function loadAllo(month: string, today: string): Promise<AlloData> {
-  const from = `${month}-01`;
-  const monthEnd = `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
+async function loadAllo(period: Period, today: string): Promise<AlloData> {
+  const from = `${period.first}-01`;
+  const monthEnd = `${period.last}-${String(daysInMonth(period.last)).padStart(2, "0")}`;
   const to = monthEnd < today ? monthEnd : today;
   const errors: string[] = [];
   const out: AlloData = { total: null, weekly: [], byClient: {}, people: [], errors };
@@ -170,7 +170,7 @@ export async function buildOperaciones(month: string, opts: { fresh?: boolean } 
   const [mtg, asg, allo, plans, lines] = await Promise.all([
     getSheetValues(SHEET_ID, "'API Reuniones - IA'!A1:L").catch((e) => { sources.reuniones = String(e?.message ?? e); return null; }),
     getSheetValues(SHEET_ID, "'Asignación'!A1:AI").catch((e) => { sources.asignacion = String(e?.message ?? e); return null; }),
-    loadAllo(month, today).catch((e) => { sources.allo = String(e?.message ?? e); return null; }),
+    loadAllo(periodOf(month)!, today).catch((e) => { sources.allo = String(e?.message ?? e); return null; }),
     loadPlans().catch((e) => { sources.prospeccion = String(e?.message ?? e); return null; }),
     loadLines(),
   ]);
@@ -184,7 +184,7 @@ export async function buildOperaciones(month: string, opts: { fresh?: boolean } 
   });
   // Personas de la planilla que no tienen columna en «Asignación» (para corregir alias)
   const asgPeople = new Set(assignments.flatMap((a) => Object.keys(a.sdr)));
-  const unmatchedPeople = [...new Set(meetings.filter((m) => m.sdr && monthsBack(month, m.fR) && !asgPeople.has(m.sdr)).map((m) => people.name(m.sdr)))].sort();
+  const unmatchedPeople = [...new Set(meetings.filter((m) => m.sdr && monthsBack(periodOf(month)!.last, m.fR) && !asgPeople.has(m.sdr)).map((m) => people.name(m.sdr)))].sort();
   const unmatchedClients = [...new Set([...um.clients.keys(), ...(dash.prospeccion?.unmatchedClients ?? [])])].sort();
   if (discarded || unmatchedClients.length || unmatchedPeople.length)
     console.warn(`operaciones ${month}: ${discarded} filas descartadas; clientes sin alias: ${unmatchedClients.join(", ") || "—"}; SDR sin columna en Asignación: ${unmatchedPeople.join(", ") || "—"}`);

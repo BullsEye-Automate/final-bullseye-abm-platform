@@ -43,6 +43,66 @@ export function addDays(iso: string, n: number): string {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
+// ---------- período del tablero: mes, trimestre o año ----------
+// Claves: "2026-12" (mes), "2026-T4" (trimestre), "2026" (año). Pedido de Ingri
+// (15-dic-2026): filtrar por mes y trimestre, como en Pulso ABM.
+export type PeriodKind = "mes" | "trimestre" | "anio";
+export type Period = { key: string; kind: PeriodKind; months: string[]; first: string; last: string };
+const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const MES_C = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+export function quarterOf(month: string): string { return `${month.slice(0, 4)}-T${Math.ceil(Number(month.slice(5, 7)) / 3)}`; }
+export function periodOf(key: string): Period | null {
+  let months: string[] = [];
+  let kind: PeriodKind;
+  let m: RegExpExecArray | null;
+  if ((m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(key))) { kind = "mes"; months = [key]; }
+  else if ((m = /^(\d{4})-T([1-4])$/.exec(key))) { kind = "trimestre"; const q = Number(m[2]); months = [0, 1, 2].map((i) => `${m![1]}-${pad(q * 3 - 2 + i)}`); }
+  else if ((m = /^(\d{4})$/.exec(key))) { kind = "anio"; months = Array.from({ length: 12 }, (_, i) => `${key}-${pad(i + 1)}`); }
+  else return null;
+  return { key, kind, months, first: months[0], last: months[months.length - 1] };
+}
+// Período n veces antes (n negativo) o después del dado, del mismo tipo
+export function shiftPeriod(p: Period, n: number): Period {
+  if (p.kind === "mes") return periodOf(addMonths(p.key, n))!;
+  if (p.kind === "trimestre") return periodOf(quarterOf(addMonths(p.first, 3 * n)))!;
+  return periodOf(String(Number(p.key) + n))!;
+}
+// Clave válida dentro de enero 2026 → mes en curso (si no, el mes en curso)
+export function validPeriodKey(key: string | null | undefined, curMonth: string): string {
+  const p = key ? periodOf(key) : null;
+  return p && p.first >= "2026-01" && p.first <= curMonth ? p.key : curMonth;
+}
+export function periodLabel(p: Period): string {
+  const y = p.key.slice(0, 4);
+  if (p.kind === "mes") return `${MES[Number(p.key.slice(5, 7)) - 1]} ${y}`;
+  if (p.kind === "trimestre") return `${p.key.slice(-1)}.º trimestre ${y} (${MES_C[Number(p.first.slice(5, 7)) - 1]}–${MES_C[Number(p.last.slice(5, 7)) - 1]})`;
+  return `año ${y}`;
+}
+export function periodShort(p: Period): string {
+  if (p.kind === "mes") return MES_C[Number(p.key.slice(5, 7)) - 1];
+  if (p.kind === "trimestre") return `T${p.key.slice(-1)} ${p.key.slice(2, 4)}`;
+  return p.key;
+}
+// Palabras para los textos: «el mes», «este trimestre», «meses»…
+export function periodWords(kind: PeriodKind) {
+  return kind === "mes" ? { el: "el mes", este: "este mes", del: "del mes", anterior: "mes anterior", plural: "meses" }
+    : kind === "trimestre" ? { el: "el trimestre", este: "este trimestre", del: "del trimestre", anterior: "trimestre anterior", plural: "trimestres" }
+      : { el: "el año", este: "este año", del: "del año", anterior: "año anterior", plural: "años" };
+}
+// Fracción del período ya transcurrida (días hasta hoy incluido ÷ días del período)
+export function periodProgress(p: Period, today: string): number {
+  const start = `${p.first}-01`, end = `${p.last}-${pad(daysInMonth(p.last))}`;
+  if (today < start) return 0;
+  if (today >= end) return 1;
+  const days = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000) + 1;
+  return days(start, today) / days(start, end);
+}
+// Misma fecha n meses antes (el día se ajusta al último del mes si no existe)
+export function shiftDateMonths(iso: string, n: number): string {
+  const mo = addMonths(iso.slice(0, 7), n);
+  return `${mo}-${pad(Math.min(Number(iso.slice(8, 10)), daysInMonth(mo)))}`;
+}
+
 // d/m/aaaa → aaaa-mm-dd (null si no es válida o el año está fuera de 2025–2027)
 export function parseDmy(s: string | null | undefined): string | null {
   const m = String(s ?? "").trim().match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})/);
@@ -208,58 +268,65 @@ export type MonthPoint = { month: string; realizadas: number; meta: number; cump
 export type Dashboard = ReturnType<typeof buildDashboard>;
 
 export type BuildInput = {
-  month: string; today: string; // aaaa-mm-dd en hora de Chile
+  month: string; // clave del período: "2026-12", "2026-T4" o "2026"
+  today: string; // aaaa-mm-dd en hora de Chile
   meetings: Meeting[]; assignments: Assignment[]; people: PeopleRegistry;
   allo: AlloData | null; plans: PlanDoc[] | null; prospectoras: Record<string, string>;
 };
 
 export function buildDashboard(inp: BuildInput) {
-  const { month, today, meetings, assignments, people } = inp;
+  const { today, meetings, assignments, people } = inp;
   const curMonth = monthOf(today);
-  const isCurrent = month === curMonth;
-  const inMonth = (m: Meeting, mo: string) => monthOf(m.fR) === mo;
-  const ofMonth = (mo: string) => meetings.filter((m) => inMonth(m, mo));
-  const asgOf = (mo: string) => assignments.filter((a) => a.month === mo);
+  // Período elegido (mes, trimestre o año). «month» conserva la clave del período.
+  const period = periodOf(inp.month) ?? periodOf(curMonth)!;
+  const month = period.key;
+  const isCurrent = period.months.includes(curMonth);
+  const ofMonth = (mo: string) => meetings.filter((m) => monthOf(m.fR) === mo);
+  const ofPeriod = (p: Period) => { const set = new Set(p.months); return meetings.filter((m) => set.has(monthOf(m.fR))); };
+  const asgOf = (p: Period) => assignments.filter((a) => p.months.includes(a.month));
 
-  // Asistencia del equipo en los 3 meses cerrados anteriores (80% si no hay datos)
+  // Asistencia del equipo en los 3 meses cerrados anteriores (80% si no hay datos):
+  // los anteriores al mes en curso si el período lo incluye; si no, al último mes del período
   const teamRate = (mo: string) => {
     const prevMs = [1, 2, 3].flatMap((k) => ofMonth(addMonths(mo, -k)));
     return asist(count(prevMs)) ?? 0.8;
   };
-  const rate = teamRate(month);
+  const rate = teamRate(isCurrent ? curMonth : period.last);
   const proj = (c: Counts) => Math.round(c.realizadas + c.pendientes * rate);
 
-  const metaClienteOf = (mo: string) => {
+  const metaClienteOf = (p: Period) => {
     const map = new Map<string, number>();
-    for (const a of asgOf(mo)) map.set(a.cliente, (map.get(a.cliente) ?? 0) + a.metaCliente);
+    for (const a of asgOf(p)) map.set(a.cliente, (map.get(a.cliente) ?? 0) + a.metaCliente);
     return map;
   };
-  const metaSdrOf = (mo: string) => {
+  const metaSdrOf = (p: Period) => {
     const map = new Map<string, { meta: number; clientes: Set<string> }>();
-    for (const a of asgOf(mo)) for (const [k, n] of Object.entries(a.sdr)) {
+    for (const a of asgOf(p)) for (const [k, n] of Object.entries(a.sdr)) {
       const e = map.get(k) ?? { meta: 0, clientes: new Set<string>() };
       e.meta += n; e.clientes.add(a.cliente); map.set(k, e);
     }
     return map;
   };
-  const cumplOf = (mo: string, cliente: string): number | null => {
-    const meta = metaClienteOf(mo).get(cliente) ?? 0;
+  const cumplOf = (p: Period, cliente: string): number | null => {
+    const meta = metaClienteOf(p).get(cliente) ?? 0;
     if (!meta) return null;
-    return ofMonth(mo).filter((m) => m.cliente === cliente && m.estado === "realizada").length / meta;
+    return ofPeriod(p).filter((m) => m.cliente === cliente && m.estado === "realizada").length / meta;
   };
 
-  const ms = ofMonth(month);
+  const ms = ofPeriod(period);
   const tot = count(ms);
-  const metaCli = metaClienteOf(month);
+  const metaCli = metaClienteOf(period);
   const metaTotal = [...metaCli.values()].reduce((a, b) => a + b, 0);
-  const metaSdr = metaSdrOf(month);
+  const metaSdr = metaSdrOf(period);
   const sdrConMeta = [...metaSdr.values()].filter((e) => e.meta > 0).length;
+  // SDR-mes con meta (para «realizadas por SDR al mes» en trimestre / año)
+  const sdrMeses = period.months.reduce((acc, mo) => acc + [...metaSdrOf(periodOf(mo)!).values()].filter((e) => e.meta > 0).length, 0);
   const proyeccion = proj(tot);
 
-  // Comparación: mes en curso → mes anterior hasta el mismo día; mes cerrado → completo
-  const prevMonth = addMonths(month, -1);
-  const day = Number(today.slice(8, 10));
-  const prevMs = ofMonth(prevMonth).filter((m) => !isCurrent || Number(m.fR.slice(8, 10)) <= day);
+  // Comparación: período en curso → período anterior hasta la misma fecha; cerrado → completo
+  const prevP = shiftPeriod(period, -1);
+  const prevCutoff = shiftDateMonths(today, -period.months.length);
+  const prevMs = ofPeriod(prevP).filter((m) => !isCurrent || m.fR <= prevCutoff);
   const prevC = count(prevMs);
 
   // ---------- clientes ----------
@@ -271,8 +338,8 @@ export function buildDashboard(inp: BuildInput) {
     const meta = metaCli.get(cliente) ?? 0;
     const p = proj(c);
     const f = allo?.byClient[cliente];
-    const prev1 = cumplOf(addMonths(month, -1), cliente);
-    const prev2 = cumplOf(addMonths(month, -2), cliente);
+    const prev1 = cumplOf(prevP, cliente);
+    const prev2 = cumplOf(shiftPeriod(period, -2), cliente);
     return {
       cliente, estado: clientEstado(meta, p), meta, realizadas: c.realizadas, pendientes: c.pendientes, proyeccion: p,
       pctProy: ratio(p, meta), faltan: Math.max(0, meta - c.realizadas), asistencia: asist(c),
@@ -319,7 +386,7 @@ export function buildDashboard(inp: BuildInput) {
   for (const s of sdrs) {
     const mine = ms.filter((m) => m.sdr === s.key);
     const metaPorCliente = new Map<string, number>();
-    for (const a of asgOf(month)) if (a.sdr[s.key]) metaPorCliente.set(a.cliente, (metaPorCliente.get(a.cliente) ?? 0) + a.sdr[s.key]);
+    for (const a of asgOf(period)) if (a.sdr[s.key]) metaPorCliente.set(a.cliente, (metaPorCliente.get(a.cliente) ?? 0) + a.sdr[s.key]);
     const clis = new Set<string>([...metaPorCliente.keys(), ...mine.map((m) => m.cliente)]);
     const porCliente = [...clis].map((cliente) => {
       const c = count(mine.filter((m) => m.cliente === cliente));
@@ -333,7 +400,7 @@ export function buildDashboard(inp: BuildInput) {
     }).sort((a, b) => b.meta - a.meta || b.realizadas - a.realizadas);
     const evolucion: { month: string; realizadas: number; meta: number }[] = [];
     for (let mo = "2026-01"; mo <= curMonth; mo = addMonths(mo, 1)) {
-      const meta = asgOf(mo).reduce((acc, a) => acc + (a.sdr[s.key] ?? 0), 0);
+      const meta = asgOf(periodOf(mo)!).reduce((acc, a) => acc + (a.sdr[s.key] ?? 0), 0);
       const realizadas = ofMonth(mo).filter((m) => m.sdr === s.key && m.estado === "realizada").length;
       if (meta || realizadas) evolucion.push({ month: mo, realizadas, meta });
     }
@@ -344,7 +411,7 @@ export function buildDashboard(inp: BuildInput) {
       agendadas: c.agendadas, noshow: c.noshow, reagendar: c.reagendar, conResultado: c.conResultado,
       pctResultado: ratio(c.conResultado, c.realizadas), tasaOportunidad: ratio(c.oportunidades, c.conResultado),
       realizadasPrev: prevMine.filter((m) => m.estado === "realizada").length, asistenciaPrev: asist(count(prevMine)),
-      agendadasEnElMes: meetings.filter((m) => m.sdr === s.key && m.fAg && monthOf(m.fAg) === month).length,
+      agendadasEnElMes: meetings.filter((m) => m.sdr === s.key && m.fAg && period.months.includes(monthOf(m.fAg))).length,
       porCliente, evolucion,
       porActualizar: mine.filter((m) => m.estado === "pendiente" && m.fR < today).sort((a, b) => a.fR.localeCompare(b.fR)).map(brief),
       proximas: mine.filter((m) => m.estado === "pendiente" && m.fR >= today).sort((a, b) => a.fR.localeCompare(b.fR)).map(brief),
@@ -355,7 +422,7 @@ export function buildDashboard(inp: BuildInput) {
   const evolution: MonthPoint[] = [];
   for (let mo = "2026-01"; mo <= curMonth; mo = addMonths(mo, 1)) {
     const c = count(ofMonth(mo));
-    const meta = [...metaClienteOf(mo).values()].reduce((a, b) => a + b, 0);
+    const meta = [...metaClienteOf(periodOf(mo)!).values()].reduce((a, b) => a + b, 0);
     evolution.push({
       month: mo, realizadas: c.realizadas, meta, cumplimiento: ratio(c.realizadas, meta), asistencia: asist(c),
       pctResultado: ratio(c.conResultado, c.realizadas), tasaOportunidad: ratio(c.oportunidades, c.conResultado),
@@ -376,14 +443,14 @@ export function buildDashboard(inp: BuildInput) {
   const pasadasSinEstado = porActualizar.length;
 
   return {
-    month, today, isCurrent, teamRate: rate,
+    month, period, today, isCurrent, teamRate: rate, progress: isCurrent ? periodProgress(period, today) : 1,
     kpis: {
       agendadas: tot.agendadas, realizadas: tot.realizadas, metaCliente: metaTotal, cumplimiento: ratio(tot.realizadas, metaTotal),
-      realizadasPrev: prevC.realizadas, prevLabel: isCurrent ? `${prevMonth} al día ${day}` : prevMonth,
+      realizadasPrev: prevC.realizadas, prevKey: prevP.key, prevCutoff: isCurrent ? prevCutoff : null,
       proyeccion, pctProyeccion: ratio(proyeccion, metaTotal), faltanProy: Math.max(0, metaTotal - proyeccion),
       pendientes: tot.pendientes, noshow: tot.noshow, reagendar: tot.reagendar,
       asistencia: asist(tot), asistenciaPrev: asist(prevC),
-      sdrConMeta, realizadasPorSdr: sdrConMeta ? tot.realizadas / sdrConMeta : null,
+      sdrConMeta, sdrMeses, realizadasPorSdr: sdrMeses ? tot.realizadas / sdrMeses : null,
       pctResultado: ratio(tot.conResultado, tot.realizadas), pctResultadoPrev: ratio(prevC.conResultado, prevC.realizadas),
       tasaOportunidad: ratio(tot.oportunidades, tot.conResultado), tasaOportunidadPrev: ratio(prevC.oportunidades, prevC.conResultado),
       oportunidades: tot.oportunidades, exploratorias: tot.exploratorias, noCalifica: tot.noCalifica,
@@ -394,14 +461,14 @@ export function buildDashboard(inp: BuildInput) {
     },
     clients, sdrs, sdrDetail, evolution, canales, porActualizar,
     calls: allo ? { total: allo.total, weekly: allo.weekly, errors: allo.errors } : null,
-    prospeccion: inp.plans ? buildProspeccion(inp.plans, month, today, inp.prospectoras, ms) : null,
+    prospeccion: inp.plans ? buildProspeccion(inp.plans, period.months, today, inp.prospectoras, ms) : null,
   };
 }
 
 // ---------- prospección (Centro de prospección, colección plan) ----------
-export function buildProspeccion(plans: PlanDoc[], month: string, today: string, names: Record<string, string>, monthMeetings: Meeting[]) {
+export function buildProspeccion(plans: PlanDoc[], months: string[], today: string, names: Record<string, string>, monthMeetings: Meeting[]) {
   const um = newUnmatched();
-  const ofMonth = plans.filter((p) => monthOf(p.semana) === month);
+  const ofMonth = plans.filter((p) => months.includes(monthOf(p.semana)));
   // Semana cerrada: entregada, sin gestión o cuya semana (lun–dom) ya terminó
   const closed = (p: PlanDoc) => p.estado === "entregada" || p.estado === "sin_gestion" || addDays(p.semana, 7) <= today;
   const done = (p: PlanDoc) => (p.estado === "entregada" ? p.empresas : p.avance) || 0;
@@ -456,7 +523,8 @@ export function summarySentence(d: Dashboard, fmtDate: (iso: string) => string):
   const k = d.kpis;
   const n = (x: number) => x.toLocaleString("es-CL");
   const pct = (x: number | null) => (x === null ? "—" : `${Math.round(x * 100)}%`);
-  if (!k.metaCliente) return `${d.isCurrent ? "Van" : "Hubo"} ${n(k.realizadas)} reuniones realizadas; el mes no tiene metas cargadas en «Asignación».`;
+  const W = periodWords(d.period.kind);
+  if (!k.metaCliente) return `${d.isCurrent ? "Van" : "Hubo"} ${n(k.realizadas)} reuniones realizadas; ${W.el} no tiene metas cargadas en «Asignación».`;
   if (d.isCurrent)
     return `Al ${fmtDate(d.today)} van ${n(k.realizadas)} reuniones realizadas de ${n(k.metaCliente)} comprometidas (${pct(k.cumplimiento)}). ` +
       `Con las ${n(k.pendientes)} agendadas que faltan se proyectan ${n(k.proyeccion)} al cierre (${pct(k.pctProyeccion)}) ` +
@@ -479,6 +547,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
   const pct = (x: number | null) => (x === null ? "—" : `${Math.round(x * 100)}%`);
   const list = (xs: string[], max = 5) => (xs.length > max ? `${xs.slice(0, max).join(", ")} y ${xs.length - max} más` : xs.join(", "));
   const fecha = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  const W = periodWords(d.period.kind);
   const nf = (x: number | null | undefined) => (x === null || x === undefined ? "—" : Math.round(x).toLocaleString("es-CL"));
   const conMeta = d.clients.filter((c) => c.meta > 0);
   const tablaClientes = (cs: ClientRow[]): RecTabla => ({
@@ -496,21 +565,21 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
       tabla: { cols: ["Fecha de la reunión", "Cliente", "SDR", "Empresa"], rows: (d.porActualizar ?? []).map((m) => [fecha(m.fecha), m.cliente, m.sdr || "—", m.empresa || "—"]) },
     });
 
-  // 2. Alerta de fuga: dos meses cerrados bajo el 80%
+  // 2. Alerta de fuga: los dos períodos cerrados anteriores bajo el 80%
   const fugas = conMeta.filter((c) => c.fuga);
   if (fugas.length)
     out.push({
       nivel: "alta", area: "Clientes",
-      titulo: `${fugas.length} ${fugas.length === 1 ? "cliente lleva" : "clientes llevan"} dos meses seguidos bajo el 80%`,
+      titulo: `${fugas.length} ${fugas.length === 1 ? "cliente lleva" : "clientes llevan"} dos ${W.plural} seguidos bajo el 80%`,
       detalle: list(fugas.map((c) => c.cliente)),
       accion: "Agendar conversación del KAM con cada cliente y un plan de recuperación (ICP, base de cuentas, SDR asignados).",
       tabla: {
-        cols: ["Cliente", "Cumplimiento mes anterior", "Meta este mes", "Realizadas", "Proyección", "% proyectado"],
+        cols: ["Cliente", `Cumplimiento ${W.anterior}`, `Meta ${W.este}`, "Realizadas", "Proyección", "% proyectado"],
         rows: fugas.map((c) => [c.cliente, pct(c.cumplAnterior), c.meta, c.realizadas, c.proyeccion, pct(c.pctProy)]),
       },
     });
 
-  // 3. Clientes en riesgo este mes (los que más faltan primero)
+  // 3. Clientes en riesgo en el período (los que más faltan primero)
   const riesgo = conMeta.filter((c) => c.estado === "En riesgo" && !c.fuga).sort((a, b) => b.faltan - a.faltan);
   if (riesgo.length)
     out.push({
@@ -555,7 +624,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
     out.push({
       nivel: k.asistencia < 0.7 ? "alta" : "media", area: "Asistencia",
       titulo: `Asistencia de ${pct(k.asistencia)} (${k.noshow} no show y ${k.reagendar} por reagendar)`,
-      detalle: k.asistenciaPrev !== null ? `El mes anterior a la misma fecha fue ${pct(k.asistenciaPrev)}.` : "",
+      detalle: k.asistenciaPrev !== null ? `El ${W.anterior}${d.isCurrent ? " a la misma fecha" : ""} fue ${pct(k.asistenciaPrev)}.` : "",
       accion: "Reforzar la reconfirmación el día hábil anterior y rescatar los no show con nueva fecha.",
       tabla: {
         cols: ["Cliente", "Realizadas", "Asistencia"],
@@ -565,8 +634,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
     });
 
   // 8. SDR atrasados contra su meta
-  const day = Number(d.today.slice(8, 10));
-  const avance = d.isCurrent ? Math.min(1, day / daysInMonth(d.month)) : 1;
+  const avance = d.progress;
   const sdrAtras = d.sdrs.filter((s) => s.meta >= 3 && s.proyeccion / s.meta < 0.7).sort((a, b) => a.proyeccion / a.meta - b.proyeccion / b.meta);
   if (sdrAtras.length)
     out.push({
@@ -582,8 +650,8 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
   if (k.realizadasPorSdr !== null && k.realizadasPorSdr < 20 * avance * 0.8)
     out.push({
       nivel: "baja", area: "SDR",
-      titulo: `${k.realizadasPorSdr.toFixed(1).replace(".", ",")} realizadas por SDR (esperado a la fecha: ${Math.round(20 * avance)})`,
-      detalle: `${k.sdrConMeta} SDR con meta este mes; la meta es 20 realizadas por SDR al cierre.`,
+      titulo: `${k.realizadasPorSdr.toFixed(1).replace(".", ",")} realizadas por SDR al mes (esperado a la fecha: ${Math.round(20 * avance)})`,
+      detalle: `${k.sdrConMeta} SDR con meta ${W.este}; la meta es 20 realizadas por SDR al mes.`,
       accion: "Mirar el ranking de SDR para ver quién está bajo el promedio.",
       tabla: {
         cols: ["SDR", "Meta", "Realizadas", "Esperado a la fecha"],
@@ -614,7 +682,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
       });
   }
 
-  // 10. Clientes con meta y sin reuniones por realizar en el mes en curso
+  // 10. Clientes con meta y sin reuniones por realizar en el período en curso
   if (d.isCurrent) {
     const sinAgenda = conMeta.filter((c) => c.pendientes === 0 && c.realizadas < c.meta);
     if (sinAgenda.length)
@@ -622,7 +690,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
         nivel: "media", area: "Clientes",
         titulo: "Clientes con meta pendiente y sin reuniones agendadas por realizar",
         detalle: list(sinAgenda.map((c) => `${c.cliente} (${c.realizadas}/${c.meta})`)),
-        accion: "Asegurar agenda para las próximas semanas antes del cierre del mes.",
+        accion: `Asegurar agenda para las próximas semanas antes del cierre ${W.del}.`,
         tabla: tablaClientes(sinAgenda),
       });
   }
@@ -633,7 +701,7 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
 
 // ---------- vista por SDR: solo sus números ----------
 export type SdrView = {
-  month: string; today: string; isCurrent: boolean; teamRate: number;
+  month: string; period: Period; today: string; isCurrent: boolean; teamRate: number; progress: number;
   sdr: SdrRow; detail: SdrDetail;
   equipo: { realizadasPorSdr: number | null; asistencia: number | null; pctResultado: number | null; llamadasPorRealizada: number | null };
 };
@@ -643,7 +711,7 @@ export function sdrView(d: Dashboard, key: string): SdrView | null {
   if (!sdr || !detail) return null;
   const conLlamadas = d.sdrs.filter((s) => s.llamadas && s.realizadas);
   return {
-    month: d.month, today: d.today, isCurrent: d.isCurrent, teamRate: d.teamRate, sdr, detail,
+    month: d.month, period: d.period, today: d.today, isCurrent: d.isCurrent, teamRate: d.teamRate, progress: d.progress, sdr, detail,
     equipo: {
       realizadasPorSdr: d.kpis.realizadasPorSdr, asistencia: d.kpis.asistencia, pctResultado: d.kpis.pctResultado,
       llamadasPorRealizada: conLlamadas.length
@@ -679,7 +747,7 @@ export function sdrRecomendaciones(v: SdrView): Recomendacion[] {
     });
   if (v.isCurrent && sdr.meta > 0 && dt.proximas.length === 0 && sdr.realizadas < sdr.meta)
     out.push({
-      nivel: "alta", area: "Agenda", titulo: "No tienes reuniones agendadas por realizar este mes",
+      nivel: "alta", area: "Agenda", titulo: `No tienes reuniones agendadas por realizar ${periodWords(v.period?.kind ?? "mes").este}`,
       detalle: `Llevas ${sdr.realizadas} de ${sdr.meta}.`, accion: "Enfócate en agendar para las próximas semanas.",
     });
   if (sdr.asistencia !== null && sdr.asistencia < 0.8 && sdr.realizadas + dt.noshow + dt.reagendar >= 4)
