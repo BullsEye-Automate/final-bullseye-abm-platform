@@ -54,6 +54,7 @@ export type CargaContact = {
   companyId: string | null; companyStatus: string | null; // "Status de la asignación - <cliente>" de la empresa asociada
   returned: string | null;   // devuelto por el SDR: "Sin información de contacto" / "No fit" (La Biblia)
   noAttempt: boolean;        // devuelto sin ninguna actividad de venta registrada (llamada, correo…)
+  prospectora: string | null; // propiedad «Prospectora» de HubSpot (quien cargó el contacto)
 };
 export type CompanyStatusCount = { status: string; companies: number };
 export type CargaLoad = {
@@ -71,6 +72,8 @@ export type CargaReport = {
   hasIcp: boolean; statusProp: string | null; companyStatusProp: string | null; phoneProps: string[];
   totals: CargaLoad;
   loads: CargaLoad[];
+  // Por prospectora (dic-2026: reemplaza «Efectividad de prospección», que calculaba lo mismo con una tarea semanal)
+  byProspectora: (CargaLoad & { name: string })[];
   contacts: CargaContact[];
   history: { contacts: number; meetings: number; rate: number; segments: { key: string; label: string; n: number; meetings: number; rate: number }[] };
   phoneSources: { label: string; contacts: number }[];
@@ -98,7 +101,7 @@ const SEG_LABEL: Record<string, string> = {
 export async function getCargaReport(clientId: string, days: number, fresh = false): Promise<CargaReport> {
   const to = new Date();
   const from = new Date(to.getTime() - days * 86400_000);
-  const key = `calidad_carga:v3:${clientId}:${days}:${chileDay(to.toISOString())}`;
+  const key = `calidad_carga:v4:${clientId}:${days}:${chileDay(to.toISOString())}`;
   if (!fresh) {
     const hit = await readMonthCache<CargaReport>(key);
     if (hit && Date.now() - new Date(hit.generatedAt).getTime() < CACHE_MS) return hit;
@@ -126,6 +129,9 @@ async function buildReport(clientId: string, from: Date, to: Date): Promise<Carg
   const contactsCat = catalog.contacts ?? [];
   const has = (n: string) => contactsCat.some((p) => p.name === n);
   const phoneProps = PHONE_PROPS.filter((p) => has(p.name));
+  // «Prospectora» (quien cargó el contacto; la usaba Efectividad de prospección)
+  const prospProp = contactsCat.find((p) => p.name === "prospectora" || /^prospectora$/i.test(p.label ?? "")) ?? null;
+  const prospLabel = new Map((prospProp?.options ?? []).map((o) => [o.value, o.label]));
 
   // Contactos del cliente: en el HubSpot de BullsEye, "Cliente BullsEye" = el
   // cliente (o, si no calza, los que tienen su status de asignación); en el
@@ -147,6 +153,7 @@ async function buildReport(clientId: string, from: Date, to: Date): Promise<Carg
   const props = Array.from(new Set([
     "firstname", "lastname", "jobtitle", "company", "email", "hs_linkedin_url", "associatedcompanyid", "createdate",
     ...phoneProps.map((p) => p.name), ...[...EXTRA_EMAIL, ...EXTRA_LINKEDIN].filter(has), ...(statusProp ? [statusProp] : []), ...(has("num_contacted_notes") ? ["num_contacted_notes"] : []),
+    ...(prospProp ? [prospProp.name] : []),
   ]));
   const range = (a: Date, b: Date) => [{ filters: [...base, { propertyName: "createdate", operator: "BETWEEN", value: String(a.getTime()), highValue: String(b.getTime()) }] }];
   const histTo = new Date(to.getTime() - HISTORY_TO_DAYS * 86400_000);
@@ -202,6 +209,7 @@ async function buildReport(clientId: string, from: Date, to: Date): Promise<Carg
       returned: returnedOf(status),
       // "Número de actividades de venta" de HubSpot (llamadas, correos…) en 0
       noAttempt: !!returnedOf(status) && !(Number(p.num_contacted_notes) > 0),
+      prospectora: prospProp && p[prospProp.name] ? prospLabel.get(p[prospProp.name]!) ?? p[prospProp.name] : null,
     };
   };
   // Puntaje de calidad (0–100): fit 35, teléfono 30, correo 15, LinkedIn 10, empresa 10
@@ -258,6 +266,10 @@ async function buildReport(clientId: string, from: Date, to: Date): Promise<Carg
   const byDay = new Map<string, CargaContact[]>();
   for (const c of contacts) byDay.set(c.day, [...(byDay.get(c.day) ?? []), c]);
   const loads = Array.from(byDay.entries()).sort((a, b) => b[0].localeCompare(a[0])).map(([d, A]) => agg(A, d));
+  const byProsp = new Map<string, CargaContact[]>();
+  for (const c of contacts) { const k = c.prospectora ?? "Sin prospectora"; byProsp.set(k, [...(byProsp.get(k) ?? []), c]); }
+  const byProspectora = Array.from(byProsp.entries()).map(([name, A]) => ({ name, ...agg(A, "total") }))
+    .sort((a, b) => (a.name === "Sin prospectora" ? 1 : b.name === "Sin prospectora" ? -1 : b.contacts - a.contacts));
   const srcCount = new Map<string, number>();
   for (const c of contacts) for (const s of c.phoneSources) srcCount.set(s, (srcCount.get(s) ?? 0) + 1);
 
@@ -265,7 +277,7 @@ async function buildReport(clientId: string, from: Date, to: Date): Promise<Carg
     client: { id: client.id, name: client.name },
     from: from.toISOString(), to: to.toISOString(), generatedAt: new Date().toISOString(),
     hasIcp, companyStatusProp: coStatusProp ? P.companyStatus.propLabel ?? coStatusProp : null, statusProp: statusProp ? P.contactStatus.propLabel ?? statusProp : null, phoneProps: phoneProps.map((p) => p.label),
-    totals: agg(contacts, "total"), loads, contacts,
+    totals: agg(contacts, "total"), loads, byProspectora, contacts,
     history: {
       contacts: H.length, meetings: H.filter((c) => c.meeting).length, rate: overall,
       segments: Array.from(segStats.entries()).map(([k, s]) => ({ key: k, label: SEG_LABEL[k] ?? k, n: s.n, meetings: s.m, rate: s.n ? s.m / s.n : 0 }))

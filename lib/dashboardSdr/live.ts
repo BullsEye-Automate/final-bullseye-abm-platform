@@ -166,3 +166,60 @@ export async function liveContacts(accts: SdrSlice["accts"], wanted: Record<stri
   }
   return out;
 }
+
+// ── Status en vivo de los contactos del informe (2-dic-2026, pedido de
+// BullsEye: en Noventiq Angelo Rivera salía «No Contestó» y en HubSpot su
+// «Asignación BullsEye por llamar - Noventiq» decía «Por llamar»). El status de
+// cada contacto es SOLO la propiedad de asignación del cliente que se trabaja
+// (la de su cuenta en HubSpot), leída en el momento; nunca uno inferido por
+// actividad ni el de otro cliente. Vacía = «Por gestionar». Si en un cliente
+// no se encuentra la propiedad o HubSpot falla, ese cliente queda con el
+// status del informe de Pulso y se avisa.
+export type LiveContactStatusResponse = { at: string; statuses: Record<string, Record<string, string>>; errors: Record<string, string> };
+const MAX_LIVE_STATUS = 4000;
+
+export async function liveContactStatuses(accts: SdrSlice["accts"], contacts: Pick<SdrContact, "c" | "hs">[]): Promise<LiveContactStatusResponse> {
+  const cfg = await loadRadarConfig();
+  const ctCanon = new Map(CT_ORDER.map((o) => [canon(o), o]));
+  for (const [from, to] of Object.entries(cfg.contactAliases ?? {})) ctCanon.set(canon(from), to);
+  const db = supabaseAdmin();
+  const ids = Array.from(new Set(Object.values(accts).map((a) => a.id)));
+  const { data: rows } = await db.from("clients").select("id, name").in("id", ids);
+  const nameOf = new Map((rows ?? []).map((r: { id: string; name: string }) => [r.id, r.name]));
+  const byClient = new Map<string, Set<string>>();
+  let n = 0;
+  for (const k of contacts) {
+    if (!accts[k.c] || !/^\d+$/.test(k.hs) || n >= MAX_LIVE_STATUS) continue;
+    const s = byClient.get(k.c) ?? new Set<string>();
+    if (!s.has(k.hs)) { s.add(k.hs); n++; }
+    byClient.set(k.c, s);
+  }
+  const out: LiveContactStatusResponse = { at: new Date().toISOString(), statuses: {}, errors: {} };
+  for (const [client, hsIds] of byClient) {
+    const a = accts[client];
+    try {
+      const name = nameOf.get(a.id) ?? client;
+      const settings = await loadClientSettings(a.id);
+      if (universeMode(settings, name) === "client") continue; // status por ciclo de vida: manda Pulso
+      const token = await hubspotTokenFor(a.id, settings.hubspot_source);
+      const { catalog } = await loadPropertyCatalog(token);
+      const mapping = a.sub ? subMapping(cfg, settings, a.sub) : effectiveProperties(cfg, settings);
+      const P = Object.fromEntries(detectProperties(mapping, catalog, a.sub || name).map((d) => [d.key, d]));
+      const statusProp = P.contactStatus?.property ?? null;
+      if (!statusProp) { out.errors[client] = "No se encontró «Asignación BullsEye por llamar» de este cliente en HubSpot."; continue; }
+      const stLabel = labeler(P.contactStatus);
+      const raw = await batchRead("contacts", Array.from(hsIds), [statusProp], token);
+      const map: Record<string, string> = {};
+      for (const r of raw) {
+        const label = (stLabel(r.properties[statusProp]) ?? "").trim();
+        const st = label ? (ctCanon.get(canon(label)) ?? label) : "Por gestionar";
+        if (st === EXCLUDE) continue;
+        map[r.id] = st;
+      }
+      out.statuses[client] = map;
+    } catch (e) {
+      out.errors[client] = (e as Error).message || "Error leyendo HubSpot";
+    }
+  }
+  return out;
+}

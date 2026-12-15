@@ -18,3 +18,20 @@ export function actiClientRoute(pathname: string): ActiRouteDecision {
   if (pathname.startsWith("/api/")) return "forbid";
   return "redirect"; // cualquier página (incluido /portal) → /acti
 }
+
+// ── Administrador ACTI (app_metadata.role = "acti_admin") ─────────────────
+// Usuarios del gremio: solo /acti-gremio y sus APIs, más la gestión de
+// eventos (decisión de BullsEye: los administradores ACTI cargan eventos).
+
+export const ACTI_ADMIN_ROLE = "acti_admin";
+
+const ACTI_ADMIN_APIS = ["/api/acti-gremio", "/api/acti-equipo/eventos"];
+
+export const isActiAdminRoute = (pathname: string) => under(pathname, "/acti-gremio");
+
+export function actiAdminRoute(pathname: string): ActiRouteDecision {
+  if (isActiAdminRoute(pathname)) return "allow";
+  if (ACTI_ADMIN_APIS.some((p) => under(pathname, p))) return "allow";
+  if (pathname.startsWith("/api/")) return "forbid";
+  return "redirect"; // cualquier otra página → /acti-gremio
+}

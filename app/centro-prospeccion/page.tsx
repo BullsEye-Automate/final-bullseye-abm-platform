@@ -8,7 +8,7 @@ import { CENTRO_MARKUP } from "@/components/centroProspeccion/legacy/markup";
 import { createPortalClaude } from "@/components/centroProspeccion/portalClaude";
 import { loadCentroLibs } from "@/components/centroProspeccion/loadLibs";
 import { startPortalEnhancer } from "@/components/centroProspeccion/portalEnhancer";
-import { CentroTabBar, CentroTabPanel, isCentroTab, type CentroTab } from "@/components/centroProspeccion/CentroTabs";
+import { CentroTabBar, CentroTabPanel, resolveCentroTab, type CentroTab, type ContactosSub } from "@/components/centroProspeccion/CentroTabs";
 import { useClient } from "@/lib/clientContext";
 
 // Centro de prospección (Prospección → Centro de prospección): el antiguo
@@ -26,27 +26,31 @@ import { useClient } from "@/lib/clientContext";
 // botones del Centro (portalSections.ts) cambian de pestaña con el cliente
 // ya elegido (evento "cp:go").
 
-const PATH_TAB: Record<string, CentroTab> = {
-  "/empresas": "empresas", "/contactos": "contactos", "/busqueda-manual": "busqueda", "/dashboard": "dashboard", "/analisis/calidad-carga": "calidad",
+const PATH_TAB: Record<string, string> = {
+  "/empresas": "empresas", "/contactos": "contactos", "/busqueda-manual": "busqueda", "/dashboard": "inicio", "/analisis/calidad-carga": "calidad",
 };
 
 export default function CentroProspeccionPage() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<CentroTab>("centro");
+  // Abre en Inicio (dic-2026); con #vista del Centro (links antiguos) abre «Plan y solicitudes»
+  const [tab, setTab] = useState<CentroTab>("inicio");
+  const [sub, setSub] = useState<ContactosSub>("ia");
   const { clients, setCurrentClient } = useClient();
 
   // Pestaña inicial desde ?tab= y la URL al día al cambiar (se conserva el #vista del Centro)
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get("tab");
-    if (isCentroTab(t)) setTab(t);
+    const r = resolveCentroTab(new URLSearchParams(window.location.search).get("tab"));
+    if (r) { setTab(r.tab); if (r.sub) setSub(r.sub); }
+    else if (window.location.hash.length > 1) setTab("centro");
   }, []);
-  const changeTab = (t: CentroTab) => {
+  const changeTab = (t: CentroTab, s?: ContactosSub) => {
     setTab(t);
+    if (s) setSub(s);
     try {
       const u = new URL(window.location.href);
-      if (t === "centro") u.searchParams.delete("tab"); else u.searchParams.set("tab", t);
+      if (t === "inicio") u.searchParams.delete("tab"); else u.searchParams.set("tab", t);
       window.history.replaceState(window.history.state, "", u.toString());
     } catch { /* nada */ }
     window.scrollTo({ top: 0 });
@@ -56,12 +60,12 @@ export default function CentroProspeccionPage() {
   useEffect(() => {
     const onGo = (e: Event) => {
       const d = (e as CustomEvent<{ path: string; clientId?: string; handled?: boolean }>).detail;
-      const t = PATH_TAB[d?.path ?? ""];
-      if (!t) return;
+      const r = resolveCentroTab(PATH_TAB[d?.path ?? ""] ?? null);
+      if (!r) return;
       d.handled = true;
       const c = d.clientId ? clients.find((x) => x.id === d.clientId) : null;
       if (c) setCurrentClient(c);
-      changeTab(t);
+      changeTab(r.tab, r.sub);
     };
     window.addEventListener("cp:go", onGo);
     return () => window.removeEventListener("cp:go", onGo);
@@ -118,7 +122,10 @@ export default function CentroProspeccionPage() {
         </div>
       )}
       <CentroTabBar tab={tab} onChange={changeTab} />
-      {tab !== "centro" && <CentroTabPanel tab={tab} />}
+      {tab !== "centro" && (
+        <CentroTabPanel tab={tab} sub={sub} onSub={(s) => setSub(s)} onGo={(t) => changeTab(t)}
+          onLegacyView={(view) => { changeTab("centro"); setTimeout(() => document.dispatchEvent(new CustomEvent("cp:view", { detail: { view } })), 0); }} />
+      )}
       <div ref={rootRef} className="cp-root" style={tab === "centro" ? undefined : { display: "none" }} />
     </>
   );

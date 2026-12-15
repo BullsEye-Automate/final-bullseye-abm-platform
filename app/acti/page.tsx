@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getActiSession } from "@/lib/acti/server";
 import { loadActiHome, type ActiHome } from "@/lib/acti/home";
+import { nextEventForMember } from "@/lib/acti/events";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,11 @@ const TRIAL_REASON: Record<string, string> = {
 export default async function ActiHomePage() {
   const s = await getActiSession();
   if (!s) redirect("/login");
-  const home = await loadActiHome(supabaseAdmin(), s.user.clientId, s.member, s.plan, s.config);
+  const db = supabaseAdmin();
+  const [home, nextEvent] = await Promise.all([
+    loadActiHome(db, s.user.clientId, s.member, s.plan, s.config),
+    nextEventForMember(db, s.user.clientId).catch(() => null),
+  ]);
   const firstName = s.user.fullName?.split(/\s+/)[0];
 
   return (
@@ -95,8 +100,26 @@ export default async function ActiHomePage() {
         </section>
 
         <section className="acti-card">
-          <h2>Próximo evento ACTI</h2>
-          <div className="acti-empty">El calendario de eventos y networking de ACTI llega pronto.</div>
+          <div className="acti-between" style={{ marginBottom: 8 }}>
+            <h2 style={{ margin: 0 }}>Próximo evento ACTI</h2>
+            <Link href="/acti/eventos" className="acti-tiny acti-muted">Ver todos</Link>
+          </div>
+          {nextEvent ? (
+            <div className="acti-stack" style={{ gap: 6 }}>
+              <h3 style={{ margin: 0 }}>{nextEvent.title}</h3>
+              <div className="acti-small acti-muted">
+                {new Date(nextEvent.starts_at).toLocaleString("es-CL", { timeZone: "America/Santiago", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
+                {nextEvent.location ? ` · ${nextEvent.location}` : ""}
+              </div>
+              {nextEvent.summary && <p className="acti-small" style={{ margin: 0 }}>{nextEvent.summary}</p>}
+              <div className="acti-between">
+                {nextEvent.myRegistration?.status === "inscrito" ? <span className="acti-tag ok">Inscrito</span> : <span className="acti-tiny acti-muted">{nextEvent.attendees} inscritos{nextEvent.has_matchmaking ? " · Ronda de negocios" : ""}</span>}
+                <Link href="/acti/eventos" className="acti-btn sm">{nextEvent.myRegistration?.status === "inscrito" ? "Ver evento" : "Inscribirme"}</Link>
+              </div>
+            </div>
+          ) : (
+            <div className="acti-empty">Pronto publicaremos los próximos eventos de ACTI.</div>
+          )}
         </section>
 
         <section className="acti-card">

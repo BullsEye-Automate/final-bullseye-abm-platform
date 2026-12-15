@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { currentUserEmail } from "@/lib/academiaSdr/server/client";
 import { loadSdrDashboard } from "@/lib/dashboardSdr/server";
-import { liveCompanies, liveContacts } from "@/lib/dashboardSdr/live";
+import { liveCompanies, liveContactStatuses, liveContacts } from "@/lib/dashboardSdr/live";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -16,6 +16,8 @@ export async function GET(req: NextRequest) {
     if (!sdr) return NextResponse.json({ error: "Falta sdr" }, { status: 400 });
     const slice = (await loadSdrDashboard({ sdr, email })).sdr;
     if (!slice) return NextResponse.json({ error: "SDR sin cartera" }, { status: 404 });
+    // ?contactos=status → status de asignación de cada contacto del informe, en vivo
+    if (req.nextUrl.searchParams.get("contactos") === "status") return NextResponse.json(await liveContactStatuses(slice.accts ?? {}, slice.contacts ?? []));
     return NextResponse.json(await liveCompanies(slice.key, slice.accts ?? {}));
   } catch (err) {
     console.error("Error en /api/sdr/dashboard/vivo:", err);

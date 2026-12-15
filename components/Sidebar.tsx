@@ -30,13 +30,16 @@ import { IconUserPlus,
   IconRoad,
   IconCalendarPlus,
   IconReceipt,
+  IconRobot,
 } from "@tabler/icons-react";
 import { useClient, ALL_CLIENTS } from "@/lib/clientContext";
 import { useGeneration } from "@/lib/generationContext";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
-// gate: el ítem solo se muestra si /api/finanzas/reuniones?check=1 lo permite
-type Item = { href: string; label: string; icon: any; disabled?: boolean; also?: string[]; gate?: "finanzas" };
+// gate: el ítem solo se muestra si /api/finanzas/reuniones?check=1 (finanzas)
+// o /api/sdr-ia?check=1 (laboratorio privado) lo permite
+type Gate = "finanzas" | "sdrIa";
+type Item = { href: string; label: string; icon: any; disabled?: boolean; also?: string[]; gate?: Gate };
 type Section = { label: string; items: Item[] };
 
 const SECTIONS: Section[] = [
@@ -105,6 +108,13 @@ const SECTIONS: Section[] = [
       { href: "/admin/uso-ia",            label: "Uso de IA",        icon: IconChartBar },
       // Solo Colomba, Cote, Ingri, Robin y las líderes (lib/finanzas/access.ts)
       { href: "/admin/reuniones-facturacion", label: "Reuniones a facturar", icon: IconReceipt, gate: "finanzas" },
+    ]
+  },
+  {
+    // Laboratorio privado (lib/sdrIa/access.ts): la sección solo aparece si tiene ítems visibles
+    label: "Laboratorio",
+    items: [
+      { href: "/laboratorio/sdr-ia", label: "SDR IA", icon: IconRobot, gate: "sdrIa" },
     ]
   },
   {
@@ -251,10 +261,14 @@ function ClientSelector() {
 export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const pathname = usePathname();
   const { isGenerating, genProgress, contacts } = useGeneration();
-  const [finanzas, setFinanzas] = useState(false);
+  const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false });
   useEffect(() => {
-    fetch("/api/finanzas/reuniones?check=1").then((r) => (r.ok ? r.json() : null)).then((j) => setFinanzas(!!j?.allowed)).catch(() => {});
+    const check = (gate: Gate, url: string) =>
+      fetch(url).then((r) => (r.ok ? r.json() : null)).then((j) => setGates((g) => ({ ...g, [gate]: !!j?.allowed }))).catch(() => {});
+    check("finanzas", "/api/finanzas/reuniones?check=1");
+    check("sdrIa", "/api/sdr-ia?check=1");
   }, []);
+  const visible = (item: Item) => !item.gate || gates[item.gate];
 
   async function handleLogout() {
     await supabaseBrowser().auth.signOut();
@@ -292,10 +306,10 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
 
       {/* Navegación */}
       <nav className="flex-1">
-        {SECTIONS.map((section) => (
+        {SECTIONS.filter((section) => section.items.some(visible)).map((section) => (
           <div key={section.label}>
             <div className="sb-section-label">{section.label}</div>
-            {section.items.filter((item) => !item.gate || finanzas).map((item) => {
+            {section.items.filter(visible).map((item) => {
               const active = pathname?.startsWith(item.href) || !!item.also?.some((p) => pathname?.startsWith(p));
               const Icon = item.icon;
               if (item.disabled) {

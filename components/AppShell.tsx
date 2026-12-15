@@ -26,7 +26,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     try { localStorage.setItem(SIDEBAR_KEY, next ? "1" : "0"); } catch {}
   }
 
-  const isPublic = pathname?.startsWith("/forms/") || pathname?.startsWith("/review/") || pathname?.startsWith("/chat") || pathname?.startsWith("/encuesta/") || pathname?.startsWith("/feedback-cliente/") || pathname?.startsWith("/revision/") || pathname?.startsWith("/oportunidades/resumen-feedback/compartido/") || pathname?.startsWith("/login") || pathname === "/portal" || pathname?.startsWith("/portal/") || pathname === "/acti" || pathname?.startsWith("/acti/");
+  const isPublic = pathname?.startsWith("/forms/") || pathname?.startsWith("/review/") || pathname?.startsWith("/chat") || pathname?.startsWith("/encuesta/") || pathname?.startsWith("/feedback-cliente/") || pathname?.startsWith("/revision/") || pathname?.startsWith("/oportunidades/resumen-feedback/compartido/") || pathname?.startsWith("/login") || pathname === "/portal" || pathname?.startsWith("/portal/") || pathname === "/acti" || pathname?.startsWith("/acti/") || pathname === "/acti-gremio" || pathname?.startsWith("/acti-gremio/");
 
   if (isPublic) {
     return <>{children}</>;

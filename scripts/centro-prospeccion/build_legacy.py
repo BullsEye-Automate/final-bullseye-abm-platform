@@ -55,7 +55,7 @@ js = rep(js,
 js = rep(js, "getComputedStyle(document.documentElement)", "getComputedStyle(ROOT)")
 
 # Escuchas globales: se quitan al salir de la página.
-js = rep(js, "document.addEventListener(", "onDoc(", 3)
+js = rep(js, "document.addEventListener(", "onDoc(", 5)
 
 # Scroll: en el portal se desplaza el <main> del layout, no la ventana.
 js = rep(js, "window.scrollTo(", "scrollMain(", js.count("window.scrollTo("))
@@ -97,8 +97,8 @@ js = rep(js,
     "en curso</span>`:'–'}</td>",
     "en curso</span>`:'–'}</td><td class=\"l\" data-cp-auto=\"${esc(r.clienteId)}|${esc(r.email||'')}|${esc(wk)}\"></td>")
 js = rep(js,
-    '</div></div><div class="mw-b">${btn}',
-    "</div><div data-cp-auto=\"${esc(r.clienteId)}|${esc(r.email||'')}|${esc(wk)}\" data-cp-mode=\"row\"></div><div data-cp-queue=\"${esc(r.clienteId)}\"></div></div><div class=\"mw-b\">${btn}")
+    '</div>${glosarioHtml(r.clienteId)}</div><div class="mw-b">${btn}',
+    "</div><div data-cp-auto=\"${esc(r.clienteId)}|${esc(r.email||'')}|${esc(wk)}\" data-cp-mode=\"row\"></div><div data-cp-queue=\"${esc(r.clienteId)}\"></div>${glosarioHtml(r.clienteId)}</div><div class=\"mw-b\">${btn}")
 # Fases 2-3: un marcador por vista (data-cp-view) que el portal ubica arriba
 # de la vista: tablero del portal (Resumen), pedidos de clientes del portal
 # (Solicitudes), resultados de la semana (Plan) y cruce con la wishlist (Cuentas).

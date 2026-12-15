@@ -27,6 +27,7 @@ type Item = {
     candidates?: number;
     lemlist_candidates?: number;
     hubspot_candidates?: number;
+    base_candidates?: number;
     prefilter?: { seniority?: string[]; department?: string[] } | null;
     target_countries?: string[];
   } | null;
@@ -64,6 +65,34 @@ const CONTACT_STATUS: Record<Item["contacts_status"], { text: string; cls: strin
   error: { text: "Error", cls: "bg-red-50 text-red-700" },
 };
 
+// Lo que ya sabemos del contacto en la Base de contactos (lib/baseContactos/lookup.ts)
+type BaseMeta = { creado: string | null; meses: number | null; verificado: string | null; malo: boolean; dejo: string | null; hubspots: number };
+
+// Origen y alerta de antigüedad (dic-2026, pedido de BullsEye): un contacto de
+// nuestra base con más de 3 meses puede haber cambiado de empresa, cargo o número
+function SourceBadges({ c, meta, months }: { c: Contact; meta?: BaseMeta; months: number }) {
+  const fromLemlist = !/^(hs|cb|manual):/.test(c.lead_id);
+  const origin = c.lead_id.startsWith("cb:") ? { t: "De nuestra base", cls: "bg-indigo-50 text-indigo-700" }
+    : c.lead_id.startsWith("hs:") ? { t: "De nuestro HubSpot", cls: "bg-orange-50 text-orange-700" } : null;
+  const chips: { t: string; cls: string; title?: string }[] = [];
+  if (origin) chips.push(origin);
+  if (meta) {
+    if (meta.dejo) chips.push({ t: "Ya no estaría en la empresa", cls: "bg-red-50 text-red-700", title: meta.dejo });
+    else if (meta.verificado) chips.push({ t: "Celular verificado en Allo", cls: "bg-green-50 text-green-700", title: `Contestó el ${meta.verificado.slice(0, 10)}` });
+    else if (fromLemlist && meta.meses != null && meta.meses > months) chips.push({ t: "Lemlist lo muestra hoy en la empresa", cls: "bg-green-50 text-green-700", title: `En nuestra base desde hace ${meta.meses} meses; la base de personas de Lemlist lo muestra trabajando en la empresa` });
+    else if (meta.meses != null && meta.meses > months) chips.push({ t: `Verificar: creado hace ${meta.meses} meses`, cls: "bg-amber-50 text-amber-800", title: "Pudo cambiar de empresa, cargo o número: confírmalo en LinkedIn antes de aprobar" });
+    if (meta.malo) chips.push({ t: "Celular marcado como malo", cls: "bg-red-50 text-red-700" });
+    if (meta.hubspots > 1) chips.push({ t: `En ${meta.hubspots} HubSpot`, cls: "bg-gray-100 text-gray-600" });
+  }
+  if (!chips.length) return null;
+  return (
+    <div className="text-[11px] mt-0.5 flex flex-wrap gap-1 items-center">
+      {chips.map((x) => <span key={x.t} title={x.title} className={`rounded px-1.5 py-0.5 ${x.cls}`}>{x.t}</span>)}
+      {c.status === "suggested" && (c.lead_id.startsWith("hs:") || c.lead_id.startsWith("cb:")) && (c.email || c.phone) ? <span className="text-gray-500">{[c.email, c.phone].filter(Boolean).join(" · ")}</span> : null}
+    </div>
+  );
+}
+
 const ROLE_LABEL: Record<string, string> = { decisor: "Decisor", influenciador: "Influenciador", usuario: "Usuario", ninguno: "—" };
 
 export default function WishlistContactsTab({ clientId, clientName }: { clientId: string | null; clientName: string | null }) {
@@ -79,6 +108,8 @@ export default function WishlistContactsTab({ clientId, clientName }: { clientId
   }, [allItems, lots.data]);
   const items = allItems && lotFilter ? allItems.filter((i) => lots.data?.byItem[i.id] === lotFilter) : allItems;
   const [contacts, setContacts] = useState<Contact[]>([]);
+  const [baseMeta, setBaseMeta] = useState<Record<string, BaseMeta>>({});
+  const [verifyMonths, setVerifyMonths] = useState(3);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [running, setRunning] = useState<{ done: number; total: number; current: string } | null>(null);
@@ -94,6 +125,8 @@ export default function WishlistContactsTab({ clientId, clientName }: { clientId
     setError(null);
     setItems(j.items);
     setContacts(j.contacts);
+    setBaseMeta(j.base ?? {});
+    if (typeof j.verify_after_months === "number") setVerifyMonths(j.verify_after_months);
   }, [clientId]);
 
   useEffect(() => {
@@ -262,7 +295,7 @@ export default function WishlistContactsTab({ clientId, clientName }: { clientId
                       {(i.contacts_debug.attempts ?? []).map((a) => `por ${a.label} → ${a.error ? `error ${a.error}` : `${a.total ?? "?"} resultados, ${a.matched} de la empresa`}`).join(" · ") || "sin intentos"}
                       {i.contacts_debug.prefilter ? ` · pre-filtro: ${[...(i.contacts_debug.prefilter.seniority ?? []), ...(i.contacts_debug.prefilter.department ?? [])].join(", ")}` : ""}
                       {typeof i.contacts_debug.candidates === "number" ? ` · ${i.contacts_debug.candidates} empleados evaluados` : ""}
-                      {typeof i.contacts_debug.hubspot_candidates === "number" ? ` (${i.contacts_debug.lemlist_candidates ?? 0} de Lemlist, ${i.contacts_debug.hubspot_candidates} de HubSpot)` : ""}
+                      {typeof i.contacts_debug.hubspot_candidates === "number" ? ` (${typeof i.contacts_debug.base_candidates === "number" ? `${i.contacts_debug.base_candidates} de nuestra base, ` : ""}${i.contacts_debug.hubspot_candidates} de HubSpot, ${i.contacts_debug.lemlist_candidates ?? 0} de Lemlist)` : ""}
                       {i.contacts_debug.target_countries?.length ? ` · países del ICP: ${i.contacts_debug.target_countries.join(", ")} (fuera de ellos baja el fit)` : ""}
                     </div>
                   )}
@@ -292,12 +325,7 @@ export default function WishlistContactsTab({ clientId, clientName }: { clientId
                                 </div>
                                 <div className="text-xs text-gray-700">{c.title ?? "—"}</div>
                                 <div className="text-[11px] text-gray-400">{[c.seniority, c.department, c.location].filter(Boolean).join(" · ")}</div>
-                                {c.lead_id.startsWith("hs:") && (
-                                  <div className="text-[11px] mt-0.5">
-                                    <span className="rounded bg-orange-50 text-orange-700 px-1.5 py-0.5">De nuestro HubSpot</span>
-                                    {c.status === "suggested" && (c.email || c.phone) ? <span className="text-gray-500 ml-1.5">{[c.email, c.phone].filter(Boolean).join(" · ")}</span> : null}
-                                  </div>
-                                )}
+                                <SourceBadges c={c} meta={baseMeta[c.id]} months={verifyMonths} />
                               </td>
                               <td className="py-2 pr-3 whitespace-nowrap">
                                 <div className="font-semibold">{c.fit_score}%</div>

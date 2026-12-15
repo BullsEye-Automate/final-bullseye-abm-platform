@@ -93,7 +93,7 @@ const field = (text: string, label: string) => {
 export type AuditContext = { refs: Ref[]; keywords: string[]; texts: Text[]; add(name: string, dom: string | null, src: string, extra?: string): void };
 
 /** Todo lo que se compara para un cliente. `skipPendingIds`: recomendaciones que no se cargan (la que se está revisando). */
-export async function loadAuditContext(db: SupabaseClient, clientId: string, opts: { pending?: boolean } = {}): Promise<AuditContext> {
+export async function loadAuditContext(db: SupabaseClient, clientId: string, opts: { pending?: boolean; historialBefore?: string } = {}): Promise<AuditContext> {
   const refs: Ref[] = [];
   const keywords: string[] = [];
   const add = (name: string, dom: string | null, src: string, extra?: string) => {
@@ -131,7 +131,13 @@ export async function loadAuditContext(db: SupabaseClient, clientId: string, opt
     if (!fichaIds.has(String(d.data?.clienteId ?? ""))) continue;
     if (d.collection === "cuentas" && d.data?.empresa) add(String(d.data.empresa), typeof d.data.web === "string" ? d.data.web : null, "cuentas del Centro", String(d.data.respuesta ?? ""));
     if (d.collection === "historial" && Array.isArray(d.data?.empresas)) {
-      for (const e of d.data.empresas as unknown[]) if (Array.isArray(e) && e[1]) add(String(e[1]), null, "historial del Centro (ya trabajada)", fmtDate(String(e[2] ?? "")));
+      for (const e of d.data.empresas as unknown[]) {
+        if (!Array.isArray(e) || !e[1]) continue;
+        // historialBefore: al proponer una solicitud ya entregada, su propia entrega ya está en el historial
+        const fecha = String(e[2] ?? "");
+        if (opts.historialBefore && /^\d{4}-\d{2}-\d{2}/.test(fecha) && fecha.slice(0, 10) >= opts.historialBefore) continue;
+        add(String(e[1]), null, "historial del Centro (ya trabajada)", fmtDate(String(e[2] ?? "")));
+      }
     }
   }
   for (const r of pend) add(r.company_name, r.domain, "ya recomendada (pendiente)");

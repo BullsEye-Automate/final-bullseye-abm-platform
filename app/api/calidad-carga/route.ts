@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
   try {
     const r = await getCargaReport(clientId, days, sp.get("fresh") === "1");
     // ?summary=1: solo los totales (tablero de todos los clientes)
-    if (sp.get("summary") === "1") return NextResponse.json({ client: r.client, totals: r.totals, loads: r.loads.length, hasIcp: r.hasIcp, warnings: r.warnings, generatedAt: r.generatedAt });
+    if (sp.get("summary") === "1") return NextResponse.json({ client: r.client, totals: r.totals, loads: r.loads.length, byProspectora: r.byProspectora, hasIcp: r.hasIcp, warnings: r.warnings, generatedAt: r.generatedAt });
     return NextResponse.json(r);
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });

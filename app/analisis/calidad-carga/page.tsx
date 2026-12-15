@@ -97,7 +97,63 @@ function ContactsTable({ rows }: { rows: CargaContact[] }) {
 }
 
 // ── Vista "Todos los clientes": una fila por cliente activo ─────────────
-type SummaryRow = { id: string; name: string; state: "pending" | "loading" | "ok" | "error"; error?: string; totals?: CargaLoad; loads?: number; hasIcp?: boolean; warnings?: string[] };
+// Por prospectora (dic-2026): reemplaza la vista «Efectividad de prospección» del Centro
+type ProspRow = CargaLoad & { name: string };
+function mergeProsp(lists: ProspRow[][]): ProspRow[] {
+  const m = new Map<string, ProspRow>();
+  for (const l of lists) for (const r of l) {
+    const a = m.get(r.name);
+    if (!a) { m.set(r.name, { ...r, quality: r.quality * r.contacts }); continue; }
+    a.contacts += r.contacts; a.calza += r.calza; a.parcial += r.parcial; a.noCalza += r.noCalza; a.sinCargo += r.sinCargo;
+    a.withPhone += r.withPhone; a.withEmail += r.withEmail; a.withLinkedin += r.withLinkedin; a.withLemlist += r.withLemlist;
+    a.expectedMeetings += r.expectedMeetings; a.meetings += r.meetings; a.contacted += r.contacted;
+    a.returned = (a.returned ?? 0) + (r.returned ?? 0); a.returnedNoAttempt = (a.returnedNoAttempt ?? 0) + (r.returnedNoAttempt ?? 0);
+    a.quality += r.quality * r.contacts;
+  }
+  return Array.from(m.values()).map((r) => ({ ...r, quality: r.contacts ? Math.round(r.quality / r.contacts) : 0 }))
+    .sort((a, b) => (a.name === "Sin prospectora" ? 1 : b.name === "Sin prospectora" ? -1 : b.contacts - a.contacts));
+}
+function ProspectoraTable({ rows, hasIcp = true, note }: { rows: ProspRow[]; hasIcp?: boolean; note?: string }) {
+  if (!rows.length) return null;
+  return (
+    <section className="card">
+      <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2 flex-wrap">
+        <div className="text-sm font-medium">Por prospectora</div>
+        <div className="text-xs text-ink-muted">{note ?? "Según la propiedad «Prospectora» de HubSpot del contacto"}</div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-left text-xs text-ink-muted border-b border-[#ECEAF4]">
+            <tr className="[&>th:first-child]:pl-4 [&>th]:py-2 [&>th]:pr-2">
+              <th>Prospectora</th><th className="text-right">Contactos</th><th className="text-right">Calzan ICP</th><th className="text-right">Parcial</th>
+              <th className="text-right">Con teléfono</th><th className="text-right">Con correo</th><th className="text-right">Con LinkedIn</th>
+              <th className="text-right">Calidad</th><th className="text-right">Reuniones esperadas</th><th className="text-right">Reuniones</th><th className="text-right">Devueltos</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name} className="border-b border-[#ECEAF4] [&>td:first-child]:pl-4">
+                <td className="py-2 pr-2 font-medium">{r.name}</td>
+                <td className="pr-2 text-right">{r.contacts}</td>
+                <td className="pr-2 text-right font-semibold">{hasIcp ? pct(r.calza, r.contacts) : "—"}</td>
+                <td className="pr-2 text-right">{hasIcp ? pct(r.parcial, r.contacts) : "—"}</td>
+                <td className="pr-2 text-right">{pct(r.withPhone, r.contacts)}</td>
+                <td className="pr-2 text-right">{pct(r.withEmail, r.contacts)}</td>
+                <td className="pr-2 text-right">{pct(r.withLinkedin, r.contacts)}</td>
+                <td className={`pr-2 text-right font-semibold ${qCls(r.quality)}`}>{r.quality}</td>
+                <td className="pr-2 text-right">{n1(r.expectedMeetings)}</td>
+                <td className="pr-2 text-right">{r.meetings}</td>
+                <td className="pr-2 text-right">{r.returned ?? 0}{r.returnedNoAttempt ? <span className="text-red-600"> ({r.returnedNoAttempt})</span> : null}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+type SummaryRow = { id: string; name: string; state: "pending" | "loading" | "ok" | "error"; error?: string; totals?: CargaLoad; loads?: number; hasIcp?: boolean; warnings?: string[]; byProspectora?: ProspRow[] };
 const PARALLEL = 2;
 
 function AllClientsSummary({ days, refreshKey, onPick }: { days: number; refreshKey: number; onPick: (id: string, name: string) => void }) {
@@ -124,7 +180,7 @@ function AllClientsSummary({ days, refreshKey, onPick }: { days: number; refresh
             const res = await fetch(`/api/calidad-carga?client_id=${c.id}&days=${days}&summary=1${refreshKey ? "&fresh=1" : ""}`, { cache: "no-store" });
             const d = await res.json();
             if (!res.ok) throw new Error(d.error || `Error ${res.status}`);
-            upd(c.id, { state: "ok", totals: d.totals, loads: d.loads, hasIcp: d.hasIcp, warnings: d.warnings });
+            upd(c.id, { state: "ok", totals: d.totals, loads: d.loads, hasIcp: d.hasIcp, warnings: d.warnings, byProspectora: d.byProspectora ?? [] });
           } catch (e) {
             upd(c.id, { state: "error", error: (e as Error).message });
           }
@@ -212,6 +268,7 @@ function AllClientsSummary({ days, refreshKey, onPick }: { days: number; refresh
           {!rows.length && <div className="p-4 text-sm text-ink-muted flex items-center gap-2"><IconLoader2 size={15} className="animate-spin" /> Cargando clientes…</div>}
         </div>
       </section>
+      <ProspectoraTable rows={mergeProsp(ok.map((r) => r.byProspectora ?? []))} note={done < rows.length ? `Sumando ${done} de ${rows.length} clientes…` : "Todos los clientes · según la propiedad «Prospectora» de HubSpot del contacto"} />
     </>
   );
 }
@@ -324,6 +381,8 @@ export default function CalidadCargaPage() {
           </section>
 
           {data.companyStatusProp && <CompanyStatuses list={t.companyStatuses} companies={t.companies} />}
+
+          <ProspectoraTable rows={data.byProspectora ?? []} hasIcp={data.hasIcp} />
 
           <section className="card">
             <div className="px-4 pt-4 pb-2 text-sm font-medium">Por carga (día de importación)</div>

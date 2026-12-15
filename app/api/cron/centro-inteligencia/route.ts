@@ -2,11 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { readyClientIds } from "@/lib/centroProspeccion/intel/readiness";
 import { planningMonday, runClientIntel } from "@/lib/centroProspeccion/intel/run";
+import { sendStockMail } from "@/lib/centroProspeccion/intel/stockMail";
+import { allocateWeek } from "@/lib/centroProspeccion/intel/allocate";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
+// Desde dic-2026 calcula el stock para la semana siguiente (sin IA, segundos por
+// cliente) y, cuando están todos, manda el correo del viernes a la líder.
 // Vercel Cron (viernes, ver vercel.json): Inteligencia de la semana de cada
 // cliente listo para el motor (checklist de preparación). Igual que
 // /api/cron/radar-abm-sync (nov-2026): los clientes corren en esta misma
@@ -18,8 +22,8 @@ export const maxDuration = 300;
 
 // No se empieza un cliente nuevo pasado este punto: cada análisis toma
 // ~1–2 min y la ejecución tiene 300 s
-const START_BUDGET_MS = 170_000;
-const PARALLEL = 2;
+const START_BUDGET_MS = 230_000;
+const PARALLEL = 4;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(req: NextRequest) {
@@ -53,7 +57,18 @@ export async function GET(req: NextRequest) {
         }
       }
     }));
-    return NextResponse.json({ semana: planningMonday(), ready: ids.length, skipped: ids.length - queue.length, pending: queue.length - results.length, results });
+    const pending = queue.length - results.length;
+    // Con todos los clientes calculados: reparto de la capacidad del equipo y correo
+    let reparto: Awaited<ReturnType<typeof allocateWeek>> | { error: string } | null = null;
+    let mail = null;
+    if (pending === 0) {
+      reparto = await allocateWeek(planningMonday()).catch((e) => ({ error: (e as Error).message }));
+      // Si los mínimos por cliente no caben en la capacidad, no se envía el correo hasta decidir el ajuste
+      mail = reparto && !("error" in reparto) && reparto.sobrePisos
+        ? { sent: false, clientes: reparto.clientes, reason: `Los mínimos por cliente superan la capacidad en ${reparto.sobrePisos} empresas: correo retenido` }
+        : await sendStockMail(planningMonday(), false, reparto && !("error" in reparto) ? reparto : undefined).catch((e) => ({ sent: false, clientes: 0, reason: (e as Error).message }));
+    }
+    return NextResponse.json({ semana: planningMonday(), ready: ids.length, skipped: ids.length - queue.length, pending, results, reparto, mail });
   } catch (err) {
     console.error("Error en /api/cron/centro-inteligencia:", err);
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });

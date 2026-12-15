@@ -1,3 +1,4 @@
+import { companyMinFit } from "@/lib/centroProspeccion/prioritarios";
 import { getClientOwnLemlistKey } from "@/lib/lemlistDatabase";
 import { icpHash, icpToUnifiedFilters, scoreCompanies } from "@/lib/wishlistFit";
 import { cardSummary, excludeDetectedClients, getClientExclusions, getClientIcpText } from "@/lib/wishlist";
@@ -158,13 +159,15 @@ export async function runRecommendationRound(db: any, clientId: string, opts: { 
     candidates: candidates.map((c) => ({ key: `${c.source}:${c.key}`, name: c.name, summary: cardSummary(c) })),
   });
 
+  // Clientes prioritarios: calce con el ICP más exigente (lib/centroProspeccion/prioritarios.ts)
+  const minFit = await companyMinFit(db, clientId, MIN_FIT);
   const detected: { name: string; domain: string | null }[] = [];
   const good: RecoRow[] = [];
   let lowFit = 0;
   for (const c of candidates) {
     const sc = scores.get(`${c.source}:${c.key}`);
     if (sc?.existing_client) detected.push({ name: c.name, domain: c.domain });
-    else if (sc && sc.fit_score >= MIN_FIT) {
+    else if (sc && sc.fit_score >= minFit) {
       good.push({
         source: c.source,
         source_ref: c.key,
