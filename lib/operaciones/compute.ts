@@ -277,7 +277,7 @@ export function buildDashboard(inp: BuildInput) {
       cliente, estado: clientEstado(meta, p), meta, realizadas: c.realizadas, pendientes: c.pendientes, proyeccion: p,
       pctProy: ratio(p, meta), faltan: Math.max(0, meta - c.realizadas), asistencia: asist(c),
       llamadas: f ? f.dials : null, conectadas: f ? f.connected : null, pctConexion: f ? ratio(f.connected, f.dials) : null,
-      llamadasPorRealizada: f && c.realizadas ? f.dials / c.realizadas : null, oportunidades: c.oportunidades,
+      llamadasPorRealizada: f && f.dials && c.realizadas ? f.dials / c.realizadas : null, oportunidades: c.oportunidades,
       pctResultado: ratio(c.conResultado, c.realizadas), cumplAnterior: prev1,
       fuga: prev1 !== null && prev2 !== null && prev1 < 0.8 && prev2 < 0.8,
     };

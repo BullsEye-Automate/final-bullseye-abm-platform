@@ -270,8 +270,14 @@ function ClientsTable({ data }: { data: D }) {
               <Td><span className={`px-2 py-0.5 rounded-full text-xs ${ESTADO_CLS[c.estado]}`}>{ESTADO_DOT[c.estado]} {c.estado}</span></Td>
               <Td n>{c.meta ? n0(c.meta) : "—"}</Td><Td n cls="font-semibold">{n0(c.realizadas)}</Td><Td n>{n0(c.pendientes)}</Td>
               <Td n>{n0(c.proyeccion)}</Td><Td n cls={pctTone(c.pctProy)}>{pc(c.pctProy)}</Td><Td n>{c.meta ? n0(c.faltan) : "—"}</Td>
-              <Td n>{pc(c.asistencia)}</Td><Td n>{n0(c.llamadas)}</Td><Td n>{n0(c.conectadas)}</Td><Td n>{pc(c.pctConexion)}</Td>
-              <Td n cls={c.llamadas && !c.realizadas ? "text-danger-fg" : ""}>{c.llamadas && !c.realizadas ? "sin realizadas" : n0(c.llamadasPorRealizada)}</Td>
+              <Td n>{pc(c.asistencia)}</Td>
+              <Td n>{c.llamadas === null
+                ? <span className="text-ink-muted" title="Este cliente no tiene una línea de Allo asignada en el tablero">sin línea</span>
+                : c.llamadas === 0
+                  ? <span className="text-ink-muted" title="Su línea de Allo no registra llamadas este mes: las reuniones vienen de otros canales (LinkedIn, correo, inbound) o se llamó desde otra línea">sin llamadas*</span>
+                  : n0(c.llamadas)}</Td>
+              <Td n>{c.llamadas ? n0(c.conectadas) : "—"}</Td><Td n>{c.llamadas ? pc(c.pctConexion) : "—"}</Td>
+              <Td n cls={c.llamadas && !c.realizadas ? "text-danger-fg" : ""}>{c.llamadas && !c.realizadas ? "sin realizadas" : c.llamadas ? n0(c.llamadasPorRealizada) : "—"}</Td>
               <Td n>{n0(c.oportunidades)}</Td><Td n cls={pctTone(c.pctResultado, 0.9, 0.6)}>{pc(c.pctResultado)}</Td>
               <Td n cls={pctTone(c.cumplAnterior)}>{pc(c.cumplAnterior)}</Td>
               <Td>{c.fuga ? <span className="px-2 py-0.5 rounded-full text-xs bg-danger-bg text-danger-fg">⚠ Fuga</span> : ""}</Td>
@@ -279,6 +285,13 @@ function ClientsTable({ data }: { data: D }) {
           ))}
         </tbody>
       </table>
+      {data.clients.some((c) => c.llamadas === 0 || c.llamadas === null) && (
+        <p className="text-xs text-ink-muted mt-2 px-4 md:px-0">
+          * <b>sin llamadas</b>: la línea de Allo del cliente no marcó este mes; sus reuniones salen de otros canales (LinkedIn, correo, inbound) o
+          se llamó desde otra línea (por ejemplo la de EEUU, que es compartida y no se asigna a ningún cliente). <b>sin línea</b>: el cliente no
+          tiene línea de Allo asignada en el tablero. El cliente aparece igual porque tiene meta o reuniones en el mes.
+        </p>
+      )}
     </div>
   );
 }
