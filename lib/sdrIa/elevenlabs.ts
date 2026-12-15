@@ -84,7 +84,7 @@ function conversationConfig(s: AgentSpec) {
       dynamic_variables: { dynamic_variable_placeholders: DYNAMIC_VARIABLE_DEFAULTS },
     },
     tts: { voice_id: s.voiceId, model_id: "eleven_v4_turbo", ...VOICE_SETTINGS },
-    turn: { turn_timeout: 7 },
+    turn: { turn_timeout: 7, turn_eagerness: "eager", speculative_turn: true },
     conversation: { max_duration_seconds: s.maxDurationSeconds ?? 600 },
   };
 }
