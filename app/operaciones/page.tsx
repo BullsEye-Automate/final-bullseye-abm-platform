@@ -52,16 +52,22 @@ export default function OperacionesPage() {
 
   const k = data.kpis;
   const prevName = monthLabel(data.month.length ? (() => { const [y, m] = data.month.split("-").map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; })() : data.month);
-  const vsTxt = data.isCurrent ? `vs ${prevName.split(" ")[0]} al día ${Number(data.today.slice(8, 10))}` : `vs ${prevName.split(" ")[0]}`;
-  const deltaN = (cur: number, prev: number, unit = "") => {
+  // Comparación con el mes anterior: se muestra el valor del mes anterior y la diferencia.
+  // En el mes en curso solo cuenta el mes anterior hasta el mismo día (reuniones con fecha ≤ ese día).
+  const prevMes = prevName.split(" ")[0].replace(/^./, (c) => c.toUpperCase());
+  const prevTxt = data.isCurrent ? `${prevMes} al día ${Number(data.today.slice(8, 10))}` : `${prevMes} completo`;
+  const arrow = (d: number) => (d > 0 ? "▲" : d < 0 ? "▼" : "=");
+  const deltaN = (cur: number, prev: number) => {
     const d = cur - prev;
-    return { text: `${d > 0 ? "▲" : d < 0 ? "▼" : "="} ${n0(Math.abs(d))}${unit} ${vsTxt}`, tone: (d >= 0 ? "good" : "bad") as Tone };
+    const dif = d === 0 ? "igual" : `${arrow(d)} ${n0(Math.abs(d))} ${d > 0 ? "más" : "menos"}`;
+    return { text: `${prevTxt}: ${n0(prev)} (${dif})`, tone: (d >= 0 ? "good" : "bad") as Tone };
   };
   const deltaPp = (cur: number | null, prev: number | null, higherIsGood = true) => {
     if (cur === null || prev === null) return undefined;
-    const d = Math.round((cur - prev) * 100);
+    const d = Math.round(cur * 100) - Math.round(prev * 100);
     const good = higherIsGood ? d >= 0 : d <= 0;
-    return { text: `${d > 0 ? "▲" : d < 0 ? "▼" : "="} ${Math.abs(d)} pp ${vsTxt}`, tone: (good ? "good" : "bad") as Tone };
+    const dif = d === 0 ? "igual" : `${arrow(d)} ${Math.abs(d)} puntos`;
+    return { text: `${prevTxt}: ${Math.round(prev * 100)}% (${dif})`, tone: (good ? "good" : "bad") as Tone };
   };
   // Ritmo esperado de realizadas por SDR: 20 al mes (prorrateado en el mes en curso)
   const dim = new Date(Number(data.month.slice(0, 4)), Number(data.month.slice(5, 7)), 0).getDate();

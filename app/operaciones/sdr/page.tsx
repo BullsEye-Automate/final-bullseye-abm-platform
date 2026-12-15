@@ -6,7 +6,7 @@ import { IconArrowLeft, IconLoader2, IconRefresh, IconUser } from "@tabler/icons
 import { Bar, CartesianGrid, Cell, ComposedChart, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
 import { sdrRecomendaciones, type SdrView } from "@/lib/operaciones/compute";
 import {
-  BAR, ESTADO_CLS, ESTADO_DOT, INK, Kpi, RecList, Section, Td, Th, dmy, hhmm, monthLabel, monthOptions, monthShort, n0, n1, pc, pctTone, type Tone,
+  BAR, ESTADO_CLS, ESTADO_DOT, INK, Kpi, MONTHS, RecList, Section, Td, Th, dmy, hhmm, monthLabel, monthOptions, monthShort, n0, n1, pc, pctTone, type Tone,
 } from "../ui";
 
 // Análisis → Operaciones → «Mis números» (vista por SDR, 15-dic-2026, pedido de
@@ -120,9 +120,12 @@ export default function MisNumerosPage() {
   const day = Number(v.today.slice(8, 10));
   const dim = new Date(Number(v.month.slice(0, 4)), Number(v.month.slice(5, 7)), 0).getDate();
   const esperado = v.isCurrent ? s.meta * day / dim : s.meta;
-  const vs = v.isCurrent ? "vs mes anterior al mismo día" : "vs mes anterior";
+  // Mes anterior: en el mes en curso, solo hasta el mismo día
+  const pm = Number(v.month.slice(5, 7)) === 1 ? 12 : Number(v.month.slice(5, 7)) - 1;
+  const prevMes = MONTHS[pm - 1].replace(/^./, (c) => c.toUpperCase());
+  const vs = v.isCurrent ? `${prevMes} al día ${day}` : `${prevMes} completo`;
   const dN = s.realizadas - dt.realizadasPrev;
-  const delta = { text: `${dN > 0 ? "▲" : dN < 0 ? "▼" : "="} ${n0(Math.abs(dN))} ${vs}`, tone: (dN >= 0 ? "good" : "bad") as Tone };
+  const delta = { text: `${vs}: ${n0(dt.realizadasPrev)} (${dN === 0 ? "igual" : `${dN > 0 ? "▲" : "▼"} ${n0(Math.abs(dN))} ${dN > 0 ? "más" : "menos"}`})`, tone: (dN >= 0 ? "good" : "bad") as Tone };
   const pctProy = s.meta ? s.proyeccion / s.meta : null;
   const toneP = (x: number | null): Tone => (x === null ? "neutral" : x >= 1 ? "good" : x >= 0.8 ? "warn" : "bad");
 

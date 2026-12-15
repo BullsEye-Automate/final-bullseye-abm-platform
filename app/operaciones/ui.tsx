@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { ClientEstado, Recomendacion } from "@/lib/operaciones/compute";
+import type { ClientEstado, Recomendacion, RecTabla } from "@/lib/operaciones/compute";
 
 // Piezas compartidas del Tablero de Operaciones y de «Mis números» (vista por SDR).
 export const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -79,8 +79,11 @@ export const NIVEL: Record<Recomendacion["nivel"], { label: string; cls: string;
   media: { label: "Revisar", cls: "bg-warning-bg text-warning-fg", border: "border-l-[#C88A1A]" },
   baja: { label: "Seguir", cls: "bg-canvas text-ink-muted", border: "border-l-[#9794AC]" },
 };
+// Columna de texto (cliente, SDR, empresa, motivo) = a la izquierda; números y % a la derecha
+const isTxtCol = (t: RecTabla, j: number) => j === 0 || t.rows.some((row) => typeof row[j] === "string" && !/^[\d.,%—–\/ -]+$/.test(String(row[j])));
 export function RecList({ recs, empty = "Sin alertas: el mes va según lo esperado." }: { recs: Recomendacion[]; empty?: string }) {
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<Record<number, boolean>>({});
   const shown = all ? recs : recs.slice(0, 6);
   return (
     <Section title="Recomendaciones y alertas para trabajar"
@@ -98,6 +101,29 @@ export function RecList({ recs, empty = "Sin alertas: el mes va según lo espera
               </div>
               {r.detalle && <div className="text-sm text-ink-muted mt-1">{r.detalle}</div>}
               <div className="text-sm text-ink mt-1"><span className="font-medium">Qué hacer:</span> {r.accion}</div>
+              {r.tabla && r.tabla.rows.length > 0 && (
+                <button onClick={() => setOpen((o) => ({ ...o, [i]: !o[i] }))} className="mt-1.5 text-sm text-brand font-medium">
+                  {open[i] ? "Ocultar detalle" : `Ver cuáles (${r.tabla.rows.length})`}
+                </button>
+              )}
+              {r.tabla && open[i] && (
+                <div className="mt-2 overflow-x-auto max-h-80 overflow-y-auto rounded border border-black/5">
+                  <table className="w-full text-sm">
+                    <thead className="bg-canvas sticky top-0">
+                      <tr>{r.tabla.cols.map((c, j) => <th key={j} className={`px-2 py-1.5 text-xs font-medium text-ink-muted whitespace-nowrap ${isTxtCol(r.tabla!, j) ? "text-left" : "text-right"}`}>{c}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {r.tabla.rows.map((row, ri) => (
+                        <tr key={ri} className="border-t border-black/5">
+                          {row.map((v, j) => (
+                            <td key={j} className={`px-2 py-1 tabular-nums ${isTxtCol(r.tabla!, j) ? "text-left" : "text-right"}`}>{typeof v === "number" ? v.toLocaleString("es-CL") : v}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </li>
           ))}
         </ul>
