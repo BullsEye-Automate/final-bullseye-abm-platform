@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDashboard, canalOf, estadoOf, metaNum, parseAssignments, parseDmy, parseMeetings, recomendaciones, resultadoOf, summarySentence } from "@/lib/operaciones/compute";
+import { buildDashboard, canalOf, estadoOf, metaNum, parseAssignments, parseDmy, parseMeetings, recomendaciones, resultadoOf, sdrRecomendaciones, sdrView, summarySentence } from "@/lib/operaciones/compute";
 import { canonClient, newUnmatched, PeopleRegistry, personKey } from "@/lib/operaciones/normalize";
 
 const HEAD = ["Cliente", "Origen", "ID Cliente", "Responsable de la reunión", "Empresa", "Contacto", "Fecha de agendamiento", "Fecha de la reunión", "Hora ", "País", "Realizado", "Propuesta/Oportunidad"];
@@ -156,5 +156,17 @@ describe("tablero", () => {
     expect(r.find((x) => x.area === "Resultado")?.titulo).toContain("50%");
     // las urgentes primero
     expect(r[0].nivel).toBe("alta");
+  });
+  it("vista por SDR", () => {
+    const v = sdrView(d, "ivo")!;
+    expect(v.sdr.nombre).toBe("Ivo Navarro");
+    expect(v.detail.porCliente.map((c) => [c.cliente, c.meta, c.realizadas])).toEqual([["Simplex", 5, 2], ["Vigatec", 2, 0]]);
+    expect(v.detail.porActualizar).toEqual([{ fecha: "2026-12-10", cliente: "Simplex", empresa: "Empresa X" }]);
+    expect(v.detail.proximas.map((m) => m.fecha)).toEqual(["2026-12-20"]);
+    expect(v.detail.evolucion.map((e) => [e.month, e.realizadas, e.meta])).toEqual([["2026-10", 1, 4], ["2026-11", 2, 4], ["2026-12", 2, 7]]);
+    expect(sdrView(d, "nadie")).toBeNull();
+    const r = sdrRecomendaciones(v);
+    expect(r[0].titulo).toContain("Tienes 1 reunión que ya pasó sin estado");
+    expect(r.some((x) => x.area === "Meta" && x.detalle.includes("Vigatec"))).toBe(true);
   });
 });

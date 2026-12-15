@@ -38,7 +38,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 
 // gate: el ítem solo se muestra si /api/finanzas/reuniones?check=1 (finanzas)
 // o /api/sdr-ia?check=1 (laboratorio privado) lo permite
-type Gate = "finanzas" | "sdrIa" | "operaciones";
+type Gate = "finanzas" | "sdrIa" | "operaciones" | "misNumeros";
 type Item = { href: string; label: string; icon: any; disabled?: boolean; also?: string[]; gate?: Gate };
 type Section = { label: string; items: Item[] };
 
@@ -65,6 +65,8 @@ const SECTIONS: Section[] = [
     label: "SDR",
     items: [
       { href: "/sdr/dashboard", label: "Dashboard SDR",       icon: IconLayoutDashboard },
+      // «Mis números» del Tablero de Operaciones: solo SDR (quien ve el tablero lo abre desde ahí)
+      { href: "/operaciones/sdr", label: "Mis números",        icon: IconGauge, gate: "misNumeros" },
       { href: "/sdr/formulario-reunion", label: "Formulario de reuniones", icon: IconCalendarPlus },
       { href: "/sdr/asignacion", label: "Asignación de cuentas", icon: IconUserPlus },
       { href: "/telefonos",     label: "Teléfonos",           icon: IconPhone },
@@ -263,12 +265,13 @@ function ClientSelector() {
 export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const pathname = usePathname();
   const { isGenerating, genProgress, contacts } = useGeneration();
-  const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false, operaciones: false });
+  const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false, operaciones: false, misNumeros: false });
   useEffect(() => {
-    const check = (gate: Gate, url: string) =>
-      fetch(url).then((r) => (r.ok ? r.json() : null)).then((j) => setGates((g) => ({ ...g, [gate]: !!j?.allowed }))).catch(() => {});
+    const check = (gate: Gate, url: string, ok: (j: any) => boolean = (j) => !!j?.allowed) =>
+      fetch(url).then((r) => (r.ok ? r.json() : null)).then((j) => setGates((g) => ({ ...g, [gate]: ok(j) }))).catch(() => {});
     check("finanzas", "/api/finanzas/reuniones?check=1");
     check("operaciones", "/api/operaciones?check=1");
+    check("misNumeros", "/api/operaciones/sdr?check=1", (j) => !!j?.allowed && !j?.all);
     check("sdrIa", "/api/sdr-ia?check=1");
   }, []);
   const visible = (item: Item) => !item.gate || gates[item.gate];

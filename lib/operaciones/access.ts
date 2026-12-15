@@ -16,3 +16,15 @@ export function operacionesEmails(): string[] {
 export function canSeeOperaciones(email: string | null | undefined): boolean {
   return !!email && operacionesEmails().includes(email.trim().toLowerCase());
 }
+
+// Vista «Mis números» (por SDR): quien ve el tablero completo elige cualquier
+// SDR; un SDR (su correo calza con una persona de la Maestra) solo ve los suyos.
+export type SdrAccess = { all: boolean; key: string | null; name: string | null };
+export async function sdrAccess(email: string | null | undefined): Promise<SdrAccess> {
+  if (!email) return { all: false, key: null, name: null };
+  if (canSeeOperaciones(email)) return { all: true, key: null, name: null };
+  const { identifySdr } = await import("@/lib/academiaSdr/server/progress");
+  const { personKey } = await import("./normalize");
+  const { sdrName } = await identifySdr(email).catch(() => ({ sdrName: null }));
+  return sdrName ? { all: false, key: personKey(sdrName), name: sdrName } : { all: false, key: null, name: null };
+}

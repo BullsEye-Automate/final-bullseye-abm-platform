@@ -195,6 +195,15 @@ export type SdrRow = {
   asistencia: number | null; oportunidades: number; llamadas: number | null; llamadas1min: number | null;
   llamadasPorRealizada: number | null; clientes: string[];
 };
+export type SdrDetail = {
+  agendadas: number; noshow: number; reagendar: number; conResultado: number; pctResultado: number | null; tasaOportunidad: number | null;
+  realizadasPrev: number; asistenciaPrev: number | null; agendadasEnElMes: number;
+  porCliente: { cliente: string; meta: number; realizadas: number; pendientes: number; noshow: number; reagendar: number; proyeccion: number;
+    pctProy: number | null; estado: ClientEstado; asistencia: number | null; oportunidades: number; pctResultado: number | null }[];
+  evolucion: { month: string; realizadas: number; meta: number }[];
+  porActualizar: { fecha: string; cliente: string; empresa: string }[];
+  proximas: { fecha: string; cliente: string; empresa: string }[];
+};
 export type MonthPoint = { month: string; realizadas: number; meta: number; cumplimiento: number | null; asistencia: number | null; pctResultado: number | null; tasaOportunidad: number | null };
 export type Dashboard = ReturnType<typeof buildDashboard>;
 
@@ -305,6 +314,43 @@ export function buildDashboard(inp: BuildInput) {
   }).filter((s) => s.meta > 0 || s.realizadas + s.pendientes > 0 || (s.llamadas ?? 0) > 0);
   sdrs.sort((a, b) => Number(b.meta > 0) - Number(a.meta > 0) || (b.pctMeta ?? -1) - (a.pctMeta ?? -1) || b.realizadas - a.realizadas || a.nombre.localeCompare(b.nombre));
 
+  // Detalle por SDR (vista «Mis números»): por cliente, evolución y reuniones por actualizar
+  const sdrDetail: Record<string, SdrDetail> = {};
+  for (const s of sdrs) {
+    const mine = ms.filter((m) => m.sdr === s.key);
+    const metaPorCliente = new Map<string, number>();
+    for (const a of asgOf(month)) if (a.sdr[s.key]) metaPorCliente.set(a.cliente, (metaPorCliente.get(a.cliente) ?? 0) + a.sdr[s.key]);
+    const clis = new Set<string>([...metaPorCliente.keys(), ...mine.map((m) => m.cliente)]);
+    const porCliente = [...clis].map((cliente) => {
+      const c = count(mine.filter((m) => m.cliente === cliente));
+      const meta = metaPorCliente.get(cliente) ?? 0;
+      const pr = proj(c);
+      return {
+        cliente, meta, realizadas: c.realizadas, pendientes: c.pendientes, noshow: c.noshow, reagendar: c.reagendar, proyeccion: pr,
+        pctProy: ratio(pr, meta), estado: clientEstado(meta, pr), asistencia: asist(c), oportunidades: c.oportunidades,
+        pctResultado: ratio(c.conResultado, c.realizadas),
+      };
+    }).sort((a, b) => b.meta - a.meta || b.realizadas - a.realizadas);
+    const evolucion: { month: string; realizadas: number; meta: number }[] = [];
+    for (let mo = "2026-01"; mo <= curMonth; mo = addMonths(mo, 1)) {
+      const meta = asgOf(mo).reduce((acc, a) => acc + (a.sdr[s.key] ?? 0), 0);
+      const realizadas = ofMonth(mo).filter((m) => m.sdr === s.key && m.estado === "realizada").length;
+      if (meta || realizadas) evolucion.push({ month: mo, realizadas, meta });
+    }
+    const c = count(mine);
+    const prevMine = prevMs.filter((m) => m.sdr === s.key);
+    const brief = (m: Meeting) => ({ fecha: m.fR, cliente: m.cliente, empresa: m.empresa });
+    sdrDetail[s.key] = {
+      agendadas: c.agendadas, noshow: c.noshow, reagendar: c.reagendar, conResultado: c.conResultado,
+      pctResultado: ratio(c.conResultado, c.realizadas), tasaOportunidad: ratio(c.oportunidades, c.conResultado),
+      realizadasPrev: prevMine.filter((m) => m.estado === "realizada").length, asistenciaPrev: asist(count(prevMine)),
+      agendadasEnElMes: meetings.filter((m) => m.sdr === s.key && m.fAg && monthOf(m.fAg) === month).length,
+      porCliente, evolucion,
+      porActualizar: mine.filter((m) => m.estado === "pendiente" && m.fR < today).sort((a, b) => a.fR.localeCompare(b.fR)).map(brief),
+      proximas: mine.filter((m) => m.estado === "pendiente" && m.fR >= today).sort((a, b) => a.fR.localeCompare(b.fR)).map(brief),
+    };
+  }
+
   // ---------- evolución (enero 2026 → mes en curso) ----------
   const evolution: MonthPoint[] = [];
   for (let mo = "2026-01"; mo <= curMonth; mo = addMonths(mo, 1)) {
@@ -343,7 +389,7 @@ export function buildDashboard(inp: BuildInput) {
       pasadasSinEstado,
       llamadasPorRealizada: allo?.total && tot.realizadas ? allo.total.dials / tot.realizadas : null,
     },
-    clients, sdrs, evolution, canales,
+    clients, sdrs, sdrDetail, evolution, canales,
     calls: allo ? { total: allo.total, weekly: allo.weekly, errors: allo.errors } : null,
     prospeccion: inp.plans ? buildProspeccion(inp.plans, month, today, inp.prospectoras, ms) : null,
   };
@@ -554,6 +600,72 @@ export function recomendaciones(d: Dashboard): Recomendacion[] {
       });
   }
 
+  const rank = { alta: 0, media: 1, baja: 2 };
+  return out.sort((a, b) => rank[a.nivel] - rank[b.nivel]);
+}
+
+// ---------- vista por SDR: solo sus números ----------
+export type SdrView = {
+  month: string; today: string; isCurrent: boolean; teamRate: number;
+  sdr: SdrRow; detail: SdrDetail;
+  equipo: { realizadasPorSdr: number | null; asistencia: number | null; pctResultado: number | null; llamadasPorRealizada: number | null };
+};
+export function sdrView(d: Dashboard, key: string): SdrView | null {
+  const sdr = d.sdrs.find((s) => s.key === key);
+  const detail = d.sdrDetail[key];
+  if (!sdr || !detail) return null;
+  const conLlamadas = d.sdrs.filter((s) => s.llamadas && s.realizadas);
+  return {
+    month: d.month, today: d.today, isCurrent: d.isCurrent, teamRate: d.teamRate, sdr, detail,
+    equipo: {
+      realizadasPorSdr: d.kpis.realizadasPorSdr, asistencia: d.kpis.asistencia, pctResultado: d.kpis.pctResultado,
+      llamadasPorRealizada: conLlamadas.length
+        ? conLlamadas.reduce((a, s) => a + (s.llamadas ?? 0), 0) / conLlamadas.reduce((a, s) => a + s.realizadas, 0) : null,
+    },
+  };
+}
+
+// Alertas personales del SDR (mismas ideas que las del equipo, en primera persona)
+export function sdrRecomendaciones(v: SdrView): Recomendacion[] {
+  const out: Recomendacion[] = [];
+  const { sdr, detail: dt } = v;
+  const pct = (x: number | null) => (x === null ? "—" : `${Math.round(x * 100)}%`);
+  const fecha = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  if (dt.porActualizar.length)
+    out.push({
+      nivel: "alta", area: "Registro", titulo: `Tienes ${dt.porActualizar.length} ${dt.porActualizar.length === 1 ? "reunión que ya pasó" : "reuniones que ya pasaron"} sin estado`,
+      detalle: dt.porActualizar.slice(0, 6).map((m) => `${fecha(m.fecha)} ${m.empresa || "—"} (${m.cliente})`).join(" · ") + (dt.porActualizar.length > 6 ? ` y ${dt.porActualizar.length - 6} más` : ""),
+      accion: "Marca Realizado (Si / No / Reagendar) en la planilla o en Células SDR → Registro de reuniones.",
+    });
+  const riesgo = dt.porCliente.filter((c) => c.meta > 0 && c.estado === "En riesgo");
+  if (riesgo.length)
+    out.push({
+      nivel: v.isCurrent ? "alta" : "media", area: "Meta",
+      titulo: `${riesgo.length === 1 ? "Un cliente proyecta" : `${riesgo.length} clientes proyectan`} bajo el 80% de tu meta`,
+      detalle: riesgo.map((c) => `${c.cliente}: ${c.realizadas}/${c.meta}, proyección ${c.proyeccion}`).join(" · "),
+      accion: v.isCurrent ? "Prioriza agenda en esos clientes y conversa con tu líder si te falta stock de contactos." : "Revisa con tu líder qué faltó.",
+    });
+  if (v.isCurrent && sdr.meta > 0 && dt.proximas.length === 0 && sdr.realizadas < sdr.meta)
+    out.push({
+      nivel: "alta", area: "Agenda", titulo: "No tienes reuniones agendadas por realizar este mes",
+      detalle: `Llevas ${sdr.realizadas} de ${sdr.meta}.`, accion: "Enfócate en agendar para las próximas semanas.",
+    });
+  if (sdr.asistencia !== null && sdr.asistencia < 0.8 && sdr.realizadas + dt.noshow + dt.reagendar >= 4)
+    out.push({
+      nivel: "media", area: "Asistencia", titulo: `Tu asistencia es ${pct(sdr.asistencia)} (${dt.noshow} no show, ${dt.reagendar} por reagendar)`,
+      detalle: `El equipo va en ${pct(v.equipo.asistencia)}.`, accion: "Reconfirma el día hábil anterior y rescata los no show con nueva fecha.",
+    });
+  if (sdr.realizadas >= 2 && dt.pctResultado !== null && dt.pctResultado < 0.9)
+    out.push({
+      nivel: "media", area: "Resultado", titulo: `Solo ${pct(dt.pctResultado)} de tus realizadas tiene resultado (meta 90%)`,
+      detalle: "", accion: "Completa Propuesta/Oportunidad cuando tengas el feedback del cliente.",
+    });
+  if (sdr.llamadasPorRealizada && v.equipo.llamadasPorRealizada && sdr.llamadasPorRealizada > v.equipo.llamadasPorRealizada * 1.5 && (sdr.llamadas ?? 0) >= 100)
+    out.push({
+      nivel: "baja", area: "Llamadas",
+      titulo: `Necesitas ${Math.round(sdr.llamadasPorRealizada)} llamadas por reunión realizada (equipo: ${Math.round(v.equipo.llamadasPorRealizada)})`,
+      detalle: "", accion: "Revisa con tu líder la base de contactos, los horarios y el discurso.",
+    });
   const rank = { alta: 0, media: 1, baja: 2 };
   return out.sort((a, b) => rank[a.nivel] - rank[b.nivel]);
 }

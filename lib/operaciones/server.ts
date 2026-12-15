@@ -1,6 +1,6 @@
 // Tablero de Operaciones: lectura de las fuentes en el servidor (credenciales
 // de Google y Allo nunca van al navegador) + caché de 10 min por mes en
-// allo_response_cache (clave operaciones:v1:<mes>). Cada fuente falla por
+// allo_response_cache (clave operaciones:v2:<mes>). Cada fuente falla por
 // separado: el tablero sale igual con el aviso de la sección afectada.
 import { supabaseAdmin } from "@/lib/supabase";
 import { getSheetValues } from "@/lib/googleSheets";
@@ -10,7 +10,7 @@ import { addMonths, buildDashboard, daysInMonth, parseAssignments, parseMeetings
 import { canonClient, newUnmatched, PeopleRegistry } from "./normalize";
 
 const SHEET_ID = "11vYlkzNlRwmEpGbeDNWpceDlhh36-B9gIgXU_emuRRk";
-const CACHE_PREFIX = "operaciones:v1:";
+const CACHE_PREFIX = "operaciones:v2:";
 const CACHE_MS = 10 * 60_000;
 const CACHE_ERR_MS = 2 * 60_000;
 
