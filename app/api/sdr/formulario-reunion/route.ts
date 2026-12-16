@@ -59,7 +59,10 @@ export async function GET(req: NextRequest) {
     bridge = await fs.readFile(path.join(process.cwd(), "content/formulario-reunion/bridge.js"), "utf8");
   } catch {}
   const from = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
-  const holidays = HOLIDAYS.filter((h) => h.date >= from).map((h) => ({
+  // 24 y 31 de diciembre (baja actividad) no se avisan en el formulario
+  // (pedido de BullsEye 16-dic-2026); siguen en la Alerta de feriados.
+  const skipInForm = (h: (typeof HOLIDAYS)[number]) => h.kind === "low" && /-12-(24|31)$/.test(h.date);
+  const holidays = HOLIDAYS.filter((h) => h.date >= from && !skipInForm(h)).map((h) => ({
     d: h.date,
     c: COUNTRIES[h.country].name,
     k: h.kind,
