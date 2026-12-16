@@ -288,10 +288,12 @@ export function demoPulsoDataset(): RadarDataset {
   const HELD_BY_MONTH = [3, 6, 10, 12, 11, 15, 12, 16];
   const FAILED_BY_MONTH = [1, 1, 2, 3, 3, 3, 3, 3];
   const prevBusinessDay = (s: string) => { let d = s; while ([0, 6].includes(day(d).getUTCDay())) d = addDays(d, -1); return d; };
-  // n fechas hábiles repartidas en el mes (diciembre hasta el 15)
+  // n fechas hábiles repartidas en el mes (diciembre hasta el 15). El día
+  // nunca baja de 1: con «-1» al azar salía «2026-12-00» (fecha inválida) y
+  // Pulso ABM del Demo se caía con «Application error».
   const datesIn = (mo: string, n: number) => {
     const last = mo === "2026-12" ? 15 : 28;
-    return Array.from({ length: n }, (_, k) => businessDay(`${mo}-${String(Math.min(last, 1 + Math.floor(((k + 0.5) * last) / n) + int(-1, 1))).padStart(2, "0")}`)).sort();
+    return Array.from({ length: n }, (_, k) => businessDay(`${mo}-${String(Math.max(1, Math.min(last, 1 + Math.floor(((k + 0.5) * last) / n) + int(-1, 1)))).padStart(2, "0")}`)).sort();
   };
   type Slot = { fecha: string; kind: "held" | "failed"; failIdx?: number };
   const slots: Slot[] = [];
