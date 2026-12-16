@@ -8,6 +8,7 @@ import ReunionesFuturasView from "./ReunionesFuturasView";
 import ReunionesPasadasView from "./ReunionesPasadasView";
 import MeetingDetail from "./MeetingDetail";
 import PeithoUsersManager from "./PeithoUsersManager";
+import KnowledgeBaseView from "./KnowledgeBaseView";
 
 // Peitho dentro del portal de BullsEye (Pulso ABM → Peitho y Oportunidades →
 // Peitho), para clientes con "Incluir Peitho" = Sí. Mismas vistas que
@@ -16,7 +17,7 @@ import PeithoUsersManager from "./PeithoUsersManager";
 //   portal del cliente → base "/api/portal/peitho/proxy"
 //   app interna        → base "/api/clients/<id>/peitho/proxy" (+ pestaña Usuarios)
 
-type Tab = "panel" | "futuras" | "pasadas" | "usuarios";
+type Tab = "panel" | "futuras" | "pasadas" | "conocimiento" | "usuarios";
 
 function useList<T>(load: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null);
@@ -42,7 +43,17 @@ async function json<T>(res: Response): Promise<T> {
   return body as T;
 }
 
-export default function PeithoWorkspace({ base, internal }: { base: string; internal: boolean }) {
+// showKnowledgeBase: pestaña "Base de conocimiento" (solo lectura). Hoy solo la
+// usa el Modo Demo (DemoPeithoLive), para explicar con qué se nutre Peitho.
+export default function PeithoWorkspace({
+  base,
+  internal,
+  showKnowledgeBase = false,
+}: {
+  base: string;
+  internal: boolean;
+  showKnowledgeBase?: boolean;
+}) {
   const api = useMemo(() => peithoApiFor(base), [base]);
   const [tab, setTab] = useState<Tab>("pasadas");
   const [meetingId, setMeetingId] = useState<string | null>(null);
@@ -56,6 +67,7 @@ export default function PeithoWorkspace({ base, internal }: { base: string; inte
     ...(limited ? [] : ([["panel", "Panel de control"]] as [Tab, string][])),
     ["futuras", "Reuniones futuras"],
     ["pasadas", "Reuniones pasadas"],
+    ...(showKnowledgeBase ? ([["conocimiento", "Base de conocimiento"]] as [Tab, string][]) : []),
     ...(internal ? ([["usuarios", "Usuarios de Peitho"]] as [Tab, string][]) : []),
   ];
 
@@ -106,6 +118,8 @@ export default function PeithoWorkspace({ base, internal }: { base: string; inte
           <Meetings scope="upcoming" reloadKey={reloadKey} />
         ) : tab === "pasadas" ? (
           <Meetings scope="past" reloadKey={reloadKey} peithoClientId={me.data?.clientId ?? null} />
+        ) : tab === "conocimiento" && showKnowledgeBase ? (
+          <KnowledgeBaseView peithoClientId={me.data?.clientId ?? null} />
         ) : (
           <PeithoUsersManager base={base} />
         )}

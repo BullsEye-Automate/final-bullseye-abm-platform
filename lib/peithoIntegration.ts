@@ -13,7 +13,7 @@ import { isPeithoEnabled } from "@/lib/peitho";
 // Solo se reenvían las rutas de la lista de abajo (lo que muestran las vistas
 // de Peitho del portal); la gestión de usuarios solo desde la app interna.
 
-type Rule = { method: string; re: RegExp; internalOnly?: boolean };
+type Rule = { method: string; re: RegExp; internalOnly?: boolean; demoOnly?: boolean };
 
 const ID = "[A-Za-z0-9-]+";
 const RULES: Rule[] = [
@@ -27,6 +27,8 @@ const RULES: Rule[] = [
   { method: "GET", re: /^\/panel\/funnel$/ },
   { method: "GET", re: /^\/panel\/funnel\/rows$/ },
   { method: "GET", re: /^\/panel\/ejecutivos$/ },
+  // Base de conocimiento: solo el Modo Demo la muestra (lista de documentos, sin descarga)
+  { method: "GET", re: new RegExp(`^/clients/${ID}/documents$`), demoOnly: true },
   { method: "GET", re: /^\/integration\/client$/, internalOnly: true },
   { method: "GET", re: /^\/integration\/users$/, internalOnly: true },
   { method: "POST", re: /^\/integration\/users$/, internalOnly: true },
@@ -65,7 +67,7 @@ export async function forwardToPeitho(
   }
   const path = "/" + segments.map(encodeURIComponent).join("/");
   const rule = RULES.find((r) => r.method === req.method && r.re.test(path));
-  if (!rule || (rule.internalOnly && !opts.internal)) {
+  if (!rule || (rule.internalOnly && !opts.internal) || (rule.demoOnly && !opts.demo)) {
     return NextResponse.json({ error: "Ruta de Peitho no permitida" }, { status: 404 });
   }
   // Los datos de Peitho solo para clientes que lo tienen contratado (la

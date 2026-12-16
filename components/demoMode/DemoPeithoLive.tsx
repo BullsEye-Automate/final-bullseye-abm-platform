@@ -8,5 +8,5 @@ import PeithoWorkspace from "@/components/peitho/app/PeithoWorkspace";
 export const DEMO_PEITHO_BASE = "/api/demo/peitho/proxy";
 
 export default function DemoPeithoLive() {
-  return <PeithoWorkspace base={DEMO_PEITHO_BASE} internal={false} />;
+  return <PeithoWorkspace base={DEMO_PEITHO_BASE} internal={false} showKnowledgeBase />;
 }
