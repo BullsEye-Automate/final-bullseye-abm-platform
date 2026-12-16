@@ -10,8 +10,6 @@ import {
   IconRefresh,
 } from "@tabler/icons-react";
 import { useClient, ALL_CLIENTS } from "@/lib/clientContext";
-import { demoDashboard, DEMO_RANGE_LABEL } from "@/lib/demoMode/dashboard";
-import { DEMO_CLIENT_NAME } from "@/lib/demoMode/pulso";
 import LotesPanel from "@/components/wishlist/LotesPanel";
 import type {
   AllClientsDashboard,
@@ -44,21 +42,15 @@ const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v)}%`);
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
 export default function DashboardPage() {
-  const { currentClient, setCurrentClient, clients, demoMode } = useClient();
+  const { currentClient, setCurrentClient, clients } = useClient();
   const [range, setRange] = useState<string>("this_month");
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const clientId = currentClient && currentClient.id !== ALL_CLIENTS.id && !demoMode ? currentClient.id : null;
+  const clientId = currentClient && currentClient.id !== ALL_CLIENTS.id ? currentClient.id : null;
 
   const load = useCallback(async () => {
-    // Modo Demo: cifras de ejemplo del cliente ficticio, sin consultar la base
-    if (demoMode) {
-      setError(null);
-      setData({ ...demoDashboard(), range: { key: "demo", label: DEMO_RANGE_LABEL } });
-      return;
-    }
     if (!currentClient) return;
     setLoading(true);
     setError(null);
@@ -72,7 +64,7 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [currentClient, clientId, range, demoMode]);
+  }, [currentClient, clientId, range]);
 
   useEffect(() => {
     setData(null);
@@ -91,16 +83,11 @@ export default function DashboardPage() {
           <div className="label">Prospección</div>
           <h1 className="text-2xl font-semibold tracking-tight">Dashboard de prospección</h1>
           <p className="text-sm text-ink-muted mt-1">
-            {demoMode
-              ? `Empresas recomendadas, aprobadas y prospectadas para ${DEMO_CLIENT_NAME}.`
-              : clientId
+            {clientId
               ? `Empresas recomendadas, aprobadas y prospectadas para ${currentClient?.name}.`
               : "Estado de la prospección de cada cliente. Elige un cliente en el menú para ver su detalle."}
           </p>
         </div>
-        {demoMode ? (
-          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full" style={{ background: "#E1F5EE", color: "#0F6E56" }}>Datos de ejemplo</span>
-        ) : (
         <div className="flex items-center gap-2">
           <select value={range} onChange={(e) => setRange(e.target.value)} className="btn-secondary py-1.5 text-sm">
             {RANGES.map(([k, l]) => (
@@ -111,7 +98,6 @@ export default function DashboardPage() {
             {loading ? <IconLoader2 size={16} className="animate-spin" /> : <IconRefresh size={16} />}
           </button>
         </div>
-        )}
       </header>
 
       {error && (

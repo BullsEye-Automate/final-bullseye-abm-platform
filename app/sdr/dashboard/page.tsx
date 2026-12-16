@@ -19,6 +19,8 @@ import FichaDrawer from "./Ficha";
 import { ALLO_LINKS_HELP, callNow } from "./callNow";
 import type { DayTask, DayTasks } from "@/lib/dashboardSdr/miDia";
 import { IconCalendarEvent, IconCheck, IconChecklist, IconPhone } from "@tabler/icons-react";
+import { sdrFetch } from "@/lib/demoMode/sdrFetch";
+import { useClient } from "@/lib/clientContext";
 
 const nf = new Intl.NumberFormat("es-CL");
 const fmt = (n: number) => nf.format(n);
@@ -71,6 +73,8 @@ function HsName({ name, hs, client, type, ed }: { name: string; hs?: string; cli
 }
 
 export default function DashboardSdrPage() {
+  // Modo Demo: datos de ejemplo (lib/demoMode/sdr.ts vía sdrFetch), solo lectura
+  const { demoMode, demoReady } = useClient();
   const [data, setData] = useState<SdrDashboardResponse | null>(null);
   const [sdr, setSdr] = useState<string>("");
   const [loading, setLoading] = useState(true);
@@ -92,7 +96,7 @@ export default function DashboardSdrPage() {
       if (key) qs.set("sdr", key);
       if (fresh) qs.set("fresh", "1");
       if (m) qs.set("month", m);
-      const res = await fetch(`/api/sdr/dashboard?${qs}`);
+      const res = await sdrFetch(`/api/sdr/dashboard?${qs}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
       setData(json);
@@ -114,8 +118,10 @@ export default function DashboardSdrPage() {
     if (q.get("vista") === "facturacion") setView("facturacion");
     const qm = q.get("mes") ?? "";
     if (/^\d{4}-\d{2}$/.test(qm)) setMonth(qm);
-    load(q.get("sdr") ?? "", false, /^\d{4}-\d{2}$/.test(qm) ? qm : "");
-  }, [load]);
+    if (!demoReady) return;
+    setData(null); setClient("");
+    load(demoMode ? "" : q.get("sdr") ?? "", false, /^\d{4}-\d{2}$/.test(qm) ? qm : "");
+  }, [load, demoMode, demoReady]);
 
   const openSdr = (key: string) => { setView((v) => (v === "listas" || v === "dia" ? v : "sdr")); setClient(""); setSdr(key); load(key, false, month); window.scrollTo({ top: 0 }); };
   const changeMonth = (m: string) => { setMonth(m); load(sdr, false, m); };
@@ -130,7 +136,7 @@ export default function DashboardSdrPage() {
     if (!liveKey) return;
     const key = liveKey.split("|")[0];
     let alive = true;
-    fetch(`/api/sdr/dashboard/vivo?sdr=${encodeURIComponent(key)}&contactos=status`)
+    sdrFetch(`/api/sdr/dashboard/vivo?sdr=${encodeURIComponent(key)}&contactos=status`)
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); return j as { at: string; statuses: Record<string, Record<string, string>>; errors: Record<string, string> }; })
       .then((j) => { if (alive) setCtLive({ sdr: key, at: j.at, statuses: j.statuses ?? {}, errors: Object.entries(j.errors ?? {}) }); })
       .catch((e) => { if (alive) setCtLive({ sdr: key, at: "", statuses: {}, errors: [["", (e as Error).message]] }); });
@@ -162,7 +168,7 @@ export default function DashboardSdrPage() {
   const myself = !!data?.me.key && data.me.key === slice?.key;
   // Cambiar status: el SDR en su propia cartera, o líder / Ingri en cualquiera
   const ed: Editing = {
-    can: !!slice && (myself || !!data?.me.canEditAll),
+    can: !demoMode && !!slice && (myself || !!data?.me.canEditAll),
     accts: slice?.accts ?? {},
     fcReady: !!data?.fcReady,
     canBill: !!data?.me.canBill,
@@ -186,7 +192,7 @@ export default function DashboardSdrPage() {
           </h1>
           <p className="text-sm text-ink-muted mt-1">
             {view === "dia" ? "Lo que toca hoy: reuniones, seguimientos (en vivo de HubSpot) y a quién llamar." : view === "sdr" ? "Empresas y contactos asignados por cliente." : view === "listas" ? "Tus empresas por etapa (asignadas, en gestión, en seguimiento, nutridas…), con el status leído en vivo de HubSpot." : view === "celula" ? "Cartera, pendientes y reuniones de cada SDR de la célula." : "Reuniones marcadas «Reunión comisionable» por cliente, con quién las marcó y cuándo."}
-            {data && <> Datos de Pulso ABM, calculados {timeCL(data.generated)}.</>}
+            {data && (demoMode ? <> <span className="inline-block text-xs font-medium px-2 py-0.5 rounded-full bg-brand/10 text-brand align-middle">Datos de ejemplo</span></> : <> Datos de Pulso ABM, calculados {timeCL(data.generated)}.</>)}
           </p>
         </div>
         <div className="flex items-end gap-2 flex-wrap">
@@ -496,7 +502,7 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
   const loadLive = useCallback(async () => {
     setLiveLoading(true); setLiveErr(null);
     try {
-      const res = await fetch(`/api/sdr/dashboard/vivo?sdr=${encodeURIComponent(sdrKey)}`);
+      const res = await sdrFetch(`/api/sdr/dashboard/vivo?sdr=${encodeURIComponent(sdrKey)}`);
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
       setLive(j);
@@ -544,7 +550,7 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
     if (!Object.keys(newCos).length) { setLiveCts(null); return; }
     let alive = true;
     setLiveCtsLoading(true);
-    fetch("/api/sdr/dashboard/vivo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdr: sdrKey, companies: newCos }) })
+    sdrFetch("/api/sdr/dashboard/vivo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdr: sdrKey, companies: newCos }) })
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); if (alive) setLiveCts(j); })
       .catch((e) => { if (alive) setLiveCts({ at: new Date().toISOString(), contacts: [], errors: { "": (e as Error).message } }); })
       .finally(() => { if (alive) setLiveCtsLoading(false); });
@@ -1019,7 +1025,7 @@ function loadOpts(id: string, sub: string | null): Promise<StatusOpts> {
   const k = `${id}|${sub ?? ""}`;
   if (!optsCache.has(k)) {
     const qs = new URLSearchParams({ client_id: id, ...(sub ? { sub } : {}) });
-    optsCache.set(k, fetch(`/api/sdr/dashboard/status?${qs}`).then(async (r) => {
+    optsCache.set(k, sdrFetch(`/api/sdr/dashboard/status?${qs}`).then(async (r) => {
       const j = await r.json();
       if (!r.ok) { optsCache.delete(k); throw new Error(j.error || `Error ${r.status}`); }
       return j as StatusOpts;
@@ -1062,7 +1068,7 @@ function FacturarBox({ m, ed }: { m: SdrMeeting; ed: Editing }) {
   const toggle = async (value: boolean) => {
     setBusy(true); setErr(null);
     try {
-      const res = await fetch("/api/sdr/dashboard/facturar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: m.id, value }) });
+      const res = await sdrFetch("/api/sdr/dashboard/facturar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: m.id, value }) });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
       ed.onFc(m.id!, value);
@@ -1088,7 +1094,7 @@ function ComisionableEditors() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    fetch("/api/sdr/dashboard/comisionables-editores").then(async (r) => {
+    sdrFetch("/api/sdr/dashboard/comisionables-editores").then(async (r) => {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setData(j);
@@ -1097,7 +1103,7 @@ function ComisionableEditors() {
   const save = async (emails: string[]) => {
     setBusy(true); setErr(null);
     try {
-      const r = await fetch("/api/sdr/dashboard/comisionables-editores", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ emails }) });
+      const r = await sdrFetch("/api/sdr/dashboard/comisionables-editores", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ emails }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setData(j); setAdd("");
@@ -1152,7 +1158,7 @@ function BillingView({ today }: { today: string }) {
   const [onlyMarked, setOnlyMarked] = useState(true);
   useEffect(() => {
     setRows(null); setErr(null);
-    fetch(`/api/sdr/dashboard/facturacion?month=${month}`).then(async (r) => {
+    sdrFetch(`/api/sdr/dashboard/facturacion?month=${month}`).then(async (r) => {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setRows(j.rows); setReady(j.ready);
@@ -1258,7 +1264,7 @@ function StatusCell({ type, rec, ed }: { type: "company" | "contact"; rec: { c: 
     if (!value) return;
     setBusy(true); setMsg(null);
     try {
-      const res = await fetch("/api/sdr/dashboard/status", {
+      const res = await sdrFetch("/api/sdr/dashboard/status", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ client_id: acct.id, sub: acct.sub, type, hs: rec.hs, value, prev: rec.st }),
       });
@@ -1434,7 +1440,7 @@ function useIcpFits(rows: SdrContact[], accts: SdrSlice["accts"]) {
     if (!Object.keys(items).length) return;
     let alive = true;
     setLoading(true);
-    fetch("/api/sdr/dashboard/icp-fit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) })
+    sdrFetch("/api/sdr/dashboard/icp-fit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) })
       .then((r) => r.json())
       .then((j: { fits?: Record<string, Record<string, { fit: number; why: string }>> }) => {
         for (const [id, ts] of Object.entries(items)) for (const t of ts) icpFitCache.set(`${id}|${t}`, j.fits?.[id]?.[t] ?? null);
@@ -1472,7 +1478,7 @@ function usePrevMeetings(names: string[]) {
     if (!todo.length) return;
     let alive = true;
     setLoading(true);
-    fetch("/api/sdr/dashboard/reuniones-previas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names: todo }) })
+    sdrFetch("/api/sdr/dashboard/reuniones-previas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names: todo }) })
       .then((r) => r.json())
       .then((j: { prev?: Record<string, PrevMeeting[]> }) => { if (j.prev) for (const n of todo) prevCache.set(n, j.prev[n] ?? []); })
       .catch(() => { /* sin dato: no se marca */ })
@@ -1572,7 +1578,7 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
   const loadTasks = useCallback(async () => {
     setTLoading(true); setTErr(null);
     try {
-      const r = await fetch(`/api/sdr/dashboard/dia?sdr=${encodeURIComponent(slice.key)}`);
+      const r = await sdrFetch(`/api/sdr/dashboard/dia?sdr=${encodeURIComponent(slice.key)}`);
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setTasks(j);
@@ -1581,7 +1587,7 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
   useEffect(() => { loadTasks(); }, [loadTasks]);
 
   const post = async (payload: Record<string, unknown>) => {
-    const r = await fetch("/api/sdr/dashboard/dia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdr: slice.key, ...payload }) });
+    const r = await sdrFetch("/api/sdr/dashboard/dia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdr: slice.key, ...payload }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
     return j;

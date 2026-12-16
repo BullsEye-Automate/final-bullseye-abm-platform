@@ -2,7 +2,7 @@
 // muestran solo datos de ejemplo; el resto de la app queda oculta (menú y
 // rutas) para que en una reunión no se vea información de ningún cliente.
 export const DEMO_ROUTES: { href: string; label: string }[] = [
-  { href: "/dashboard", label: "Dashboard de prospección" },
+  { href: "/sdr/dashboard", label: "Dashboard SDR" },
   { href: "/analisis/radar-abm", label: "Pulso ABM" },
   { href: "/oportunidades/peitho", label: "Peitho" },
 ];

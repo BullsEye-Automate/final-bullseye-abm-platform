@@ -9,6 +9,7 @@ import type { CompanyMeeting, ContactDetail, Ficha, FichaContact, FichaItem, Fic
 import Composer from "./Composer";
 import { PHONE_STATUSES, type PhoneStatus } from "@/lib/dashboardSdr/phoneStatus";
 import { ALLO_LINKS_HELP, callNow } from "./callNow";
+import { sdrFetch } from "@/lib/demoMode/sdrFetch";
 
 type Acct = { id: string; sub: string | null; edit: boolean; portal?: number };
 type Rec = { c: string; hs: string; n: string };
@@ -72,7 +73,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
     setLoading(true); setErr(null);
     try {
       const qs = new URLSearchParams({ client_id: acct.id, hs: rec.hs, ...(acct.sub ? { sub: acct.sub } : {}) });
-      const r = await fetch(`/api/sdr/dashboard/ficha?${qs}`);
+      const r = await sdrFetch(`/api/sdr/dashboard/ficha?${qs}`);
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setData(j);
@@ -89,7 +90,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
     if (!acct) return false;
     setSaving(true); setMsg(null);
     try {
-      const r = await fetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, ...payload }) });
+      const r = await sdrFetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, ...payload }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       const parts = ["Guardado en HubSpot."];
@@ -107,7 +108,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
     if (!acct || !ids.length) return;
     setDialing(true); setDialMsg(null);
     try {
-      const r = await fetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, action: "dial", contacts: ids }) });
+      const r = await sdrFetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, action: "dial", contacts: ids }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       const sk = (j.skipped ?? []) as { n: string; why: string }[];
@@ -127,7 +128,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
     if (!focus || !acct) return;
     let alive = true;
     const qs = new URLSearchParams({ client_id: acct.id, hs: rec.hs, details: focus.hs, ...(acct.sub ? { sub: acct.sub } : {}) });
-    fetch(`/api/sdr/dashboard/ficha?${qs}`)
+    sdrFetch(`/api/sdr/dashboard/ficha?${qs}`)
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); if (alive) { setDetails(j.details ?? []); setCanEditPhones(!!j.canEdit); } })
       .catch((e) => { if (alive) setDetErr((e as Error).message); });
     return () => { alive = false; };
@@ -137,7 +138,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
     if (!acct || !focus || !d.e164) return;
     setValMsg(null);
     try {
-      const r = await fetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, action: "validate_phone", contact: focus.hs, number: d.e164, status }) });
+      const r = await sdrFetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, action: "validate_phone", contact: focus.hs, number: d.e164, status }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setDetails((ds) => ds ? ds.map((x) => (x.e164 === d.e164 ? { ...x, validation: j.validation } : x)) : ds);

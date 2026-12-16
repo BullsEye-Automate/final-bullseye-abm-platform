@@ -137,7 +137,7 @@ const SECTIONS: Section[] = [
 
 // Menú del Modo Demo: solo las pantallas con datos de ejemplo, en el orden del recorrido
 const DEMO_SECTIONS: Section[] = [
-  { label: "Prospección", items: [{ href: "/dashboard", label: "Dashboard de prospección", icon: IconLayoutDashboard }] },
+  { label: "SDR", items: [{ href: "/sdr/dashboard", label: "Dashboard SDR", icon: IconLayoutDashboard }] },
   { label: "Análisis", items: [{ href: "/analisis/radar-abm", label: "Pulso ABM", icon: IconActivityHeartbeat }] },
   { label: "Oportunidades", items: [{ href: "/oportunidades/peitho", label: "Peitho", icon: IconSparkles }] },
 ];
@@ -151,7 +151,7 @@ function DemoSwitch() {
   function toggle() {
     const on = !demoMode;
     setDemoMode(on);
-    if (on && !isDemoRoute(pathname)) router.push("/dashboard");
+    if (on && !isDemoRoute(pathname)) router.push("/sdr/dashboard");
   }
   return (
     <div className="px-3 mb-4">

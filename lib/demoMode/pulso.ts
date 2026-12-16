@@ -314,6 +314,15 @@ export function demoPulsoDataset(): RadarDataset {
     co.opp = Mc.some((m) => m.st === "Realizada" && m.res === "Oportunidad");
   }
 
+  // Ningún contacto con el nombre de un SDR del Demo (se prestaría a confusión)
+  const ALT = ["Larraín", "Hurtado", "Benavides"];
+  for (const c of contacts) {
+    if (!SDRS.includes(c.n)) continue;
+    const n = `${c.n.split(" ")[0]} ${ALT[Number(c.id) % ALT.length]}`;
+    for (const m of meetings) if (m.ct === c.id) m.ctn = n;
+    c.n = n;
+  }
+
   const client: RadarClientData = {
     name: DEMO_CLIENT_NAME,
     universe: companies.length,

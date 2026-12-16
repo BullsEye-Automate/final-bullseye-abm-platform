@@ -10,6 +10,7 @@
 import { useEffect, useState } from "react";
 import { IconBrandLinkedin, IconBrandWhatsapp, IconCopy, IconLoader2, IconMail, IconSend, IconSparkles } from "@tabler/icons-react";
 import type { ContactChannels } from "@/lib/dashboardSdr/ficha";
+import { sdrFetch } from "@/lib/demoMode/sdrFetch";
 
 type Channel = "email" | "whatsapp" | "linkedin";
 type Acct = { id: string; sub: string | null };
@@ -53,17 +54,17 @@ export default function Composer({ acct, companyHs, contact, onLogged }: {
 
   useEffect(() => {
     if (!open || ch || chErr) return;
-    fetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: companyHs, action: "channels", contact: contact.hs }) })
+    sdrFetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: companyHs, action: "channels", contact: contact.hs }) })
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); setCh(j); })
       .catch((e) => setChErr(e.message));
-    fetch("/api/auth/gmail/status").then((r) => r.json()).then((j) => setGmail({ email: j.email ?? null, userId: j.userId ?? null })).catch(() => setGmail({ email: null, userId: null }));
+    sdrFetch("/api/auth/gmail/status").then((r) => r.json()).then((j) => setGmail({ email: j.email ?? null, userId: j.userId ?? null })).catch(() => setGmail({ email: null, userId: null }));
   }, [open, ch, chErr, acct.id, acct.sub, companyHs, contact.hs]);
 
   const generate = async (extra?: string) => {
     setBusy("gen"); setMsg(null); setOpened(false);
     const history: Msg[] = extra ? [...msgs, { role: "user", content: extra }] : [{ role: "user", content: "Genera el mensaje" }];
     try {
-      const r = await fetch("/api/agente-contenido-v2", {
+      const r = await sdrFetch("/api/agente-contenido-v2", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           clientId: acct.id, messages: history, emailType: type, channel,
@@ -83,7 +84,7 @@ export default function Composer({ acct, companyHs, contact, onLogged }: {
   };
 
   const logActivity = async (kind: "whatsapp" | "linkedin" | "email") => {
-    const r = await fetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: companyHs, action: "create", kind, body, subject: subject || undefined, contact: contact.hs }) });
+    const r = await sdrFetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: companyHs, action: "create", kind, body, subject: subject || undefined, contact: contact.hs }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
   };
@@ -92,7 +93,7 @@ export default function Composer({ acct, companyHs, contact, onLogged }: {
     if (!ch?.email) return;
     setBusy("send"); setMsg(null);
     try {
-      const r = await fetch("/api/auth/gmail/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: ch.email, subject, body, clientId: acct.id }) });
+      const r = await sdrFetch("/api/auth/gmail/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: ch.email, subject, body, clientId: acct.id }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       // El envío ya lo registra en el HubSpot de BullsEye; en un HubSpot propio del cliente se deja la nota
