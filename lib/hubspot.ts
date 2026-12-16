@@ -1,3 +1,5 @@
+import { chileDayKey } from "@/lib/timezone";
+
 const HS = "https://api.hubapi.com";
 
 // token: HubSpot de un cliente (client_configs.hubspot_access_token); sin
@@ -389,7 +391,7 @@ export async function fetchHSActivityCountsByCreatorDaily(
   const dayOf = (ts: string | undefined) => {
     const ms = ts ? (/^\d+$/.test(ts) ? Number(ts) : Date.parse(ts)) : NaN;
     if (!isFinite(ms)) return null;
-    return new Date(ms - 4 * 3600000).toISOString().slice(0, 10); // UTC-4 (Chile), ver lib/timezone.ts
+    return chileDayKey(ms); // día de Chile (con horario de verano), ver lib/timezone.ts
   };
   const bump = (userId: string | undefined, ts: string | undefined, field: keyof HSActivityCounts) => {
     const day = dayOf(ts);

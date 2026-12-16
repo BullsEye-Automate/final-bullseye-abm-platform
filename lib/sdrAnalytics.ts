@@ -4,7 +4,7 @@
 // no duplicar (y potencialmente desalinear) esta lógica en cada reporte
 // nuevo que agrupe los mismos datos de otra forma.
 import type { RangeKey } from "@/lib/dashboardRanges";
-import { CHILE_UTC_OFFSET_HOURS, toChileParts } from "@/lib/timezone";
+import { CHILE_UTC_OFFSET_HOURS, toChileParts, chileDayKey } from "@/lib/timezone";
 
 export function toDateParam(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -55,20 +55,17 @@ export function resolveMeetingsRangeEnd(rangeKey: RangeKey, fallbackEnd: Date, n
 
 // call.date de Allo es un timestamp ISO completo en UTC, no "YYYY-MM-DD".
 // Los rangos de fecha (dateFrom/dateTo) representan días calendario del
-// negocio, que opera en horario de Chile (UTC-4, sin horario de verano
-// desde 2019) — no UTC. Sin este ajuste, llamadas hechas entre las 20:00 y
-// medianoche hora Chile caen, en UTC, dentro del día calendario siguiente,
-// y quedaban excluidas del día correcto (se detectó comparando 'Ayer' con
-// el dashboard de Allo: la app contaba menos llamadas que Allo).
+// negocio, que opera en horario de Chile (America/Santiago: UTC-3 en verano,
+// UTC-4 en invierno) — no UTC. Sin este ajuste, llamadas hechas de noche en
+// Chile caen, en UTC, dentro del día calendario siguiente y quedaban
+// excluidas del día correcto. La conversión vive en lib/timezone.ts.
 // NOTA: asume horario de Chile para todos los números — si en el futuro
 // se opera con clientes en otro país, esto debe volverse por número
-// (AlloNumber.country) en vez de un offset fijo. CHILE_UTC_OFFSET_HOURS
-// vive en lib/timezone.ts (compartido con dashboardRanges.resolveRange) y
-// se re-exporta acá para no romper imports existentes de este archivo.
+// (AlloNumber.country). CHILE_UTC_OFFSET_HOURS se re-exporta solo para no
+// romper imports antiguos (está obsoleto: Chile cambia de horario).
 export { CHILE_UTC_OFFSET_HOURS };
 export function callDateKey(isoDate: string): string {
-  const shifted = new Date(new Date(isoDate).getTime() + CHILE_UTC_OFFSET_HOURS * 3600000);
-  return shifted.toISOString().slice(0, 10);
+  return chileDayKey(isoDate);
 }
 
 // Normaliza nombres de SDR para poder emparejar el usuario de Allo (llamadas)
