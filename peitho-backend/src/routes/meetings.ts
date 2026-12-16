@@ -1021,7 +1021,7 @@ meetingsRouter.post('/meetings/:id/reprocess', requireAuth, requireAdmin, async 
       return;
     }
     if (!meeting.recall_bot_id) {
-      res.status(400).json({ error: 'Esta reunión no tiene un bot de Recall asociado (recall_bot_id vacío)' });
+      res.status(400).json({ error: 'Esta reunión no tiene un bot de grabación asociado' });
       return;
     }
 

@@ -225,7 +225,7 @@ export default async function MeetingDetailPage({ params }: { params: { id: stri
             </div>
             {isAdmin && (
               <div>
-                <p className="text-xs font-medium text-gray-500">ID de reunión (Recall)</p>
+                <p className="text-xs font-medium text-gray-500">ID de grabación</p>
                 <p className="text-gray-700 font-mono text-xs">{meeting.recall_bot_id ?? "—"}</p>
               </div>
             )}

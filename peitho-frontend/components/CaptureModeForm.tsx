@@ -67,7 +67,7 @@ export default function CaptureModeForm({
               : { background: "#fff", color: "#374151", borderColor: "#E5E7EB" }
           }
         >
-          Bot visible (Recall)
+          Bot visible
         </button>
         <button
           onClick={() => handleChange("extension")}

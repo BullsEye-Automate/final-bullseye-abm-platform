@@ -110,7 +110,7 @@ export default function BotCalendarResyncButton() {
 
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-2">
-      <h2 className="text-sm font-semibold text-gray-900">Calendario del bot de Recall</h2>
+      <h2 className="text-sm font-semibold text-gray-900">Calendario del bot</h2>
       <p className="text-xs text-gray-500">
         Fuerza una resincronización completa del calendario de <code>bot@peithob2b.com</code> (los próximos 90 días,
         no solo lo que cambió desde la última vez) — usalo cuando una invitación al bot con link válido no aparece en
