@@ -16,7 +16,7 @@ export default function DemoPeitho() {
     const names = new Map(ds.client.contacts.map((c) => [String(c.id), c] as const));
     const cos = new Map(ds.client.companies.map((c) => [String(c.id), c] as const));
     const ms = [...ds.client.meetings].sort((a, b) => b.fecha.localeCompare(a.fecha));
-    return { past: ms.filter((m) => m.st === "Realizada"), future: ms.filter((m) => m.st !== "Realizada").reverse(), names, cos };
+    return { past: ms.filter((m) => m.st === "Realizada"), future: ms.filter((m) => m.st === "Pendiente" || m.st === "Reprogramada").reverse(), names, cos };
   }, []);
   // Predicción de éxito de Peitho (1 a 5) a partir de la probabilidad de cierre
   const score = (prob?: number, res?: string) => (prob != null ? Math.max(1, Math.min(5, Math.round(prob / 20))) : res === "Oportunidad" ? 4 : 3);

@@ -191,10 +191,10 @@ function meetingPanel(M: any, realization: number | null) {
     <rect x="${cx - 34}" y="${cy + 34}" width="68" height="28" rx="6" fill="#0b1640" stroke="#62E0D8" stroke-opacity=".5"/>
     <text x="${cx}" y="${cy + 54}" text-anchor="middle" font-size="17" font-weight="700" fill="#fff">${pct == null ? "—" : P(pct)}</text>
   </svg>`;
-  // Barras: realizadas por mes (últimos 6 meses con datos)
+  // Barras: realizadas por mes (últimos 6 meses con datos; 8 en el Modo Demo)
   const byMonth = new Map<string, number>();
   for (const m of held) if (m.fecha) byMonth.set(m.fecha.slice(0, 7), (byMonth.get(m.fecha.slice(0, 7)) ?? 0) + 1);
-  const months = [...byMonth.keys()].sort().slice(-6), maxB = Math.max(1, ...months.map((k) => byMonth.get(k) ?? 0));
+  const months = [...byMonth.keys()].sort().slice(M.source === "demo" ? -8 : -6), maxB = Math.max(1, ...months.map((k) => byMonth.get(k) ?? 0));
   const bw = 26, gap = 12, bh = 92;
   const barsSvg = months.length ? `<svg viewBox="0 0 ${months.length * (bw + gap)} ${bh + 30}" class="ra-ip-bars">${months.map((k, i) => {
     const v = byMonth.get(k) ?? 0, h = Math.max(3, (v / maxB) * bh), x = i * (bw + gap);

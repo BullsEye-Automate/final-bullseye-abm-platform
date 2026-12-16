@@ -83,7 +83,7 @@ function forMonth(s: SdrSlice, month: string, idx: number): SdrSlice {
   const held = analyze({ ...s, goals: { [DEMO_CLIENT_NAME]: 1 } }, DEMO_SDR_TODAY, "", month).goal.done;
   const any = s.meetings.some((m) => m.f.startsWith(month) || m.ag.startsWith(month));
   const cur = month === DEMO_SDR_TODAY.slice(0, 7);
-  const goal = !any ? 0 : cur ? (held <= 2 ? held + 1 : Math.round(held / 0.65)) : Math.max(1, Math.round(held * 0.9));
+  const goal = !any ? 0 : cur ? (held <= 2 ? held + 1 : Math.round(held / 0.65)) : held ? Math.max(1, Math.round(held * 0.9)) : 0;
   const days = cur ? Number(DEMO_SDR_TODAY.slice(8, 10)) : 30;
   const calls = Math.round(days * (14 + idx * 1.5));
   const conn = Math.round(calls * (0.36 + idx * 0.02));

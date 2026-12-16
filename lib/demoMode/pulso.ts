@@ -4,15 +4,14 @@ import type { RadarClientData, RadarCompany, RadarContact, RadarDataset, RadarMe
 // comerciales): informe Pulso ABM de un cliente ficticio (Nexo Andino) con
 // empresas reales y personas y cargos inventados. Se arma en el navegador,
 // sin consultar HubSpot ni la base: no hay datos de ningún cliente real.
-// Cifras pedidas (doc «Cliente Demo en Pulso ABM: lista de cambios»):
-// 120 empresas → 116 en gestión → 64 con respuesta → 48 con interés →
-// 34 con reunión (34 reuniones) → 30 realizadas → 22 con oportunidad;
-// agendadas por mes 10 / 11 / 13 y realizadas 9 / 10 / 11; feedback en
-// 27 de 30 realizadas; 408 contactos; 223 llamadas conectadas.
+// Muestra de 8 meses (may–dic 2026, pedido de Cote 16-dic): 220 empresas,
+// realizadas por mes 3 / 6 / 10 / 12 / 11 / 15 / 12 / 16 (85), tasa de
+// realización ~82% (19 no-show o canceladas), 71 empresas con reunión
+// realizada y 52 con oportunidad (73%); 690 llamadas conectadas.
 
 export const DEMO_CLIENT_NAME = "Nexo Andino";
 const GENERATED = "2026-12-16";
-const PERIOD: [string, string] = ["2026-10-01", GENERATED];
+const PERIOD: [string, string] = ["2026-05-01", GENERATED];
 
 // [empresa, país, industria, tamaño]
 const E = "Enterprise", MM = "Mid-market";
@@ -62,6 +61,41 @@ const COMPANIES: [string, string, string, string][] = [
   ["Keralty", "Colombia", "Salud", E], ["Grupo Familia", "Colombia", "Consumo masivo", MM], ["Tigo Colombia", "Colombia", "Telecomunicaciones", E],
   ["ETB", "Colombia", "Telecomunicaciones", MM], ["Haceb", "Colombia", "Industrial", MM], ["Banco Agrario", "Colombia", "Servicios Financieros", E],
   ["Coomeva", "Colombia", "Servicios Financieros", E],
+  // Más cuentas para la muestra de 8 meses (may–dic 2026)
+  ["Scotiabank Chile", "Chile", "Servicios Financieros", E], ["Banco Consorcio", "Chile", "Servicios Financieros", MM], ["Banco Internacional", "Chile", "Servicios Financieros", MM],
+  ["MetLife Chile", "Chile", "Seguros", E], ["Zurich Chile", "Chile", "Seguros", MM], ["HDI Seguros", "Chile", "Seguros", MM],
+  ["Walmart Chile", "Chile", "Retail", E], ["Tottus", "Chile", "Retail", E], ["Mall Plaza", "Chile", "Inmobiliaria", E],
+  ["Tricot", "Chile", "Retail", MM], ["Forus", "Chile", "Retail", MM], ["Salcobrand", "Chile", "Salud", E],
+  ["Farmacias Ahumada", "Chile", "Salud", E], ["Laboratorio Chile", "Chile", "Salud", MM], ["Isapre Cruz Blanca", "Chile", "Salud", MM],
+  ["Consalud", "Chile", "Salud", MM], ["Clínica Dávila", "Chile", "Salud", MM], ["Clínica Indisa", "Chile", "Salud", MM],
+  ["ACHS", "Chile", "Salud", E], ["CGE", "Chile", "Servicios básicos", E], ["Chilquinta", "Chile", "Servicios básicos", MM],
+  ["Saesa", "Chile", "Servicios básicos", MM], ["Abastible", "Chile", "Minería y Energía", E], ["CAP", "Chile", "Minería y Energía", E],
+  ["Enaex", "Chile", "Industrial", E], ["Masisa", "Chile", "Forestal", MM], ["Cementos Bío Bío", "Chile", "Construcción", MM],
+  ["Melón", "Chile", "Construcción", MM], ["Cintac", "Chile", "Industrial", MM], ["Soprole", "Chile", "Consumo masivo", E],
+  ["Colún", "Chile", "Consumo masivo", E], ["Nestlé Chile", "Chile", "Consumo masivo", E], ["Movistar Chile", "Chile", "Telecomunicaciones", E],
+  ["VTR", "Chile", "Telecomunicaciones", E], ["Claro Chile", "Chile", "Telecomunicaciones", E], ["GTD", "Chile", "Telecomunicaciones", MM],
+  ["Sky Airline", "Chile", "Transporte", MM], ["JetSMART", "Chile", "Transporte", MM], ["EFE Trenes de Chile", "Chile", "Transporte", E],
+  ["SAAM", "Chile", "Transporte", E], ["Chilexpress", "Chile", "Transporte", MM], ["Correos de Chile", "Chile", "Transporte", E],
+  ["Socovesa", "Chile", "Construcción", MM], ["Ingevec", "Chile", "Construcción", MM],
+  ["BanBif", "Perú", "Servicios Financieros", MM], ["Caja Huancayo", "Perú", "Servicios Financieros", MM], ["Financiera Oh!", "Perú", "Servicios Financieros", MM],
+  ["Interseguro", "Perú", "Seguros", MM], ["Saga Falabella Perú", "Perú", "Retail", E], ["Tottus Perú", "Perú", "Retail", E],
+  ["Ajegroup", "Perú", "Consumo masivo", E], ["Nestlé Perú", "Perú", "Consumo masivo", E], ["Yanbal", "Perú", "Consumo masivo", E],
+  ["San Miguel Industrias", "Perú", "Industrial", MM], ["Quimpac", "Perú", "Industrial", MM], ["AENZA", "Perú", "Construcción", E],
+  ["Cosapi", "Perú", "Construcción", MM], ["Repsol Perú", "Perú", "Minería y Energía", E], ["Engie Perú", "Perú", "Minería y Energía", E],
+  ["Kallpa Generación", "Perú", "Minería y Energía", MM], ["Statkraft Perú", "Perú", "Minería y Energía", MM], ["Las Bambas", "Perú", "Minería y Energía", E],
+  ["Cerro Verde", "Perú", "Minería y Energía", E], ["Yanacocha", "Perú", "Minería y Energía", E], ["Marcobre", "Perú", "Minería y Energía", MM],
+  ["Claro Perú", "Perú", "Telecomunicaciones", E], ["Bitel", "Perú", "Telecomunicaciones", MM], ["Oncosalud", "Perú", "Salud", MM],
+  ["Clínica Ricardo Palma", "Perú", "Salud", MM], ["Clínica San Pablo", "Perú", "Salud", MM], ["PeruRail", "Perú", "Transporte", MM],
+  ["Ransa", "Perú", "Transporte", E], ["DP World Callao", "Perú", "Transporte", MM],
+  ["Itaú Colombia", "Colombia", "Servicios Financieros", E], ["Banco Caja Social", "Colombia", "Servicios Financieros", E], ["Banco AV Villas", "Colombia", "Servicios Financieros", E],
+  ["Bancamía", "Colombia", "Servicios Financieros", MM], ["Positiva Compañía de Seguros", "Colombia", "Seguros", E], ["Mapfre Colombia", "Colombia", "Seguros", MM],
+  ["Allianz Colombia", "Colombia", "Seguros", MM], ["Vanti", "Colombia", "Servicios básicos", E], ["Canacol Energy", "Colombia", "Minería y Energía", MM],
+  ["Cenit", "Colombia", "Minería y Energía", E], ["Frontera Energy", "Colombia", "Minería y Energía", MM], ["Cerrejón", "Colombia", "Minería y Energía", E],
+  ["Mineros", "Colombia", "Minería y Energía", MM], ["Grupo Argos", "Colombia", "Construcción", E], ["Odinsa", "Colombia", "Construcción", MM],
+  ["Conconcreto", "Colombia", "Construcción", MM], ["Amarilo", "Colombia", "Inmobiliaria", MM], ["Constructora Bolívar", "Colombia", "Construcción", E],
+  ["Falabella Colombia", "Colombia", "Retail", E], ["Alkosto", "Colombia", "Retail", E], ["Tiendas D1", "Colombia", "Retail", E],
+  ["Arturo Calle", "Colombia", "Retail", MM], ["Servientrega", "Colombia", "Transporte", E], ["Clínica del Country", "Colombia", "Salud", MM],
+  ["Clínica Imbanaco", "Colombia", "Salud", MM], ["Procafecol", "Colombia", "Consumo masivo", MM], ["Productos Ramo", "Colombia", "Consumo masivo", MM],
 ];
 
 const SDRS = ["Valentina Pérez", "Tomás Herrera", "Fernanda Lagos"];
@@ -95,21 +129,21 @@ const addDays = (s: string, n: number) => { const d = day(s); d.setUTCDate(d.get
 const businessDay = (s: string) => { let d = s; while ([0, 6].includes(day(d).getUTCDay())) d = addDays(d, 1); return d; };
 
 type Cat = "opp" | "held" | "sched" | "fu" | "retomar" | "noint" | "gest" | "li" | "sincom" | "nutrir" | "nocal" | "sinfit" | "asig";
-// Cuántas empresas quedan en cada etapa (suman 120)
+// Cuántas empresas quedan en cada etapa (suman 220)
 const CATS: [Cat, number, string][] = [
-  ["opp", 22, `En conversaciones con ${DEMO_CLIENT_NAME}`],
-  ["held", 8, "En seguimiento"],
-  ["sched", 4, "Reunión Agendada"],
-  ["fu", 14, "En seguimiento"],
-  ["retomar", 10, "Sin interés ahora - Retomar"],
-  ["noint", 6, "No interesados"],
-  ["gest", 30, "En gestión"],
-  ["li", 6, "Gestionada por LinkedIn"],
-  ["sincom", 6, "Gestionada - sin comunicación"],
-  ["nutrir", 6, "Nutrir"],
-  ["nocal", 2, "No califica"],
-  ["sinfit", 2, "Gestionada - sin contactos fit"],
-  ["asig", 4, "Asignada"],
+  ["opp", 52, `En conversaciones con ${DEMO_CLIENT_NAME}`],
+  ["held", 19, "En seguimiento"],
+  ["sched", 5, "Reunión Agendada"],
+  ["fu", 22, "En seguimiento"],
+  ["retomar", 16, "Sin interés ahora - Retomar"],
+  ["noint", 12, "No interesados"],
+  ["gest", 50, "En gestión"],
+  ["li", 10, "Gestionada por LinkedIn"],
+  ["sincom", 10, "Gestionada - sin comunicación"],
+  ["nutrir", 10, "Nutrir"],
+  ["nocal", 4, "No califica"],
+  ["sinfit", 4, "Gestionada - sin contactos fit"],
+  ["asig", 6, "Asignada"],
 ];
 
 // Status de cada contacto según la etapa de su empresa (el primero es el de la reunión)
@@ -194,7 +228,8 @@ export function demoPulsoDataset(): RadarDataset {
     const cat = catOf[i];
     const id = 1000 + i;
     const sdr = SDRS[i % SDRS.length];
-    const asg = cat === "asig" ? "2026-12-09" : businessDay(addDays("2026-09-22", int(0, 30)));
+    // Las empresas con reunión se ajustan después (asignadas antes de agendar)
+    const asg = cat === "asig" ? "2026-12-09" : businessDay(addDays("2026-04-20", int(0, 200)));
     const statuses = CT_ST[cat];
     const K: RadarContact[] = statuses.map((st, j) => {
       const role = ROLES[j][int(0, 1)];
@@ -237,9 +272,9 @@ export function demoPulsoDataset(): RadarDataset {
     });
   });
 
-  // 223 llamadas conectadas en total (ajuste sobre los contactos efectivos)
+  // 690 llamadas conectadas en total (ajuste sobre los contactos efectivos)
   const effCts = contacts.filter((c) => EFF.has(c.st));
-  let delta = 223 - contacts.reduce((s, c) => s + (c.conv ?? 0), 0);
+  let delta = 690 - contacts.reduce((s, c) => s + (c.conv ?? 0), 0);
   for (let k = 0; delta !== 0 && k < 10_000; k++) {
     const c = effCts[k % effCts.length];
     if (delta > 0) { c.conv = (c.conv ?? 0) + 1; c.calls = (c.calls ?? 0) + 1; c.att = c.calls; delta--; }
@@ -247,65 +282,134 @@ export function demoPulsoDataset(): RadarDataset {
     else if ((c.conv ?? 0) > (c.st === "Reunión Agendada" ? 1 : 0)) { c.conv = (c.conv ?? 0) - 1; if (!c.conv) c.wa = Math.max(c.wa ?? 0, 1); delta++; }
   }
 
-  // Reuniones: 30 realizadas (9 oct, 10 nov, 11 dic), 3 pendientes y 1 reagendada.
-  // [mes de agendamiento, mes de la reunión] de las realizadas, en orden de fecha
-  const heldPlan: [string, string][] = [
-    ...Array(9).fill(["2026-10", "2026-10"]), ["2026-10", "2026-11"],
-    ...Array(9).fill(["2026-11", "2026-11"]), ["2026-11", "2026-12"], ["2026-11", "2026-12"],
-    ...Array(9).fill(["2026-12", "2026-12"]),
-  ];
-  // Las 8 realizadas sin oportunidad (seguimiento) y, de ellas, las 3 más recientes aún sin feedback
-  const NO_OPP = new Set([3, 8, 12, 16, 20, 24, 27, 29]);
-  const NO_FB = new Set([24, 27, 29]);
-  const oppCos = companies.filter((_, i) => catOf[i] === "opp");
-  const heldCos = companies.filter((_, i) => catOf[i] === "held");
-  const schedCos = companies.filter((_, i) => catOf[i] === "sched");
-  const meetingContact = (co: RadarCompany) => contacts.find((c) => c.co === co.id)!;
-  const meetings: RadarMeeting[] = [];
-  let mId = 1, oi = 0, hi = 0, fbNo = 0;
-  // Calificaciones (promedio 9,2 de 10 ≈ 4,6 de 5) y probabilidad de cierre (promedio ~65%)
-  const CAL_OPP = [10, 9, 9, 10, 9, 10, 10, 9, 9, 9, 10, 9, 9, 10, 9, 9, 10, 10, 9, 9, 9, 9];
-  const CAL_FU = [9, 8, 9, 8, 9];
-  const PROB_OPP = [70, 70, 75, 70, 70, 65, 75, 70, 70, 70, 80, 65, 65, 75, 70, 70, 70, 75, 70, 70, 65, 65];
-  const PROB_FU = [40, 35, 45, 40, 35];
-  const PROP_FU = ["No aún", "Falta otra reunión", "No aún", "Falta otra reunión", "No aún"];
-  const monthDay = (mo: string, lo: number, hi2: number) => businessDay(`${mo}-${String(int(lo, hi2)).padStart(2, "0")}`);
-  heldPlan.forEach(([agMo, mtMo], idx) => {
-    const isOpp = !NO_OPP.has(idx);
-    const co = isOpp ? oppCos[oi++] : heldCos[hi++];
-    const ct = meetingContact(co);
-    // Fecha de la reunión dentro de su mes (diciembre hasta el 15) y agendamiento 2 a 9 días antes, en su mes
-    const fecha = mtMo === "2026-12" ? monthDay(mtMo, agMo === "2026-12" ? 4 : 1, agMo === "2026-12" ? 15 : 4) : monthDay(mtMo, agMo === mtMo ? 10 : 2, agMo === mtMo ? 28 : 6);
-    let agendada = addDays(fecha, -int(2, 9));
-    if (agendada.slice(0, 7) !== agMo) agendada = agMo === mtMo ? `${agMo}-0${int(1, 3)}` : `${agMo}-${int(24, 26)}`;
-    if (agendada >= fecha) agendada = addDays(fecha, -1);
-    const m: RadarMeeting = {
-      id: mId++, ct: ct.id, ctn: ct.n, co: co.id, emp: co.n, cargo: ct.cargo, pais: co.pais, sdr: co.sdr,
-      agendada, fecha, hora: pick(HOURS), org: pick(ORIGINS), st: "Realizada",
-      need: pick(NEEDS), next: true, res: isOpp ? "Oportunidad" : "Seguimiento",
-    };
-    if (!NO_FB.has(idx)) {
-      const f = isOpp ? null : fbNo++;
-      m.fbk = 1;
-      m.cal = isOpp ? CAL_OPP[oi - 1] : CAL_FU[f!];
-      m.prob = isOpp ? PROB_OPP[oi - 1] : PROB_FU[f!];
-      m.prop = isOpp ? "Si" : PROP_FU[f!];
-      m.icpfit = isOpp || f! >= 2;       // 25 de 27 empresas calificadas
-      m.okct = isOpp || f! >= 3;         // 24 de 27 contactos correctos
-      m.fb = isOpp ? pick(FB_OPP) : pick(FB_FU);
-      m.com = m.fb;
-    }
-    meetings.push(m);
+  // Reuniones (muestra de 8 meses): realizadas por mes según Cote y 19 con
+  // fecha pasada que no se realizaron (13 no-show, 6 canceladas) → ~82%.
+  const MONTHS = ["2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"];
+  const HELD_BY_MONTH = [3, 6, 10, 12, 11, 15, 12, 16];
+  const FAILED_BY_MONTH = [1, 1, 2, 3, 3, 3, 3, 3];
+  const prevBusinessDay = (s: string) => { let d = s; while ([0, 6].includes(day(d).getUTCDay())) d = addDays(d, -1); return d; };
+  // n fechas hábiles repartidas en el mes (diciembre hasta el 15)
+  const datesIn = (mo: string, n: number) => {
+    const last = mo === "2026-12" ? 15 : 28;
+    return Array.from({ length: n }, (_, k) => businessDay(`${mo}-${String(Math.min(last, 1 + Math.floor(((k + 0.5) * last) / n) + int(-1, 1))).padStart(2, "0")}`)).sort();
+  };
+  type Slot = { fecha: string; kind: "held" | "failed"; failIdx?: number };
+  const slots: Slot[] = [];
+  let failIdx = 0;
+  MONTHS.forEach((mo, i) => {
+    for (const f of datesIn(mo, HELD_BY_MONTH[i])) slots.push({ fecha: f, kind: "held" });
+    for (const f of datesIn(mo, FAILED_BY_MONTH[i])) slots.push({ fecha: f, kind: "failed", failIdx: failIdx++ });
   });
+  slots.sort((x, y) => (x.fecha < y.fecha ? -1 : x.fecha > y.fecha ? 1 : 0));
+
+  const oppCos = companies.filter((_, i) => catOf[i] === "opp");
+  const segCos = companies.filter((_, i) => catOf[i] === "held");
+  const schedCos = companies.filter((_, i) => catOf[i] === "sched");
+  const failOnly = companies.filter((_, i) => catOf[i] === "fu" || catOf[i] === "retomar");
+  const ctsOf = (co: RadarCompany) => contacts.filter((c) => c.co === co.id);
+
+  // Realizadas: 71 primeras reuniones (52 con oportunidad, 19 en seguimiento)
+  // y 14 segundas reuniones con otra área en empresas con oportunidad
+  const held = slots.filter((x) => x.kind === "held");
+  const SECOND = new Set([22, 27, 33, 38, 44, 49, 54, 58, 63, 67, 72, 76, 80, 83]);
+  const firstMt = new Map<RadarCompany["id"], string>();
+  const secondDone = new Set<RadarCompany["id"]>();
+  let oi = 0, si = 0, j = 0;
+  const heldAssign: { co: RadarCompany; second: boolean; opp: boolean }[] = [];
+  held.forEach((x, idx) => {
+    if (SECOND.has(idx)) {
+      const co = oppCos.find((c) => firstMt.has(c.id) && !secondDone.has(c.id) && addDays(firstMt.get(c.id)!, 14) <= x.fecha);
+      if (co) { secondDone.add(co.id); heldAssign.push({ co, second: true, opp: true }); return; }
+    }
+    const seg = (j % 4 === 2 || j === 68) && si < segCos.length;
+    const co = seg || oi >= oppCos.length ? segCos[si++] : oppCos[oi++];
+    j++;
+    firstMt.set(co.id, x.fecha);
+    heldAssign.push({ co, second: false, opp: oppCos.includes(co) });
+  });
+
+  const meetings: RadarMeeting[] = [];
+  let mId = 1;
+  const PROP_FU = ["No aún", "Falta otra reunión", "No aún", "Falta otra reunión", "No aún"];
+  const NO_FB_FROM = held.length - 4;           // las 4 más recientes aún sin feedback
+  let segN = 0;
+  const failedFor = new Set<RadarCompany["id"]>();
+  const mk = (co: RadarCompany, ct: RadarContact, fecha: string, st: string): RadarMeeting => {
+    const agendada = prevBusinessDay(addDays(fecha, -int(3, 12)));
+    return {
+      id: mId++, ct: ct.id, ctn: ct.n, co: co.id, emp: co.n, cargo: ct.cargo, pais: co.pais, sdr: co.sdr,
+      agendada, fecha, hora: pick(HOURS), org: pick(ORIGINS), st, need: pick(NEEDS),
+    };
+  };
+  let hIdx = 0, failAlt = 0;
+  for (const x of slots) {
+    if (x.kind === "held") {
+      const a = heldAssign[hIdx];
+      const K = ctsOf(a.co);
+      const ct = a.second ? K[1] : K[0];
+      if (a.second) ct.st = "Reunión Agendada";
+      const m = mk(a.co, ct, x.fecha, "Realizada");
+      m.next = true;
+      m.res = a.opp ? "Oportunidad" : "Seguimiento";
+      if (hIdx < NO_FB_FROM) {
+        m.fbk = 1;
+        if (a.opp) {
+          m.cal = pick([10, 9, 9, 10, 9, 10]);
+          m.prob = a.second ? pick([75, 80, 85]) : pick([65, 70, 70, 75, 80]);
+          m.prop = "Si";
+          m.icpfit = true; m.okct = true;
+          m.fb = pick(FB_OPP);
+        } else {
+          const f = segN++;
+          m.cal = pick([8, 9, 9]);
+          m.prob = pick([35, 40, 45]);
+          m.prop = PROP_FU[f % PROP_FU.length];
+          m.icpfit = f % 9 !== 4;          // 2 de 19 empresas no calificadas
+          m.okct = f % 6 !== 1;            // 3 de 19 contactos no eran los correctos
+          m.fb = pick(FB_FU);
+        }
+        m.com = m.fb;
+      }
+      meetings.push(m);
+      hIdx++;
+    } else {
+      // La mitad fue un primer intento de una empresa que después sí tuvo reunión
+      let co: RadarCompany | undefined;
+      if (failAlt++ % 2 === 0) {
+        co = [...oppCos, ...segCos].find((c) => !failedFor.has(c.id) && firstMt.has(c.id) && firstMt.get(c.id)! > addDays(x.fecha, 5));
+      }
+      if (!co) co = failOnly.find((c) => !failedFor.has(c.id))!;
+      failedFor.add(co.id);
+      const m = mk(co, ctsOf(co)[0], x.fecha, x.failIdx! % 3 === 2 ? "Cancelada" : "No-show");
+      meetings.push(m);
+    }
+  }
   schedCos.forEach((co, k) => {
-    const ct = meetingContact(co);
+    const ct = ctsOf(co)[0];
     const fecha = businessDay(addDays(GENERATED, 1 + k * 2));
     meetings.push({
       id: mId++, ct: ct.id, ctn: ct.n, co: co.id, emp: co.n, cargo: ct.cargo, pais: co.pais, sdr: co.sdr,
-      agendada: businessDay(`2026-12-${String(9 + k).padStart(2, "0")}`), fecha, hora: HOURS[(k * 3) % HOURS.length], org: ORIGINS[k % ORIGINS.length],
-      st: k === 3 ? "Reprogramada" : "Pendiente", need: NEEDS[k % NEEDS.length], ...(k === 3 ? { reprog: true } : {}),
+      agendada: businessDay(`2026-12-${String(8 + k).padStart(2, "0")}`), fecha, hora: HOURS[(k * 3) % HOURS.length], org: ORIGINS[k % ORIGINS.length],
+      st: k === 4 ? "Reprogramada" : "Pendiente", need: NEEDS[k % NEEDS.length], ...(k === 4 ? { reprog: true } : {}),
     });
   });
+  meetings.sort((x, y) => (x.fecha! < y.fecha! ? -1 : x.fecha! > y.fecha! ? 1 : 0)).forEach((m, k) => { m.id = k + 1; });
+  // SDR de las empresas con reunión realizada: por turno, en orden de la
+  // primera reunión, para que cada mes las tres tengan realizadas
+  const turn = new Map<RadarCompany["id"], string>();
+  for (const m of meetings) if (m.st === "Realizada" && !turn.has(m.co!)) turn.set(m.co!, SDRS[turn.size % SDRS.length]);
+  for (const co of companies) {
+    const sdr = turn.get(co.id);
+    if (!sdr) continue;
+    co.sdr = sdr;
+    for (const c of contacts) if (c.co === co.id) c.sdr = sdr;
+    for (const m of meetings) if (m.co === co.id) m.sdr = sdr;
+  }
+  // Empresas con reunión: asignadas entre 2 y 5 semanas antes de su primer agendamiento
+  for (const co of companies) {
+    const first = meetings.filter((m) => m.co === co.id).map((m) => m.agendada!).sort()[0];
+    if (first) co.asg = prevBusinessDay(addDays(first, -int(14, 35)));
+  }
   // Conteos de reuniones por empresa
   for (const co of companies) {
     const Mc = meetings.filter((m) => m.co === co.id);
