@@ -7,16 +7,17 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { IconPhone, IconArrowRight, IconLoader2 } from "@tabler/icons-react";
+import { sdrFetch } from "@/lib/demoMode/sdrFetch";
 
 type Counts = { red: number; yellow: number; watch: number; ok: number; low_volume: number };
 
-export default function AlertasNumeros() {
+export default function AlertasNumeros({ demo = false }: { demo?: boolean }) {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    fetch("/api/analisis/alertas-numeros")
+    sdrFetch("/api/analisis/alertas-numeros")
       .then(async (r) => {
         const j = await r.json();
         if (!r.ok) throw new Error(j?.error);
@@ -26,7 +27,7 @@ export default function AlertasNumeros() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [demo]);
 
   const pill = (n: number, label: string, cls: string) =>
     n > 0 ? (
@@ -54,9 +55,11 @@ export default function AlertasNumeros() {
         </>
       )}
       <span className="flex-1" />
-      <Link href="/analisis/salud-numeros" className="flex items-center gap-1 text-sm text-brand hover:underline">
-        Ver detalle <IconArrowRight size={14} />
-      </Link>
+      {!demo && (
+        <Link href="/analisis/salud-numeros" className="flex items-center gap-1 text-sm text-brand hover:underline">
+          Ver detalle <IconArrowRight size={14} />
+        </Link>
+      )}
     </section>
   );
 }

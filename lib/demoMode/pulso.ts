@@ -15,7 +15,7 @@ const PERIOD: [string, string] = ["2026-05-01", GENERATED];
 
 // [empresa, país, industria, tamaño]
 const E = "Enterprise", MM = "Mid-market";
-const COMPANIES: [string, string, string, string][] = [
+export const COMPANIES: [string, string, string, string][] = [
   // Chile
   ["Banco de Chile", "Chile", "Servicios Financieros", E], ["Falabella", "Chile", "Retail", E], ["Codelco", "Chile", "Minería y Energía", E],
   ["Entel", "Chile", "Telecomunicaciones", E], ["LATAM Airlines", "Chile", "Transporte", E], ["Arauco", "Chile", "Forestal", E],
@@ -101,8 +101,8 @@ const COMPANIES: [string, string, string, string][] = [
 const SDRS = ["Valentina Pérez", "Tomás Herrera", "Fernanda Lagos"];
 
 // Contactos ficticios: nombres y cargos inventados (3 roles para agendar + uno de apoyo)
-const FIRST = ["Carolina", "Felipe", "Daniela", "Martín", "Lucía", "Gonzalo", "Paula", "Andrés", "Mariana", "Ignacio", "Camila", "Rodrigo", "Valeria", "Sebastián", "Natalia", "Javier", "Catalina", "Diego", "Fernanda", "Matías", "Isabel", "Tomás", "Antonia", "Nicolás", "Gabriela", "Pablo", "Josefina", "Cristián", "Laura", "Alejandro"];
-const LAST = ["Vergara", "Contreras", "Ríos", "Ocampo", "Fernández", "Paredes", "Quiroga", "Castañeda", "Salinas", "Morales", "Navarro", "Espinoza", "Cárdenas", "Rojas", "Herrera", "Gutiérrez", "Molina", "Fuentes", "Restrepo", "Zapata", "Mendoza", "Aguirre", "Valdivia", "Soto", "Peña", "Ortiz", "Cifuentes", "Montoya", "Arias", "Lagos", "Becerra"];
+export const FIRST = ["Carolina", "Felipe", "Daniela", "Martín", "Lucía", "Gonzalo", "Paula", "Andrés", "Mariana", "Ignacio", "Camila", "Rodrigo", "Valeria", "Sebastián", "Natalia", "Javier", "Catalina", "Diego", "Fernanda", "Matías", "Isabel", "Tomás", "Antonia", "Nicolás", "Gabriela", "Pablo", "Josefina", "Cristián", "Laura", "Alejandro"];
+export const LAST = ["Vergara", "Contreras", "Ríos", "Ocampo", "Fernández", "Paredes", "Quiroga", "Castañeda", "Salinas", "Morales", "Navarro", "Espinoza", "Cárdenas", "Rojas", "Herrera", "Gutiérrez", "Molina", "Fuentes", "Restrepo", "Zapata", "Mendoza", "Aguirre", "Valdivia", "Soto", "Peña", "Ortiz", "Cifuentes", "Montoya", "Arias", "Lagos", "Becerra"];
 const ROLES: { cargo: string; area: string; sen: string }[][] = [
   [{ cargo: "Gerente de TI", area: "Tecnología", sen: "Gerente" }, { cargo: "CIO", area: "Tecnología", sen: "C-Level" }],
   [{ cargo: "Gerente de Operaciones", area: "Operaciones", sen: "Gerente" }, { cargo: "Director de Operaciones", area: "Operaciones", sen: "Director" }],

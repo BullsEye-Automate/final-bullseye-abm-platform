@@ -4,6 +4,7 @@
 export const DEMO_ROUTES: { href: string; label: string }[] = [
   { href: "/sdr/dashboard", label: "Dashboard SDR" },
   { href: "/analisis/radar-abm", label: "Pulso ABM" },
+  { href: "/analisis/sdr", label: "Análisis SDR" },
   { href: "/oportunidades/peitho", label: "Peitho" },
 ];
 

@@ -1,8 +1,9 @@
 // Modo Demo → fetch del Dashboard SDR. Con el Demo encendido (localStorage
 // "bullseye_demo_mode" = "1", ver lib/clientContext.tsx) las llamadas a
-// /api/sdr/dashboard/* se responden con datos de ejemplo en el navegador y
+// /api/sdr/dashboard/* y /api/analisis/* (Análisis SDR) se responden con datos de ejemplo en el navegador y
 // nunca llegan al servidor (ni a HubSpot, Allo, Gmail o la planilla). Las
 // escrituras responden un aviso. Fuera del Demo es el fetch de siempre.
+import { demoAnalisisResponse } from "./analisisSdr";
 import { demoFicha, demoIcpFit, demoSdrDashboard, demoSdrStatuses, demoSdrTasks } from "./sdr";
 
 export function demoModeOn(): boolean {
@@ -42,6 +43,10 @@ function demoResponse(url: URL, init?: RequestInit): Response {
   if (p === "/api/sdr/dashboard/status" && method === "GET") return json({ writable: false, reason: DEMO_WRITE, company: null, contact: null });
   if (p === "/api/sdr/dashboard/comisionables-editores" && method === "GET") return json({ emails: [] });
   if (p === "/api/sdr/dashboard/facturacion") return json({ rows: [] });
+  if (method === "GET") {
+    const r = demoAnalisisResponse(p, q);
+    if (r !== null) return json(r);
+  }
   return json({ error: DEMO_WRITE }, 403);
 }
 

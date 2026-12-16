@@ -138,7 +138,10 @@ const SECTIONS: Section[] = [
 // Menú del Modo Demo: solo las pantallas con datos de ejemplo, en el orden del recorrido
 const DEMO_SECTIONS: Section[] = [
   { label: "SDR", items: [{ href: "/sdr/dashboard", label: "Dashboard SDR", icon: IconLayoutDashboard }] },
-  { label: "Análisis", items: [{ href: "/analisis/radar-abm", label: "Pulso ABM", icon: IconActivityHeartbeat }] },
+  { label: "Análisis", items: [
+    { href: "/analisis/radar-abm", label: "Pulso ABM", icon: IconActivityHeartbeat },
+    { href: "/analisis/sdr", label: "Análisis SDR", icon: IconChartBar },
+  ] },
   { label: "Oportunidades", items: [{ href: "/oportunidades/peitho", label: "Peitho", icon: IconSparkles }] },
 ];
 
