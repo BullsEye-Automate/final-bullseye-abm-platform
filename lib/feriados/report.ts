@@ -205,7 +205,7 @@ async function hubspotFlags(from: string, to: string): Promise<{ flags: MeetingF
   const meetings: any[] = [];
   let after: string | undefined;
   for (let page = 0; page < 10; page++) {
-    const data = await hsPost("/crm/v3/objects/meetings/search", {
+    const data = await hsPost("/crm/objects/2026-09/meetings/search", {
       filterGroups: [
         { filters: [{ propertyName: "hs_meeting_start_time", operator: "BETWEEN", value: String(startMs), highValue: String(endMs) }] },
       ],
@@ -228,7 +228,7 @@ async function hubspotFlags(from: string, to: string): Promise<{ flags: MeetingF
   const companyOf: Record<string, string> = {};
   for (let i = 0; i < active.length; i += 100) {
     const chunk = active.slice(i, i + 100);
-    const data = await hsPost("/crm/v4/associations/meetings/companies/batch/read", {
+    const data = await hsPost("/crm/associations/2026-09/meetings/companies/batch/read", {
       inputs: chunk.map((m) => ({ id: String(m.id) })),
     });
     for (const r of data.results ?? []) {
@@ -239,7 +239,7 @@ async function hubspotFlags(from: string, to: string): Promise<{ flags: MeetingF
   const companyIds = Array.from(new Set(Object.values(companyOf)));
   const companies: Record<string, { name: string; country: string | null; region: string | null }> = {};
   for (let i = 0; i < companyIds.length; i += 100) {
-    const data = await hsPost("/crm/v3/objects/companies/batch/read", {
+    const data = await hsPost("/crm/objects/2026-09/companies/batch/read", {
       properties: ["name", "pais_g", "state", "city"],
       inputs: companyIds.slice(i, i + 100).map((id) => ({ id })),
     });
@@ -265,7 +265,7 @@ async function hubspotFlags(from: string, to: string): Promise<{ flags: MeetingF
   // Enlace a la reunión: portal y dominio de la cuenta (BullsEye está en EU).
   let recordBase: string | null = null;
   try {
-    const res = await hsFetchWithRetry(`${HS}/account-info/v3/details`, { headers: hsHeaders() });
+    const res = await hsFetchWithRetry(`${HS}/account-info/2026-09/details`, { headers: hsHeaders() });
     if (res.ok) {
       const a = await res.json();
       if (a?.portalId) recordBase = `https://${a.uiDomain || "app.hubspot.com"}/contacts/${a.portalId}/record/0-47/`;

@@ -14,7 +14,7 @@ export function norm(s: string) {
 }
 
 export async function searchHSCompany(name: string): Promise<string | null> {
-  const res = await fetch(`${HS}/crm/v3/objects/companies/search`, {
+  const res = await fetch(`${HS}/crm/objects/2026-09/companies/search`, {
     method: "POST",
     headers: hsHeaders(),
     body: JSON.stringify({
@@ -28,7 +28,7 @@ export async function searchHSCompany(name: string): Promise<string | null> {
 }
 
 export async function searchHSCompanyByDomain(domain: string): Promise<string | null> {
-  const res = await fetch(`${HS}/crm/v3/objects/companies/search`, {
+  const res = await fetch(`${HS}/crm/objects/2026-09/companies/search`, {
     method: "POST",
     headers: hsHeaders(),
     body: JSON.stringify({
@@ -42,7 +42,7 @@ export async function searchHSCompanyByDomain(domain: string): Promise<string | 
 }
 
 export async function searchHSCompanyByBullseyeId(companyId: string): Promise<string | null> {
-  const res = await fetch(`${HS}/crm/v3/objects/companies/search`, {
+  const res = await fetch(`${HS}/crm/objects/2026-09/companies/search`, {
     method: "POST",
     headers: hsHeaders(),
     body: JSON.stringify({
@@ -74,7 +74,7 @@ export async function listAllHSCompanies(
   const MAX_PAGES = 300; // hasta 30k empresas, suficiente margen de seguridad
 
   do {
-    const url = new URL(`${HS}/crm/v3/objects/companies`);
+    const url = new URL(`${HS}/crm/objects/2026-09/companies`);
     url.searchParams.set("limit", "100");
     url.searchParams.set("properties", properties.join(","));
     if (after) url.searchParams.set("after", after);
@@ -96,7 +96,7 @@ export async function listAllHSCompanies(
 // Fusiona objectIdToMerge dentro de primaryId (HubSpot mueve asociaciones/contactos
 // al primario y archiva el duplicado). No se puede deshacer.
 export async function mergeHSCompanies(primaryId: string, mergeId: string): Promise<{ ok: boolean; error?: string }> {
-  const res = await fetch(`${HS}/crm/v3/objects/companies/merge`, {
+  const res = await fetch(`${HS}/crm/objects/2026-09/companies/merge`, {
     method: "POST",
     headers: hsHeaders(),
     body: JSON.stringify({ primaryObjectId: primaryId, objectIdToMerge: mergeId }),
@@ -112,7 +112,7 @@ export async function upsertHSCompany(
 ): Promise<string | null> {
   const clean = Object.fromEntries(Object.entries(props).filter(([, v]) => v != null && v !== ""));
   if (existingId) {
-    const res = await fetch(`${HS}/crm/v3/objects/companies/${existingId}`, {
+    const res = await fetch(`${HS}/crm/objects/2026-09/companies/${existingId}`, {
       method: "PATCH", headers: hsHeaders(), body: JSON.stringify({ properties: clean }),
     });
     if (!res.ok) {
@@ -122,7 +122,7 @@ export async function upsertHSCompany(
     }
     return existingId;
   }
-  const res = await fetch(`${HS}/crm/v3/objects/companies`, {
+  const res = await fetch(`${HS}/crm/objects/2026-09/companies`, {
     method: "POST", headers: hsHeaders(), body: JSON.stringify({ properties: clean }),
   });
   if (!res.ok) {
@@ -134,7 +134,7 @@ export async function upsertHSCompany(
 }
 
 export async function searchHSContact(email: string): Promise<string | null> {
-  const res = await fetch(`${HS}/crm/v3/objects/contacts/search`, {
+  const res = await fetch(`${HS}/crm/objects/2026-09/contacts/search`, {
     method: "POST",
     headers: hsHeaders(),
     body: JSON.stringify({
@@ -148,7 +148,7 @@ export async function searchHSContact(email: string): Promise<string | null> {
 }
 
 export async function searchHSContactByLinkedinUrl(linkedinUrl: string): Promise<string | null> {
-  const res = await fetch(`${HS}/crm/v3/objects/contacts/search`, {
+  const res = await fetch(`${HS}/crm/objects/2026-09/contacts/search`, {
     method: "POST",
     headers: hsHeaders(),
     body: JSON.stringify({
@@ -162,7 +162,7 @@ export async function searchHSContactByLinkedinUrl(linkedinUrl: string): Promise
 }
 
 export async function searchHSContactByBullseyeId(contactId: string): Promise<string | null> {
-  const res = await fetch(`${HS}/crm/v3/objects/contacts/search`, {
+  const res = await fetch(`${HS}/crm/objects/2026-09/contacts/search`, {
     method: "POST",
     headers: hsHeaders(),
     body: JSON.stringify({
@@ -181,7 +181,7 @@ export async function upsertHSContact(
 ): Promise<string | null> {
   const clean = Object.fromEntries(Object.entries(props).filter(([, v]) => v != null && v !== ""));
   if (existingId) {
-    const res = await fetch(`${HS}/crm/v3/objects/contacts/${existingId}`, {
+    const res = await fetch(`${HS}/crm/objects/2026-09/contacts/${existingId}`, {
       method: "PATCH", headers: hsHeaders(), body: JSON.stringify({ properties: clean }),
     });
     if (!res.ok) {
@@ -190,7 +190,7 @@ export async function upsertHSContact(
     }
     return existingId;
   }
-  const res = await fetch(`${HS}/crm/v3/objects/contacts`, {
+  const res = await fetch(`${HS}/crm/objects/2026-09/contacts`, {
     method: "POST", headers: hsHeaders(), body: JSON.stringify({ properties: clean }),
   });
   if (!res.ok) {
@@ -201,15 +201,17 @@ export async function upsertHSContact(
 }
 
 export async function associateContactCompany(contactId: string, companyId: string): Promise<void> {
+  // Antes: PUT v3 …/associations/companies/{id}/contact_to_company (tipo 1 = empresa principal).
+  // En la versión con fecha se manda el mismo tipo (HUBSPOT_DEFINED 1) en el cuerpo.
   await fetch(
-    `${HS}/crm/v3/objects/contacts/${contactId}/associations/companies/${companyId}/contact_to_company`,
-    { method: "PUT", headers: hsHeaders() }
+    `${HS}/crm/objects/2026-09/contacts/${contactId}/associations/companies/${companyId}`,
+    { method: "PUT", headers: hsHeaders(), body: JSON.stringify([{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: 1 }]) }
   );
 }
 
 export async function patchHSContact(contactId: string, props: Record<string, string | number | null>): Promise<boolean> {
   const clean = Object.fromEntries(Object.entries(props).filter(([, v]) => v != null && v !== ""));
-  const res = await fetch(`${HS}/crm/v3/objects/contacts/${contactId}`, {
+  const res = await fetch(`${HS}/crm/objects/2026-09/contacts/${contactId}`, {
     method: "PATCH", headers: hsHeaders(), body: JSON.stringify({ properties: clean }),
   });
   return res.ok;
@@ -276,7 +278,7 @@ export async function fetchHSOwners(token?: string): Promise<HSOwner[]> {
   const MAX_PAGES = 20; // 100/página — de sobra para cualquier equipo de BullsEye
 
   do {
-    const url = new URL(`${HS}/crm/v3/owners`);
+    const url = new URL(`${HS}/crm/owners/2026-09`);
     url.searchParams.set("limit", "100");
     url.searchParams.set("archived", "false");
     if (after) url.searchParams.set("after", after);
@@ -325,7 +327,7 @@ async function searchHSEngagementsByCreator(
     };
     if (after) body.after = after;
 
-    const res = await hsFetchWithRetry(`${HS}/crm/v3/objects/${objectType}/search`, {
+    const res = await hsFetchWithRetry(`${HS}/crm/objects/2026-09/${objectType}/search`, {
       method: "POST",
       headers: hsHeaders(token),
       body: JSON.stringify(body),
@@ -527,7 +529,8 @@ export function buildClientLists(clientName: string, folderId: number | null) {
 }
 
 export async function createHSListFolder(name: string): Promise<number | null> {
-  const res = await fetch(`${HS}/contacts/v1/lists/folders`, {
+  // Antes /contacts/v1/lists/folders; la versión con fecha responde { folder: { id } }.
+  const res = await fetch(`${HS}/crm/lists/2026-09/folders`, {
     method: "POST",
     headers: hsHeaders(),
     body: JSON.stringify({ name }),
@@ -551,7 +554,7 @@ export async function createHSList(list: {
   };
   if (list.folderId) body.folderId = list.folderId;
 
-  const res = await fetch(`${HS}/crm/v3/lists`, {
+  const res = await fetch(`${HS}/crm/lists/2026-09`, {
     method: "POST",
     headers: hsHeaders(),
     body: JSON.stringify(body),
@@ -618,7 +621,7 @@ export async function searchHSContactsByPhones(
   for (let i = 0; i < allCandidates.length; i += BATCH) {
     const chunk = allCandidates.slice(i, i + BATCH);
     for (const propertyName of ["phone", "mobilephone"]) {
-      const res = await fetch(`${HS}/crm/v3/objects/contacts/search`, {
+      const res = await fetch(`${HS}/crm/objects/2026-09/contacts/search`, {
         method: "POST",
         headers: hsHeaders(),
         body: JSON.stringify({
@@ -655,7 +658,7 @@ export async function getHSCompanyContactIds(companyId: string, max = 300): Prom
   let after: string | undefined;
   while (ids.length < max) {
     const qs = new URLSearchParams({ limit: "500", ...(after ? { after } : {}) });
-    const res = await fetch(`${HS}/crm/v4/objects/companies/${companyId}/associations/contacts?${qs}`, { headers: hsHeaders() });
+    const res = await fetch(`${HS}/crm/objects/2026-09/companies/${companyId}/associations/contacts?${qs}`, { headers: hsHeaders() });
     if (!res.ok) break;
     const d = await res.json();
     for (const r of d.results ?? []) if (r.toObjectId != null) ids.push(String(r.toObjectId));
@@ -669,7 +672,7 @@ export async function getHSCompanyContactIds(companyId: string, max = 300): Prom
 export async function batchReadHSContacts(ids: string[], properties: string[]): Promise<{ id: string; properties: Record<string, string | null> }[]> {
   const out: { id: string; properties: Record<string, string | null> }[] = [];
   for (let i = 0; i < ids.length; i += 100) {
-    const res = await fetch(`${HS}/crm/v3/objects/contacts/batch/read`, {
+    const res = await fetch(`${HS}/crm/objects/2026-09/contacts/batch/read`, {
       method: "POST",
       headers: hsHeaders(),
       body: JSON.stringify({ properties, inputs: ids.slice(i, i + 100).map((id) => ({ id })) }),
@@ -679,4 +682,32 @@ export async function batchReadHSContacts(ids: string[], properties: string[]): 
     out.push(...(d.results ?? []));
   }
   return out;
+}
+
+// ── Resultados de llamada (disposiciones) ───────────────────────────────────────
+// "Resultado de la llamada": id (GUID) de disposición → etiqueta.
+// La API /calling/v1/dispositions no tiene equivalente con fecha (HubSpot retira
+// las versiones v1–v4 en septiembre de 2027). Las mismas etiquetas, incluidos los
+// resultados personalizados, son las opciones de la propiedad hs_call_disposition
+// de las llamadas: se leen de ahí (también las ocultas, para no perder la etiqueta
+// de llamadas antiguas). Solo si eso falla o viene vacío se usa la v1 como respaldo.
+// Nunca lanza error: sin datos devuelve un Map vacío (igual que antes).
+export async function fetchCallDispositions(token?: string): Promise<Map<string, string>> {
+  try {
+    const r = await hsFetchWithRetry(`${HS}/crm/properties/2026-09/calls/hs_call_disposition`, { headers: hsHeaders(token) });
+    if (r.ok) {
+      const d = (await r.json()) as { options?: { value?: string; label?: string }[] };
+      const m = new Map<string, string>();
+      for (const o of d.options ?? []) if (o.value) m.set(String(o.value), String(o.label ?? o.value));
+      if (m.size) return m;
+    }
+  } catch { /* se intenta el respaldo */ }
+  try {
+    const r = await hsFetchWithRetry(`${HS}/calling/v1/dispositions`, { headers: hsHeaders(token) });
+    if (!r.ok) return new Map();
+    const d = (await r.json()) as { id: string; label: string }[] | { results?: { id: string; label: string }[] };
+    const list = Array.isArray(d) ? d : d.results ?? [];
+    console.warn("[hubspot] disposiciones leídas con la API v1 (respaldo): revisar la propiedad hs_call_disposition");
+    return new Map(list.map((x) => [String(x.id), String(x.label)]));
+  } catch { return new Map(); }
 }

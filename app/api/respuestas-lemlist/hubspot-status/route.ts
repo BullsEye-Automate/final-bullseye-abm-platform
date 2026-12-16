@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
       const contactIds = Array.from(new Set(list.map((r) => r.hs_contact_id)));
       const values = new Map<string, string | null>();
       for (let i = 0; i < contactIds.length; i += 100) {
-        const res = await hsFetchWithRetry("https://api.hubapi.com/crm/v3/objects/contacts/batch/read", {
+        const res = await hsFetchWithRetry("https://api.hubapi.com/crm/objects/2026-09/contacts/batch/read", {
           method: "POST",
           headers: hsHeaders(hs.token),
           body: JSON.stringify({ properties: [hs.contactStatus], inputs: contactIds.slice(i, i + 100).map((id) => ({ id })) }),

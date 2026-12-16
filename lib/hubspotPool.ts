@@ -75,7 +75,7 @@ function isAllowedProperty(p: HSPropertyDef): boolean {
 }
 
 export async function fetchPoolPropertyDefs(): Promise<HSPropertyDef[]> {
-  const res = await fetch(`${HS}/crm/v3/properties/companies`, { headers: hsHeaders() });
+  const res = await fetch(`${HS}/crm/properties/2026-09/companies`, { headers: hsHeaders() });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`HubSpot ${res.status} leyendo propiedades: ${text.slice(0, 300)}`);
@@ -164,7 +164,7 @@ export async function syncPoolChunk(
     let retries = 0;
     let finished = false;
     while (pages < PAGES_PER_CHUNK) {
-      const url = new URL(`${HS}/crm/v3/objects/companies`);
+      const url = new URL(`${HS}/crm/objects/2026-09/companies`);
       url.searchParams.set("limit", "100");
       url.searchParams.set("properties", propNames.join(","));
       url.searchParams.set("archived", "false");

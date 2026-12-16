@@ -133,7 +133,7 @@ async function logEmailToHubspot({
   try {
     // Buscar el contacto por email para asociar la actividad
     const searchRes = await fetch(
-      "https://api.hubapi.com/crm/v3/objects/contacts/search",
+      "https://api.hubapi.com/crm/objects/2026-09/contacts/search",
       {
         method: "POST",
         headers: {
@@ -173,7 +173,7 @@ async function logEmailToHubspot({
       ];
     }
 
-    const emailRes = await fetch("https://api.hubapi.com/crm/v3/objects/emails", {
+    const emailRes = await fetch("https://api.hubapi.com/crm/objects/2026-09/emails", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,

@@ -10,7 +10,7 @@ export type SdrList = { listId: string; name: string; who: string; processingTyp
 export async function sdrCompanyLists(token?: string): Promise<SdrList[] | null> {
   const out: SdrList[] = [];
   for (let offset = 0, i = 0; i < 10; i++) {
-    const r = await hsFetchWithRetry(`${HS}/crm/v3/lists/search`, { method: "POST", headers: hsHeaders(token), body: JSON.stringify({ query: "Empresas", count: 100, offset }) });
+    const r = await hsFetchWithRetry(`${HS}/crm/lists/2026-09/search`, { method: "POST", headers: hsHeaders(token), body: JSON.stringify({ query: "Empresas", count: 100, offset }) });
     if (!r.ok) return null;
     const j = await r.json();
     for (const l of (j.lists ?? []) as { listId: string; name: string; objectTypeId: string; processingType?: string }[]) {
@@ -26,7 +26,7 @@ export async function listMembers(listId: string, token?: string): Promise<strin
   const ids: string[] = [];
   let after: string | undefined;
   for (let i = 0; i < 40; i++) {
-    const u = new URL(`${HS}/crm/v3/lists/${listId}/memberships`);
+    const u = new URL(`${HS}/crm/lists/2026-09/${listId}/memberships`);
     u.searchParams.set("limit", "250");
     if (after) u.searchParams.set("after", after);
     const r = await hsFetchWithRetry(u.toString(), { headers: hsHeaders(token) });

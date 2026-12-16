@@ -12,7 +12,7 @@ export async function GET() {
   }
 
   const res = await fetch(
-    "https://api.hubapi.com/crm/v3/owners?limit=100&archived=false",
+    "https://api.hubapi.com/crm/owners/2026-09?limit=100&archived=false",
     {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",

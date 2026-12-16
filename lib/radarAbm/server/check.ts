@@ -52,7 +52,7 @@ export async function checkClientHubspot(clientId: string) {
   const items: CheckItem[] = [];
 
   const search = (obj: string, filters: unknown[] = []) =>
-    probe(`${HS}/crm/v3/objects/${obj}/search`, { method: "POST", headers, body: JSON.stringify({ filterGroups: filters.length ? [{ filters }] : [], limit: 1, properties: ["hs_object_id"] }) });
+    probe(`${HS}/crm/objects/2026-09/${obj}/search`, { method: "POST", headers, body: JSON.stringify({ filterGroups: filters.length ? [{ filters }] : [], limit: 1, properties: ["hs_object_id"] }) });
   const add = (key: string, label: string, required: boolean, r: { ok: boolean; status: number; body: any; text: string }, okDetail?: string) =>
     items.push(r.ok ? { key, label, ok: true, required, detail: okDetail } : { key, label, ok: false, required, detail: describe(r), scopes: r.status === 403 ? missingScopes(r.text) : undefined });
 
@@ -102,7 +102,7 @@ export async function checkClientHubspot(clientId: string) {
       add("contacts", "Contactos", true, r, r.ok ? `${contacts} contactos con "${ctProp.label}" = ${value}` : undefined);
     } else items.push({ key: "contacts", label: "Contactos", ok: false, required: true, detail: 'No existe la propiedad de contacto "Cliente BullsEye"' });
     for (const [k, l] of [["owners", "Usuarios (SDR)"], ["calls", "Llamadas (intentos)"], ["emails", "Correos"], ["communications", "WhatsApp / LinkedIn"], ["deals", "Negocios (pipeline)"]] as const) {
-      add(k, l, false, k === "owners" ? await probe(`${HS}/crm/v3/owners?limit=1`, { headers }) : await search(k));
+      add(k, l, false, k === "owners" ? await probe(`${HS}/crm/owners/2026-09?limit=1`, { headers }) : await search(k));
     }
     return { source: settings.hubspot_source, items, universe, contacts, properties: detected, allProps, subsDetected, ready: items.filter((i) => i.required).every((i) => i.ok) };
   }
@@ -137,7 +137,7 @@ export async function checkClientHubspot(clientId: string) {
     add("contacts", "Contactos", true, await search("contacts"));
   }
 
-  add("owners", "Usuarios (SDR)", false, await probe(`${HS}/crm/v3/owners?limit=1`, { headers }));
+  add("owners", "Usuarios (SDR)", false, await probe(`${HS}/crm/owners/2026-09?limit=1`, { headers }));
   add("calls", "Llamadas (intentos)", false, await search("calls"));
   add("meetings", "Reuniones", false, await search("meetings"));
   add("emails", "Correos", false, await search("emails"));

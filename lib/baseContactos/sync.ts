@@ -251,7 +251,7 @@ async function syncSource(src: Source, sf: SourceFields, filterProps: string[], 
     // HubSpot a veces responde 502/504 en búsquedas pesadas: se reintenta con página más chica
     let res: Response | null = null;
     for (let attempt = 0; attempt < 3; attempt++) {
-      res = await hsFetchWithRetry(`${HS}/crm/v3/objects/contacts/search`, { method: "POST", headers: hsHeaders(src.token), body: JSON.stringify(attempt ? { ...body, limit: 100 } : body) });
+      res = await hsFetchWithRetry(`${HS}/crm/objects/2026-09/contacts/search`, { method: "POST", headers: hsHeaders(src.token), body: JSON.stringify(attempt ? { ...body, limit: 100 } : body) });
       if (res.ok || res.status < 500) break;
       await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
     }

@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
   }
 
   // 1. Obtener llamadas de HubSpot
-  const callsUrl = new URL("https://api.hubapi.com/crm/v3/objects/calls");
+  const callsUrl = new URL("https://api.hubapi.com/crm/objects/2026-09/calls");
   callsUrl.searchParams.set(
     "properties",
     "hs_call_title,hs_call_body,hs_call_direction,hs_call_duration,hs_call_disposition,hs_timestamp,hs_call_status,hubspot_owner_id"
@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
     callsData.results ?? [];
 
   // 2. Obtener owners de HubSpot para mapear IDs a nombres
-  const ownersUrl = new URL("https://api.hubapi.com/crm/v3/owners");
+  const ownersUrl = new URL("https://api.hubapi.com/crm/owners/2026-09");
   ownersUrl.searchParams.set("limit", "100");
   ownersUrl.searchParams.set("archived", "false");
 

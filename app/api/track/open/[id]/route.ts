@@ -32,7 +32,7 @@ async function updateHubspotNote(
   const body = `✉️ Seguimiento — "${subject}"\n${lines}`;
 
   if (existingNoteId) {
-    await fetch(`https://api.hubapi.com/crm/v3/objects/notes/${existingNoteId}`, {
+    await fetch(`https://api.hubapi.com/crm/objects/2026-09/notes/${existingNoteId}`, {
       method: "PATCH",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ properties: { hs_note_body: body } }),
@@ -40,7 +40,7 @@ async function updateHubspotNote(
     return existingNoteId;
   }
 
-  const res = await fetch("https://api.hubapi.com/crm/v3/objects/notes", {
+  const res = await fetch("https://api.hubapi.com/crm/objects/2026-09/notes", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({

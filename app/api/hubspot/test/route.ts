@@ -7,14 +7,15 @@ export async function GET() {
   const token = process.env.HUBSPOT_ACCESS_TOKEN;
   if (!token) return NextResponse.json({ error: "HUBSPOT_ACCESS_TOKEN no configurado" }, { status: 500 });
 
-  // Verificar a qué portal pertenece el token
-  const whoami = await fetch("https://api.hubapi.com/oauth/v1/access-tokens/" + token, {
-    headers: { "Content-Type": "application/json" },
+  // Verificar a qué portal pertenece el token. Antes /oauth/v1/access-tokens/<token>,
+  // que se retira y no sirve para tokens de app privada; account-info da el portal.
+  const whoami = await fetch("https://api.hubapi.com/account-info/2026-09/details", {
+    headers: { Authorization: `Bearer ${token}` },
   });
   const whoamiData = whoami.ok ? await whoami.json() : null;
 
   // Intentar crear un contacto de prueba
-  const testRes = await fetch("https://api.hubapi.com/crm/v3/objects/contacts", {
+  const testRes = await fetch("https://api.hubapi.com/crm/objects/2026-09/contacts", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,

@@ -80,7 +80,7 @@ export async function updateStatus(opts: { clientId: string; sub: string | null;
   if (!opt) throw new Error("Ese status no es una opción de la propiedad en HubSpot.");
   if (!/^\d+$/.test(opts.hsId)) throw new Error("Id de HubSpot inválido.");
   const obj = opts.type === "company" ? "companies" : "contacts";
-  const url = `https://api.hubapi.com/crm/v3/objects/${obj}/${opts.hsId}`;
+  const url = `https://api.hubapi.com/crm/objects/2026-09/${obj}/${opts.hsId}`;
 
   // Valor actual en HubSpot
   const cur = await hsFetchWithRetry(`${url}?properties=${encodeURIComponent(prop.property)}`, { headers: hsHeaders(p.token) });

@@ -46,14 +46,14 @@ async function saveDone(ids: Record<string, string>) {
 }
 
 async function account(): Promise<{ portalId: number; uiDomain: string } | null> {
-  const r = await fetch(`${HS}/account-info/v3/details`, { headers: hsHeaders() }).catch(() => null);
+  const r = await fetch(`${HS}/account-info/2026-09/details`, { headers: hsHeaders() }).catch(() => null);
   return r?.ok ? r.json() : null;
 }
 
 async function createStaticList(name: string, ids: string[]): Promise<{ listId: string | null; error: string | null }> {
   let res: Response | null = null;
   for (const n of [name, `${name} (${new Date().toISOString().slice(11, 16)} UTC)`]) {
-    res = await fetch(`${HS}/crm/v3/lists`, {
+    res = await fetch(`${HS}/crm/lists/2026-09`, {
       method: "POST", headers: hsHeaders(),
       body: JSON.stringify({ name: n, objectTypeId: "0-1", processingType: "MANUAL" }),
     });
@@ -67,7 +67,7 @@ async function createStaticList(name: string, ids: string[]): Promise<{ listId: 
   const listId = String((await res.json()).list?.listId ?? "");
   if (!listId) return { listId: null, error: "HubSpot no devolvió el id de la lista" };
   for (let i = 0; i < ids.length; i += 250) {
-    const add = await fetch(`${HS}/crm/v3/lists/${listId}/memberships/add`, {
+    const add = await fetch(`${HS}/crm/lists/2026-09/${listId}/memberships/add`, {
       method: "PUT", headers: hsHeaders(), body: JSON.stringify(ids.slice(i, i + 250)),
     });
     if (!add.ok) return { listId, error: `Lista creada, pero no se pudieron agregar contactos: HubSpot ${add.status}` };

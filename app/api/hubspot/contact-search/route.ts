@@ -75,7 +75,7 @@ export async function GET(req: NextRequest) {
     limit: 10,
   };
 
-  const r = await fetch(`${HS}/crm/v3/objects/contacts/search`, {
+  const r = await fetch(`${HS}/crm/objects/2026-09/contacts/search`, {
     method: "POST",
     headers: hsHeaders(token),
     body: JSON.stringify(body),

@@ -37,7 +37,7 @@ export async function loadClientHubspot(client: { id: string; name: string }): P
   const warnings = [...errors];
   if (!prop("companySdr") && !prop("contactSdr")) warnings.push("No tiene propiedad SDR en HubSpot: sus respuestas van al KAM.");
   if (status?.found && !hot) warnings.push(`La propiedad "${status.propLabel}" no tiene la opción "Hot Calling".`);
-  const acct = await hsJson(`${HS}/account-info/v3/details`, { headers: hsHeaders(token) }).catch(() => null);
+  const acct = await hsJson(`${HS}/account-info/2026-09/details`, { headers: hsHeaders(token) }).catch(() => null);
   const portalUrl = acct?.portalId ? `https://${acct.uiDomain || "app.hubspot.com"}/contacts/${acct.portalId}` : null;
   return {
     portalUrl,
@@ -69,7 +69,7 @@ export type LeadInHubspot = {
 export async function findLead(hs: ClientHubspot, email: string): Promise<LeadInHubspot> {
   const headers = hsHeaders(hs.token);
   const contactProps = ["email", "firstname", "lastname", ...(hs.contactSdr ? [hs.contactSdr] : [])];
-  const found = await hsJson(`${HS}/crm/v3/objects/contacts/search`, {
+  const found = await hsJson(`${HS}/crm/objects/2026-09/contacts/search`, {
     method: "POST",
     headers,
     body: JSON.stringify({ filterGroups: [{ filters: [{ propertyName: "email", operator: "EQ", value: email }] }], properties: contactProps, limit: 1 }),
@@ -79,14 +79,14 @@ export async function findLead(hs: ClientHubspot, email: string): Promise<LeadIn
   const contactId = String(contact.id);
   const contactSdr = hs.contactSdr ? (contact.properties?.[hs.contactSdr] ?? null) : null;
 
-  const assoc = await hsJson(`${HS}/crm/v4/objects/contacts/${contactId}/associations/companies?limit=10`, { headers }).catch(() => ({ results: [] }));
+  const assoc = await hsJson(`${HS}/crm/objects/2026-09/contacts/${contactId}/associations/companies?limit=10`, { headers }).catch(() => ({ results: [] }));
   const companyIds: string[] = (assoc.results ?? []).map((r: { toObjectId: string | number }) => String(r.toObjectId));
   let companyId: string | null = companyIds[0] ?? null;
   let companyName: string | null = null;
   let companySdr: string | null = null;
   for (const id of companyIds.slice(0, 5)) {
     const props = ["name", ...(hs.companySdr ? [hs.companySdr] : [])].join(",");
-    const co = await hsJson(`${HS}/crm/v3/objects/companies/${id}?properties=${encodeURIComponent(props)}`, { headers }).catch(() => null);
+    const co = await hsJson(`${HS}/crm/objects/2026-09/companies/${id}?properties=${encodeURIComponent(props)}`, { headers }).catch(() => null);
     if (!co) continue;
     const sdr = hs.companySdr ? (co.properties?.[hs.companySdr] ?? null) : null;
     if (!companyName || sdr) { companyId = id; companyName = co.properties?.name ?? null; }
@@ -100,7 +100,7 @@ export async function findLead(hs: ClientHubspot, email: string): Promise<LeadIn
 // Marca el contacto como "Hot Calling" (solo modo activo)
 export async function markHotCalling(hs: ClientHubspot, contactId: string): Promise<{ ok: boolean; error?: string }> {
   if (!hs.contactStatus || !hs.hotCallingValue) return { ok: false, error: "Sin propiedad de estado del contacto o sin la opción Hot Calling." };
-  const res = await hsFetchWithRetry(`${HS}/crm/v3/objects/contacts/${contactId}`, {
+  const res = await hsFetchWithRetry(`${HS}/crm/objects/2026-09/contacts/${contactId}`, {
     method: "PATCH",
     headers: hsHeaders(hs.token),
     body: JSON.stringify({ properties: { [hs.contactStatus]: hs.hotCallingValue } }),

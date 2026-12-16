@@ -73,7 +73,7 @@ async function fetchHubSpotContact(contactId: string) {
     "bullseye_canal_preferido","associatedcompanyid","num_contacted_notes",
     "notes_last_contacted",
   ].join(",");
-  const r = await fetch(`${HS}/crm/v3/objects/contacts/${contactId}?properties=${props}&associations=companies`, {
+  const r = await fetch(`${HS}/crm/objects/2026-09/contacts/${contactId}?properties=${props}&associations=companies`, {
     headers: hsHeaders(),
   });
   if (!r.ok) return null;
@@ -86,7 +86,7 @@ async function fetchHubSpotCompany(companyId: string) {
     "city","country","description","linkedin_company_page",
     "bullseye_estado","lifecyclestage","pais_g",
   ].join(",");
-  const r = await fetch(`${HS}/crm/v3/objects/companies/${companyId}?properties=${props}`, {
+  const r = await fetch(`${HS}/crm/objects/2026-09/companies/${companyId}?properties=${props}`, {
     headers: hsHeaders(),
   });
   if (!r.ok) return null;

@@ -99,7 +99,7 @@ let propCache: { at: number; def: PropDef | null } | null = null;
 
 async function clientPropDef(): Promise<PropDef | null> {
   if (propCache && Date.now() - propCache.at < 10 * 60_000) return propCache.def;
-  const res = await fetch(`https://api.hubapi.com/crm/v3/properties/contacts/${CLIENT_PROP}`, { headers: hsHeaders() });
+  const res = await fetch(`https://api.hubapi.com/crm/properties/2026-09/contacts/${CLIENT_PROP}`, { headers: hsHeaders() });
   const def = res.ok ? ((await res.json()) as PropDef) : null;
   propCache = { at: Date.now(), def };
   return def;
@@ -125,7 +125,7 @@ export async function tagContactClient(
   const opt = matchClientOption(def, want);
   if (!opt) return { ok: false, error: `"Cliente BullsEye" no tiene la opción "${want}"` };
 
-  const res = await fetch(`https://api.hubapi.com/crm/v3/objects/contacts/${hsContactId}?properties=${CLIENT_PROP}`, { headers: hsHeaders() });
+  const res = await fetch(`https://api.hubapi.com/crm/objects/2026-09/contacts/${hsContactId}?properties=${CLIENT_PROP}`, { headers: hsHeaders() });
   if (!res.ok) return { ok: false, error: `HubSpot GET contact ${hsContactId} → ${res.status}` };
   const current = String((await res.json()).properties?.[CLIENT_PROP] ?? "");
   const values = current.split(";").map((v) => v.trim()).filter(Boolean);
@@ -166,11 +166,11 @@ export async function checkApprovedContacts(db: SupabaseClient, clientId: string
     .select("id, lead_id, hubspot_contact_id, hubspot_error, updated_at")
     .eq("client_id", clientId).eq("status", "approved").not("hubspot_contact_id", "is", null);
   const ids = Array.from(new Set((rows ?? []).map((r) => String(r.hubspot_contact_id))));
-  const acct = await fetch("https://api.hubapi.com/account-info/v3/details", { headers: hsHeaders() }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const acct = await fetch("https://api.hubapi.com/account-info/2026-09/details", { headers: hsHeaders() }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const read = async (archived: boolean) => {
     const found = new Map<string, { id: string; created: string | null; archivedAt?: string | null; cliente: string | null }>();
     for (let i = 0; i < ids.length; i += 100) {
-      const res = await fetch(`https://api.hubapi.com/crm/v3/objects/contacts/batch/read?archived=${archived}`, {
+      const res = await fetch(`https://api.hubapi.com/crm/objects/2026-09/contacts/batch/read?archived=${archived}`, {
         method: "POST", headers: hsHeaders(),
         body: JSON.stringify({ properties: ["createdate", "hs_merged_object_ids", CLIENT_PROP], inputs: ids.slice(i, i + 100).map((id) => ({ id })) }),
       });

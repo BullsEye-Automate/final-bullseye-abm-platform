@@ -34,7 +34,7 @@ async function sdrListMembers(sdrName: string, token?: string): Promise<{ compan
   if (!first) return null;
   const found: { listId: string; name: string; objectTypeId: string }[] = [];
   for (let offset = 0, i = 0; i < 5; i++) {
-    const r = await hsFetchWithRetry(`${HS}/crm/v3/lists/search`, { method: "POST", headers: hsHeaders(token), body: JSON.stringify({ query: first, count: 100, offset }) });
+    const r = await hsFetchWithRetry(`${HS}/crm/lists/2026-09/search`, { method: "POST", headers: hsHeaders(token), body: JSON.stringify({ query: first, count: 100, offset }) });
     if (!r.ok) return null;
     const j = await r.json();
     found.push(...((j.lists ?? []) as typeof found));
@@ -51,7 +51,7 @@ async function sdrListMembers(sdrName: string, token?: string): Promise<{ compan
   for (const l of mine) {
     let after: string | undefined;
     for (let i = 0; i < 20; i++) {
-      const u = new URL(`${HS}/crm/v3/lists/${l.listId}/memberships`);
+      const u = new URL(`${HS}/crm/lists/2026-09/${l.listId}/memberships`);
       u.searchParams.set("limit", "250");
       if (after) u.searchParams.set("after", after);
       const r = await hsFetchWithRetry(u.toString(), { headers: hsHeaders(token) });
@@ -112,7 +112,7 @@ export async function myTasks(slice: SdrSlice): Promise<DayTasks> {
       }
       let after: string | undefined;
       for (let page = 0; page < (byCompany ? 5 : 1); page++) {
-        const res = await hsFetchWithRetry(`${HS}/crm/v3/objects/tasks/search`, {
+        const res = await hsFetchWithRetry(`${HS}/crm/objects/2026-09/tasks/search`, {
           method: "POST", headers: hsHeaders(g.token),
           body: JSON.stringify({
             filterGroups: [{ filters: [

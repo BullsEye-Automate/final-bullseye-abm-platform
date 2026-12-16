@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
     ? { filterGroups: [{ filters: [{ propertyName: "email", operator: "EQ", value: email }] }] }
     : { filterGroups: [{ filters: [{ propertyName: "firstname", operator: "CONTAINS_TOKEN", value: name!.split(" ")[0] }] }] };
 
-  const hsSearch = await fetch(`${HS}/crm/v3/objects/contacts/search`, {
+  const hsSearch = await fetch(`${HS}/crm/objects/2026-09/contacts/search`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${process.env.HUBSPOT_ACCESS_TOKEN}`,

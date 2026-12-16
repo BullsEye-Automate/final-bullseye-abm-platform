@@ -1,4 +1,4 @@
-import { hsFetchWithRetry, hsHeaders, fetchHSOwners } from "@/lib/hubspot";
+import { hsFetchWithRetry, hsHeaders, fetchHSOwners, fetchCallDispositions } from "@/lib/hubspot";
 import { CONTACT_EMAIL_FIELDS, CONTACT_LINKEDIN_FIELDS, CONTACT_PHONE_FIELDS } from "@/lib/hubspotContactFields";
 import { CO_ORDER, CT_ORDER } from "@/lib/radarAbm/dictionaries";
 import { batchAssociations, batchRead, detectProperties, loadPropertyCatalog, normLabel, type DetectedProperty } from "@/lib/radarAbm/server/hubspot";
@@ -116,14 +116,8 @@ const ENG_PROPS: Record<(typeof ENG_TYPES)[number], string[]> = {
   meetings: ["hs_timestamp", "hs_meeting_title", "hs_meeting_start_time", "hs_meeting_outcome", "hubspot_owner_id"],
 };
 
-async function dispositions(token?: string): Promise<Map<string, string>> {
-  try {
-    const r = await hsFetchWithRetry(`${HS}/calling/v1/dispositions`, { headers: hsHeaders(token) });
-    if (!r.ok) return new Map();
-    const d = (await r.json()) as { id: string; label: string }[];
-    return new Map(d.map((x) => [x.id, x.label]));
-  } catch { return new Map(); }
-}
+// Resultado de la llamada: id → etiqueta (ver fetchCallDispositions en lib/hubspot.ts)
+const dispositions = (token?: string) => fetchCallDispositions(token);
 
 export async function loadFicha(clientId: string, sub: string | null, hsCompanyId: string): Promise<Ficha> {
   if (!/^\d+$/.test(hsCompanyId)) throw new Error("Id de HubSpot inválido.");
@@ -508,12 +502,12 @@ export async function createActivity(a: NewActivity): Promise<{ id: string; owne
     properties = { hs_timestamp: now, hs_communication_channel_type: a.kind === "whatsapp" ? "WHATS_APP" : "LINKEDIN_MESSAGE", hs_communication_logged_from: "CRM", hs_communication_body: body };
   }
   if (owner) properties.hubspot_owner_id = owner;
-  const created = await hsWrite(`${HS}/crm/v3/objects/${objectType}`, "POST", x.token, { properties }, x.own) as { id?: string } | null;
+  const created = await hsWrite(`${HS}/crm/objects/2026-09/${objectType}`, "POST", x.token, { properties }, x.own) as { id?: string } | null;
   const id = String(created?.id ?? "");
   if (!id) throw new Error("HubSpot no devolvió el registro creado.");
   // Asociaciones por defecto (empresa y, si se eligió, contacto)
-  await hsWrite(`${HS}/crm/v4/objects/${objectType}/${id}/associations/default/companies/${a.hsCompanyId}`, "PUT", x.token, undefined, x.own);
-  if (a.contactHs) await hsWrite(`${HS}/crm/v4/objects/${objectType}/${id}/associations/default/contacts/${a.contactHs}`, "PUT", x.token, undefined, x.own);
+  await hsWrite(`${HS}/crm/objects/2026-09/${objectType}/${id}/associations/default/companies/${a.hsCompanyId}`, "PUT", x.token, undefined, x.own);
+  if (a.contactHs) await hsWrite(`${HS}/crm/objects/2026-09/${objectType}/${id}/associations/default/contacts/${a.contactHs}`, "PUT", x.token, undefined, x.own);
   if (a.kind !== "task") return { id: `${objectType}:${id}`, owner: !!owner };
 
   // Correo al SDR con la invitación de calendario (si falla, la tarea igual quedó en HubSpot)
@@ -545,7 +539,7 @@ export async function completeTask(clientId: string, sub: string | null, taskId:
   if (!/^\d+$/.test(id)) throw new Error("Id de tarea inválido.");
   const x = await context(clientId, sub);
   if (!x.writable) throw new Error(x.reason ?? "No se puede escribir en este HubSpot.");
-  await hsWrite(`${HS}/crm/v3/objects/tasks/${id}`, "PATCH", x.token, { properties: { hs_task_status: "COMPLETED" } }, x.own);
+  await hsWrite(`${HS}/crm/objects/2026-09/tasks/${id}`, "PATCH", x.token, { properties: { hs_task_status: "COMPLETED" } }, x.own);
 }
 
 // ── Llamar con Allo: cola de marcación del SDR ────────────────────────────
@@ -761,7 +755,7 @@ export async function validatePhone(o: { clientId: string; sub: string | null; h
   if (Object.keys(props).length) {
     hubspot = await ensureHsValidationProps(x.token);
     if (!hubspot) {
-      const r = await hsFetchWithRetry(`${HS}/crm/v3/objects/contacts/${o.hsContactId}`, { method: "PATCH", headers: hsHeaders(x.token), body: JSON.stringify({ properties: props }) });
+      const r = await hsFetchWithRetry(`${HS}/crm/objects/2026-09/contacts/${o.hsContactId}`, { method: "PATCH", headers: hsHeaders(x.token), body: JSON.stringify({ properties: props }) });
       if (!r.ok) hubspot = r.status === 403 ? "HubSpot no dio permiso de escritura en contactos: la validación quedó solo en la app." : `HubSpot ${r.status}: la validación quedó solo en la app.`;
     }
   }

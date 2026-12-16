@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const assocR = await fetch(
-      `${HS}/crm/v4/objects/contacts/${contactId}/associations/meetings?limit=10`,
+      `${HS}/crm/objects/2026-09/contacts/${contactId}/associations/meetings?limit=10`,
       { headers }
     );
     if (!assocR.ok) return NextResponse.json({ meetings: [] });
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
     const ids: string[] = (assocD.results ?? []).map((r: any) => String(r.toObjectId));
     if (!ids.length) return NextResponse.json({ meetings: [] });
 
-    const batchR = await fetch(`${HS}/crm/v3/objects/meetings/batch/read`, {
+    const batchR = await fetch(`${HS}/crm/objects/2026-09/meetings/batch/read`, {
       method: "POST",
       headers,
       body: JSON.stringify({

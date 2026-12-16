@@ -84,7 +84,7 @@ async function clientPortalId(clientId: string): Promise<number> {
   try {
     const token = await hubspotTokenFor(clientId, "client");
     if (!token) return 0;
-    const r = await fetch("https://api.hubapi.com/account-info/v3/details", { headers: { Authorization: `Bearer ${token}` } });
+    const r = await fetch("https://api.hubapi.com/account-info/2026-09/details", { headers: { Authorization: `Bearer ${token}` } });
     if (!r.ok) return 0;
     const id = Number((await r.json())?.portalId);
     return Number.isFinite(id) && id > 0 ? id : 0;
@@ -207,7 +207,7 @@ export async function assignCompanies(account: KamAccount, hsIds: string[], sdrV
       return { id, properties };
     });
     if (inputs.every((inp) => !Object.keys(inp.properties).length)) { res.updated += inputs.length; continue; }
-    const r = await hsFetchWithRetry("https://api.hubapi.com/crm/v3/objects/companies/batch/update", { method: "POST", headers: hsHeaders(x.token), body: JSON.stringify({ inputs }) });
+    const r = await hsFetchWithRetry("https://api.hubapi.com/crm/objects/2026-09/companies/batch/update", { method: "POST", headers: hsHeaders(x.token), body: JSON.stringify({ inputs }) });
     if (!r.ok) {
       const t = await r.text().catch(() => "");
       res.errors.push(r.status === 403 ? "HubSpot no dio permiso de escritura (falta crm.objects.companies.write en el token)." : `HubSpot ${r.status}: ${t.slice(0, 200)}`);
@@ -225,7 +225,7 @@ export async function assignCompanies(account: KamAccount, hsIds: string[], sdrV
         // se crea con el primer nombre, como las que ya usa el cliente («Empresas - Ignacio»)
         const first = sdrLabel.trim().split(/\s+/)[0];
         const name = `Empresas - ${first.charAt(0).toUpperCase()}${first.slice(1)}`;
-        const r = await hsFetchWithRetry(`${HS}/crm/v3/lists`, { method: "POST", headers: hsHeaders(x.token), body: JSON.stringify({ name, objectTypeId: "0-2", processingType: "MANUAL" }) });
+        const r = await hsFetchWithRetry(`${HS}/crm/lists/2026-09`, { method: "POST", headers: hsHeaders(x.token), body: JSON.stringify({ name, objectTypeId: "0-2", processingType: "MANUAL" }) });
         if (r.ok) { const l = (await r.json()).list; target = { listId: String(l.listId), name, who: first, processingType: "MANUAL" }; }
         else res.errors.push(r.status === 403 ? `No se pudo crear la lista «${name}» (falta crm.lists.write en el token del cliente).` : `No se pudo crear la lista «${name}» (HubSpot ${r.status}).`);
       }
@@ -233,14 +233,14 @@ export async function assignCompanies(account: KamAccount, hsIds: string[], sdrV
         if (target.processingType === "DYNAMIC") res.errors.push(`La lista «${target.name}» es activa (dinámica): HubSpot no deja agregar empresas a mano.`);
         else {
           for (let i = 0; i < ids.length; i += 250) {
-            const r = await hsFetchWithRetry(`${HS}/crm/v3/lists/${target.listId}/memberships/add`, { method: "PUT", headers: hsHeaders(x.token), body: JSON.stringify(ids.slice(i, i + 250)) });
+            const r = await hsFetchWithRetry(`${HS}/crm/lists/2026-09/${target.listId}/memberships/add`, { method: "PUT", headers: hsHeaders(x.token), body: JSON.stringify(ids.slice(i, i + 250)) });
             if (r.ok) res.listAdded = (res.listAdded ?? 0) + ids.slice(i, i + 250).length;
             else { res.errors.push(r.status === 403 ? "HubSpot no dio permiso para editar listas (falta crm.lists.write en el token del cliente)." : `Lista «${target.name}»: HubSpot ${r.status}.`); break; }
           }
           res.list = target.name;
           // sale de las listas de los otros SDR (reasignación)
           if (res.listAdded) for (const l of lists) if (l.listId !== target.listId && l.processingType !== "DYNAMIC")
-            await hsFetchWithRetry(`${HS}/crm/v3/lists/${l.listId}/memberships/remove`, { method: "PUT", headers: hsHeaders(x.token), body: JSON.stringify(ids) }).catch(() => null);
+            await hsFetchWithRetry(`${HS}/crm/lists/2026-09/${l.listId}/memberships/remove`, { method: "PUT", headers: hsHeaders(x.token), body: JSON.stringify(ids) }).catch(() => null);
         }
       }
     }
@@ -261,7 +261,7 @@ async function searchAllByIds(ids: string[], props: string[], token?: string) {
   const out = new Map<string, Record<string, string | null>>();
   if (!props.length) return out;
   for (let i = 0; i < ids.length; i += 100) {
-    const r = await hsFetchWithRetry("https://api.hubapi.com/crm/v3/objects/companies/batch/read", { method: "POST", headers: hsHeaders(token), body: JSON.stringify({ properties: props, inputs: ids.slice(i, i + 100).map((id) => ({ id })) }) });
+    const r = await hsFetchWithRetry("https://api.hubapi.com/crm/objects/2026-09/companies/batch/read", { method: "POST", headers: hsHeaders(token), body: JSON.stringify({ properties: props, inputs: ids.slice(i, i + 100).map((id) => ({ id })) }) });
     if (!r.ok) continue;
     for (const row of ((await r.json()).results ?? []) as { id: string; properties: Record<string, string | null> }[]) out.set(row.id, row.properties);
   }

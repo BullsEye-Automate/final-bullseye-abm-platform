@@ -69,10 +69,10 @@ export function ensureHsValidationProps(token?: string): Promise<string | null> 
   const k = token ?? "bullseye";
   if (!ensured.has(k)) ensured.set(k, (async () => {
     for (const { name, label } of Object.values(HS_VALIDATION_PROPS)) {
-      const r = await hsFetchWithRetry(`https://api.hubapi.com/crm/v3/properties/contacts/${name}`, { headers: hsHeaders(token) });
+      const r = await hsFetchWithRetry(`https://api.hubapi.com/crm/properties/2026-09/contacts/${name}`, { headers: hsHeaders(token) });
       if (r.ok) continue;
       if (r.status !== 404) return `No se pudo revisar la propiedad «${label}» en HubSpot (${r.status}).`;
-      const c = await hsFetchWithRetry("https://api.hubapi.com/crm/v3/properties/contacts", {
+      const c = await hsFetchWithRetry("https://api.hubapi.com/crm/properties/2026-09/contacts", {
         method: "POST", headers: hsHeaders(token),
         body: JSON.stringify({
           name, label, groupName: "contactinformation", type: "enumeration", fieldType: "select",

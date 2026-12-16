@@ -1,4 +1,4 @@
-import { hsFetchWithRetry, hsHeaders } from "@/lib/hubspot";
+import { fetchCallDispositions, hsFetchWithRetry, hsHeaders } from "@/lib/hubspot";
 import { PROPERTY_DEFS } from "../dictionaries";
 
 // Pulso ABM — lectura de HubSpot (solo lectura, API CRM v3/v4). El token es
@@ -25,7 +25,7 @@ async function hsJson(url: string, init: RequestInit, what: string): Promise<any
 }
 
 export async function listProperties(objectType: string, token?: string): Promise<HSProperty[]> {
-  const d = await hsJson(`${HS}/crm/v3/properties/${objectType}`, { headers: hsHeaders(token) }, `leyendo propiedades de ${objectType}`);
+  const d = await hsJson(`${HS}/crm/properties/2026-09/${objectType}`, { headers: hsHeaders(token) }, `leyendo propiedades de ${objectType}`);
   return (d.results ?? []) as HSProperty[];
 }
 
@@ -177,7 +177,7 @@ export async function searchAll(
   do {
     const body: Record<string, unknown> = { filterGroups, properties, limit: 100, sorts: [{ propertyName: "hs_object_id", direction: "ASCENDING" }] };
     if (after) body.after = after;
-    const d = await hsJson(`${HS}/crm/v3/objects/${objectType}/search`, { method: "POST", headers: hsHeaders(token), body: JSON.stringify(body) }, `buscando ${objectType}`);
+    const d = await hsJson(`${HS}/crm/objects/2026-09/${objectType}/search`, { method: "POST", headers: hsHeaders(token), body: JSON.stringify(body) }, `buscando ${objectType}`);
     for (const r of d.results ?? []) out.push({ id: String(r.id), properties: r.properties ?? {} });
     after = d.paging?.next?.after;
   } while (after && out.length < max);
@@ -203,7 +203,7 @@ export async function batchAssociations(fromType: string, toType: string, ids: s
   const out = new Map<string, string[]>();
   await forChunks(ids.length, async (i) => {
     const inputs = ids.slice(i, i + 100).map((id) => ({ id }));
-    const res = await hsFetchWithRetry(`${HS}/crm/v4/associations/${fromType}/${toType}/batch/read`, {
+    const res = await hsFetchWithRetry(`${HS}/crm/associations/2026-09/${fromType}/${toType}/batch/read`, {
       method: "POST",
       headers: hsHeaders(token),
       body: JSON.stringify({ inputs }),
@@ -231,7 +231,7 @@ export async function batchRead(objectType: string, ids: string[], properties: s
   const unique = Array.from(new Set(ids));
   await forChunks(unique.length, async (i) => {
     const d = await hsJson(
-      `${HS}/crm/v3/objects/${objectType}/batch/read`,
+      `${HS}/crm/objects/2026-09/${objectType}/batch/read`,
       { method: "POST", headers: hsHeaders(token), body: JSON.stringify({ properties, inputs: unique.slice(i, i + 100).map((id) => ({ id })) }) },
       `leyendo ${objectType}`
     );
@@ -241,15 +241,15 @@ export async function batchRead(objectType: string, ids: string[], properties: s
 }
 
 // "Resultado de la llamada": id de disposición → etiqueta
+// (opciones de hs_call_disposition; ver fetchCallDispositions en lib/hubspot.ts)
 export async function callDispositions(token?: string): Promise<Map<string, string>> {
-  const d = await hsJson(`${HS}/calling/v1/dispositions`, { headers: hsHeaders(token) }, "leyendo resultados de llamada");
-  return new Map(((Array.isArray(d) ? d : d.results ?? []) as { id: string; label: string }[]).map((x) => [String(x.id), String(x.label)]));
+  return fetchCallDispositions(token);
 }
 
 // Etapas de negocio: id → { label, ganado/perdido }
 export async function dealStages(token?: string): Promise<Map<string, { label: string; won: boolean; lost: boolean }>> {
   const out = new Map<string, { label: string; won: boolean; lost: boolean }>();
-  const d = await hsJson(`${HS}/crm/v3/pipelines/deals`, { headers: hsHeaders(token) }, "leyendo pipelines de negocios");
+  const d = await hsJson(`${HS}/crm/pipelines/2026-09/deals`, { headers: hsHeaders(token) }, "leyendo pipelines de negocios");
   for (const p of d.results ?? []) {
     for (const s of p.stages ?? []) {
       const closed = String(s.metadata?.isClosed ?? "") === "true";

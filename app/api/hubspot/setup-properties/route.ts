@@ -64,7 +64,7 @@ async function createProperty(
   prop: { name: string; label: string; type: string; fieldType: string; description?: string }
 ): Promise<{ name: string; status: "created" | "exists" | "error"; error?: string }> {
   const groupName = objectType === "contacts" ? "contactinformation" : "companyinformation";
-  const res = await fetch(`${HS}/crm/v3/properties/${objectType}`, {
+  const res = await fetch(`${HS}/crm/properties/2026-09/${objectType}`, {
     method: "POST",
     headers: hsHeaders(),
     body: JSON.stringify({ ...prop, groupName }),

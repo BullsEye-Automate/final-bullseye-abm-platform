@@ -72,7 +72,7 @@ async function clientPortalId(clientId: string): Promise<number | null> {
   try {
     const token = await hubspotTokenFor(clientId, "client");
     if (!token) return null;
-    const r = await fetch("https://api.hubapi.com/account-info/v3/details", { headers: { Authorization: `Bearer ${token}` } });
+    const r = await fetch("https://api.hubapi.com/account-info/2026-09/details", { headers: { Authorization: `Bearer ${token}` } });
     if (!r.ok) return null;
     const id = Number((await r.json())?.portalId);
     return Number.isFinite(id) && id > 0 ? id : null;
