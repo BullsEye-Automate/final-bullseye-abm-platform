@@ -17,6 +17,18 @@ export const ALL_CLIENTS: ClientSummary = {
   logo_url: null,
 };
 
+// Cliente ficticio del Modo Demo (interruptor «Demo» del menú lateral, dic-2026,
+// pedido de BullsEye para mostrar la app en reuniones comerciales sin que se
+// vea ningún cliente real). Con el modo encendido el selector queda fijo en
+// él y solo se abren las pantallas del Demo, con datos de ejemplo.
+export const DEMO_CLIENT: ClientSummary = {
+  id: "__demo__",
+  name: "Demo",
+  slug: "__demo__",
+  logo_url: null,
+};
+const DEMO_KEY = "bullseye_demo_mode";
+
 type ClientContextValue = {
   clients: ClientSummary[];
   currentClient: ClientSummary | null;
@@ -26,6 +38,9 @@ type ClientContextValue = {
   // no se sabe o no se pudo leer: se muestran todos). Lo usa el selector del menú.
   activeIds: Set<string> | null;
   activeReady: boolean;      // ya se consultó la Maestra (con o sin éxito)
+  demoMode: boolean;         // Modo Demo encendido (currentClient = DEMO_CLIENT)
+  demoReady: boolean;        // ya se leyó la preferencia guardada (antes no se muestra ninguna pantalla)
+  setDemoMode: (on: boolean) => void;
 };
 
 const ClientContext = createContext<ClientContextValue>({
@@ -35,6 +50,9 @@ const ClientContext = createContext<ClientContextValue>({
   loading: true,
   activeIds: null,
   activeReady: false,
+  demoMode: false,
+  demoReady: false,
+  setDemoMode: () => {},
 });
 
 export function ClientProvider({ children }: { children: ReactNode }) {
@@ -43,6 +61,19 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [activeIds, setActiveIds] = useState<Set<string> | null>(null);
   const [activeReady, setActiveReady] = useState(false);
+  const [demoMode, setDemoModeState] = useState(false);
+  const [demoReady, setDemoReady] = useState(false);
+
+  // El Modo Demo se recuerda en este navegador
+  useEffect(() => {
+    try { setDemoModeState(localStorage.getItem(DEMO_KEY) === "1"); } catch {}
+    setDemoReady(true);
+  }, []);
+
+  function setDemoMode(on: boolean) {
+    setDemoModeState(on);
+    try { localStorage.setItem(DEMO_KEY, on ? "1" : "0"); } catch {}
+  }
 
   useEffect(() => {
     fetch("/api/clients")
@@ -73,12 +104,13 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   }, []);
 
   function setCurrentClient(client: ClientSummary) {
+    if (demoMode) return; // en el Modo Demo el selector queda fijo en «Demo»
     setCurrentClientState(client);
     localStorage.setItem("bullseye_client_id", client.id);
   }
 
   return (
-    <ClientContext.Provider value={{ clients, currentClient, setCurrentClient, loading, activeIds, activeReady }}>
+    <ClientContext.Provider value={{ clients, currentClient: demoMode ? DEMO_CLIENT : currentClient, setCurrentClient, loading, activeIds, activeReady, demoMode, demoReady, setDemoMode }}>
       {children}
     </ClientContext.Provider>
   );

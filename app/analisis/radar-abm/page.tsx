@@ -13,6 +13,7 @@ import { DEFAULT_CONFIG } from "@/lib/radarAbm/dictionaries";
 import type { RadarConfig, RadarDataset } from "@/lib/radarAbm/types";
 import RadarReport, { visibleParts } from "@/components/radar/RadarReport";
 import { PART_ICONS } from "@/components/radar/partIcons";
+import DemoPulso from "@/components/demoMode/DemoPulso";
 
 // Análisis → Pulso ABM: informe ABM integral por cliente (cuenta → contactos
 // → actividad → conversación → interés → reunión → seguimiento →
@@ -35,8 +36,9 @@ type ApiResponse = {
 };
 
 export default function RadarAbmPage() {
-  const { currentClient } = useClient();
-  const clientId = currentClient && currentClient.id !== ALL_CLIENTS.id ? currentClient.id : null;
+  const { currentClient, demoMode } = useClient();
+  // Modo Demo: informe del cliente ficticio (no se consulta ningún cliente real)
+  const clientId = currentClient && currentClient.id !== ALL_CLIENTS.id && !demoMode ? currentClient.id : null;
   const [view, setView] = useState(0);
   const [demo, setDemo] = useState(false);
   const [data, setData] = useState<ApiResponse | null>(null);
@@ -110,6 +112,8 @@ export default function RadarAbmPage() {
     }
   }
 
+  if (demoMode) return <DemoPulso view={view} onView={changeView} />;
+
   if (!clientId) {
     return (
       <div className="ra-root">
@@ -131,9 +135,7 @@ export default function RadarAbmPage() {
           {subs.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
         </select>
       )}
-      <button className="ra-btn" onClick={() => setDemo((d) => !d)} title="Alterna entre los datos sincronizados y los datos demo del prototipo">
-        {demo ? "Ver datos reales" : "Ver datos demo"}
-      </button>
+      {/* «Ver datos demo» se quitó: lo reemplaza el interruptor Demo del menú (dic-2026) */}
       <button className="ra-btn pri" onClick={sync} disabled={syncing} title="Sincroniza este cliente desde HubSpot">
         {syncing ? <IconLoader2 size={15} className="animate-spin" /> : <IconRefresh size={15} />} {syncing ? "Actualizando…" : "Actualizar"}
       </button>
@@ -193,7 +195,7 @@ export default function RadarAbmPage() {
           ) : data ? (
             <div className="ra-empty">
               <b style={{ color: "var(--ink)" }}>{currentClient?.name} todavía no tiene datos sincronizados.</b>
-              <span>Pulsa “Actualizar” para leer su universo desde HubSpot, o revisa el formato con los datos demo.</span>
+              <span>Pulsa “Actualizar” para leer su universo desde HubSpot.</span>
               <div className="ra-actions" style={{ marginTop: 6 }}>{actions}</div>
             </div>
           ) : null}

@@ -5,6 +5,7 @@ import { IconLoader2, IconSparkles } from "@tabler/icons-react";
 import { useClient, ALL_CLIENTS } from "@/lib/clientContext";
 import PeithoLanding from "@/components/peitho/PeithoLanding";
 import PeithoApp from "@/components/peitho/PeithoApp";
+import DemoPeitho from "@/components/demoMode/DemoPeitho";
 
 // Oportunidades → Peitho. Depende de "Incluir Peitho" en Config. cliente:
 //  - Sí: el cliente paga el servicio → aquí se abrirá la app Peitho con el
@@ -13,8 +14,8 @@ import PeithoApp from "@/components/peitho/PeithoApp";
 //    call to action se conecta después). Sin cliente elegido también se
 //    muestra la landing (genérica).
 export default function PeithoPage() {
-  const { currentClient } = useClient();
-  const clientId = currentClient && currentClient.id !== ALL_CLIENTS.id ? currentClient.id : null;
+  const { currentClient, demoMode } = useClient();
+  const clientId = currentClient && currentClient.id !== ALL_CLIENTS.id && !demoMode ? currentClient.id : null;
   const [enabled, setEnabled] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -26,6 +27,7 @@ export default function PeithoPage() {
       .catch(() => setEnabled(false));
   }, [clientId]);
 
+  if (demoMode) return <DemoPeitho />;
   if (!clientId) return <PeithoLanding clientName={null} />;
   if (enabled === null) return <IconLoader2 className="animate-spin text-ink-muted" />;
   return enabled ? <PeithoAppView clientName={currentClient!.name} clientId={clientId} /> : <PeithoLanding clientName={currentClient!.name} />;

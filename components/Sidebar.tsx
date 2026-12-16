@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useRef, useState, useEffect } from "react";
 import { IconUserPlus, IconGauge,
   IconMail,
@@ -31,8 +31,11 @@ import { IconUserPlus, IconGauge,
   IconCalendarPlus,
   IconReceipt,
   IconRobot,
+  IconLock,
+  IconPresentation,
 } from "@tabler/icons-react";
 import { useClient, ALL_CLIENTS } from "@/lib/clientContext";
+import { isDemoRoute } from "@/lib/demoMode/routes";
 import { useGeneration } from "@/lib/generationContext";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
@@ -129,8 +132,59 @@ const SECTIONS: Section[] = [
   }
 ];
 
+// Menú del Modo Demo: solo las pantallas con datos de ejemplo, en el orden del recorrido
+const DEMO_SECTIONS: Section[] = [
+  { label: "Prospección", items: [{ href: "/dashboard", label: "Dashboard de prospección", icon: IconLayoutDashboard }] },
+  { label: "Análisis", items: [{ href: "/analisis/radar-abm", label: "Pulso ABM", icon: IconActivityHeartbeat }] },
+  { label: "Oportunidades", items: [{ href: "/oportunidades/peitho", label: "Peitho", icon: IconSparkles }] },
+];
+
+// Interruptor «Demo» (arriba de Prospección): enciende la app con datos de
+// ejemplo de un cliente ficticio, sin abrir el selector de clientes.
+function DemoSwitch() {
+  const { demoMode, setDemoMode } = useClient();
+  const router = useRouter();
+  const pathname = usePathname();
+  function toggle() {
+    const on = !demoMode;
+    setDemoMode(on);
+    if (on && !isDemoRoute(pathname)) router.push("/dashboard");
+  }
+  return (
+    <div className="px-3 mb-4">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={demoMode}
+        onClick={toggle}
+        title={demoMode ? "Apagar el Modo Demo y volver a los clientes" : "Mostrar la app con datos de ejemplo"}
+        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[12px] font-medium transition hover:bg-white/10"
+        style={{
+          background: demoMode ? "rgba(98,224,216,0.15)" : "transparent",
+          border: `1px solid ${demoMode ? "rgba(98,224,216,0.45)" : "rgba(255,255,255,0.12)"}`,
+          color: demoMode ? "#62E0D8" : "rgba(255,255,255,0.75)",
+        }}
+      >
+        <span className="flex items-center gap-2">
+          <IconPresentation size={15} stroke={1.6} /> Demo
+        </span>
+        <span
+          aria-hidden
+          className="relative inline-block w-8 h-[18px] rounded-full transition"
+          style={{ background: demoMode ? "#62E0D8" : "rgba(255,255,255,0.2)" }}
+        >
+          <span
+            className="absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white transition-all"
+            style={{ left: demoMode ? 16 : 2 }}
+          />
+        </span>
+      </button>
+    </div>
+  );
+}
+
 function ClientSelector() {
-  const { clients, currentClient, setCurrentClient, loading, activeIds, activeReady } = useClient();
+  const { clients, currentClient, setCurrentClient, loading, activeIds, activeReady, demoMode } = useClient();
   // Solo clientes activos en la Maestra (pedido de BullsEye 27-nov-2026: la
   // lista completa es muy larga). Si la Maestra no se puede leer, todos.
   const [open, setOpen]   = useState(false);
@@ -162,8 +216,27 @@ function ClientSelector() {
     ? visible.filter((c) => c.name.toLowerCase().includes(query.toLowerCase()))
     : visible;
 
+  // Modo Demo: el selector queda fijo en «Demo» (no se puede abrir la lista de clientes)
+  if (demoMode) {
+    return (
+      <div className="px-3 mb-3">
+        <div
+          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm"
+          style={{ background: "rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.9)" }}
+          title="Apaga el Modo Demo para elegir un cliente"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <IconBuilding size={14} className="shrink-0" style={{ color: "#62E0D8" }} />
+            <span className="truncate text-[12px]">Demo</span>
+          </div>
+          <IconLock size={13} className="shrink-0" style={{ opacity: 0.5 }} />
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div ref={ref} className="relative px-3 mb-5">
+    <div ref={ref} className="relative px-3 mb-3">
       <button
         onClick={toggleOpen}
         className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm transition"
@@ -264,6 +337,8 @@ function ClientSelector() {
 
 export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const pathname = usePathname();
+  const { demoMode } = useClient();
+  const sections = demoMode ? DEMO_SECTIONS : SECTIONS;
   const { isGenerating, genProgress, contacts } = useGeneration();
   const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false, operaciones: false, misNumeros: false });
   useEffect(() => {
@@ -310,9 +385,12 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
       {/* Selector de cliente */}
       <ClientSelector />
 
+      {/* Interruptor Demo (arriba de Prospección) */}
+      <DemoSwitch />
+
       {/* Navegación */}
       <nav className="flex-1">
-        {SECTIONS.filter((section) => section.items.some(visible)).map((section) => (
+        {sections.filter((section) => section.items.some(visible)).map((section) => (
           <div key={section.label}>
             <div className="sb-section-label">{section.label}</div>
             {section.items.filter(visible).map((item) => {
