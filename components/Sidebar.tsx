@@ -31,6 +31,9 @@ import { IconUserPlus, IconGauge,
   IconCalendarPlus,
   IconReceipt,
   IconRobot,
+  IconStar,
+  IconStarFilled,
+  IconChevronRight,
 } from "@tabler/icons-react";
 import { useClient, ALL_CLIENTS } from "@/lib/clientContext";
 import { useGeneration } from "@/lib/generationContext";
@@ -276,6 +279,97 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   }, []);
   const visible = (item: Item) => !item.gate || gates[item.gate];
 
+  // Favoritos y secciones plegadas (pedido de Ingri, 16-dic-2026). Se guardan
+  // por usuario en /api/menu-prefs (cualquier computador) y en localStorage
+  // para que el menú abra al instante.
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const prefsLoaded = useRef(false);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("be_menu_prefs");
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (Array.isArray(p?.favorites)) setFavorites(p.favorites);
+        if (p?.collapsed && typeof p.collapsed === "object") setCollapsed(p.collapsed);
+      }
+    } catch {}
+    fetch("/api/menu-prefs")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.prefs) {
+          setFavorites(j.prefs.favorites ?? []);
+          setCollapsed(j.prefs.collapsed ?? {});
+          try { localStorage.setItem("be_menu_prefs", JSON.stringify(j.prefs)); } catch {}
+        }
+      })
+      .catch(() => {})
+      .finally(() => { prefsLoaded.current = true; });
+  }, []);
+  function savePrefs(next: { favorites: string[]; collapsed: Record<string, boolean> }) {
+    try { localStorage.setItem("be_menu_prefs", JSON.stringify(next)); } catch {}
+    fetch("/api/menu-prefs", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(next),
+    }).catch(() => {});
+  }
+  function toggleFavorite(href: string) {
+    const next = favorites.includes(href) ? favorites.filter((h) => h !== href) : [...favorites, href];
+    setFavorites(next);
+    savePrefs({ favorites: next, collapsed });
+  }
+  const isActive = (item: Item) => !!(pathname?.startsWith(item.href) || item.also?.some((p) => pathname?.startsWith(p)));
+  // Sin elección guardada: con favoritos, las secciones parten plegadas salvo
+  // la de la página abierta; sin favoritos, todas abiertas.
+  const isOpen = (section: Section) =>
+    section.label in collapsed ? !collapsed[section.label] : favorites.length === 0 || section.items.some(isActive);
+  function toggleSection(section: Section) {
+    const next = { ...collapsed, [section.label]: isOpen(section) };
+    setCollapsed(next);
+    savePrefs({ favorites, collapsed: next });
+  }
+  const shownSections = SECTIONS.filter((section) => section.items.some(visible));
+  function setAll(open: boolean) {
+    const next: Record<string, boolean> = {};
+    for (const s of shownSections) next[s.label] = !open;
+    setCollapsed(next);
+    savePrefs({ favorites, collapsed: next });
+  }
+  const allItems = SECTIONS.flatMap((s) => s.items);
+  const favItems = favorites
+    .map((h) => allItems.find((i) => i.href === h))
+    .filter((i): i is Item => !!i && !i.disabled && visible(i));
+
+  function renderItem(item: Item, key: string) {
+    const Icon = item.icon;
+    if (item.disabled) {
+      return (
+        <div key={key} className="sb-item opacity-40 cursor-not-allowed" title="Próximamente">
+          <Icon size={16} stroke={1.5} />
+          <span>{item.label}</span>
+        </div>
+      );
+    }
+    const fav = favorites.includes(item.href);
+    return (
+      <Link key={key} href={item.href} className="sb-item group" data-active={isActive(item) || undefined}>
+        <Icon size={16} stroke={1.5} className="shrink-0" />
+        <span className="flex-1 min-w-0 truncate">{item.label}</span>
+        <button
+          type="button"
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleFavorite(item.href); }}
+          title={fav ? "Quitar de favoritos" : "Agregar a favoritos"}
+          aria-label={fav ? "Quitar de favoritos" : "Agregar a favoritos"}
+          className={`shrink-0 p-0.5 rounded transition hover:bg-white/10 ${fav ? "opacity-100" : "opacity-0 group-hover:opacity-60 focus:opacity-60"}`}
+          style={{ color: fav ? "#62E0D8" : "rgba(255,255,255,0.8)" }}
+        >
+          {fav ? <IconStarFilled size={13} /> : <IconStar size={13} stroke={1.5} />}
+        </button>
+      </Link>
+    );
+  }
+
   async function handleLogout() {
     await supabaseBrowser().auth.signOut();
     // Navegación completa: limpia cualquier estado en memoria (clientes,
@@ -312,38 +406,48 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
 
       {/* Navegación */}
       <nav className="flex-1">
-        {SECTIONS.filter((section) => section.items.some(visible)).map((section) => (
-          <div key={section.label}>
-            <div className="sb-section-label">{section.label}</div>
-            {section.items.filter(visible).map((item) => {
-              const active = pathname?.startsWith(item.href) || !!item.also?.some((p) => pathname?.startsWith(p));
-              const Icon = item.icon;
-              if (item.disabled) {
-                return (
-                  <div
-                    key={item.href}
-                    className="sb-item opacity-40 cursor-not-allowed"
-                    title="Próximamente"
-                  >
-                    <Icon size={16} stroke={1.5} />
-                    <span>{item.label}</span>
-                  </div>
-                );
-              }
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="sb-item"
-                  data-active={active || undefined}
-                >
-                  <Icon size={16} stroke={1.5} />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
+        {/* Favoritos */}
+        {favItems.length > 0 && (
+          <div>
+            <div className="sb-section-label flex items-center gap-1.5">
+              <IconStarFilled size={10} style={{ color: "#62E0D8" }} />
+              Favoritos
+            </div>
+            {favItems.map((item) => renderItem(item, "fav:" + item.href))}
           </div>
-        ))}
+        )}
+
+        <div className="flex items-center justify-end gap-2 px-3 mt-3 -mb-2 text-[10px]" style={{ color: "rgba(255,255,255,0.45)" }}>
+          <button type="button" onClick={() => setAll(true)} className="hover:text-white transition">Expandir todo</button>
+          <span>·</span>
+          <button type="button" onClick={() => setAll(false)} className="hover:text-white transition">Contraer todo</button>
+        </div>
+
+        {shownSections.map((section) => {
+          const open = isOpen(section);
+          return (
+            <div key={section.label}>
+              <button
+                type="button"
+                onClick={() => toggleSection(section)}
+                className="sb-section-label w-[calc(100%-0px)] flex items-center gap-1 text-left hover:text-white transition"
+                aria-expanded={open}
+              >
+                <IconChevronRight size={11} className="shrink-0 transition-transform" style={{ transform: open ? "rotate(90deg)" : "none" }} />
+                <span className="flex-1">{section.label}</span>
+                {!open && section.items.some((i) => visible(i) && isActive(i)) && (
+                  <span className="w-1.5 h-1.5 rounded-full" style={{ background: "#62E0D8" }} />
+                )}
+              </button>
+              {open && section.items.filter(visible).map((item) => renderItem(item, item.href))}
+            </div>
+          );
+        })}
+        {favItems.length === 0 && (
+          <div className="px-3 mt-4 text-[10px] leading-snug" style={{ color: "rgba(255,255,255,0.4)" }}>
+            Pasa el mouse sobre una opción y toca la ★ para dejarla en Favoritos.
+          </div>
+        )}
       </nav>
 
       {/* Indicador flotante de generación en progreso */}
