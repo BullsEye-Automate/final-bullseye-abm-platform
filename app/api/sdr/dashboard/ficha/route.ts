@@ -2,8 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { currentUserEmail } from "@/lib/academiaSdr/server/client";
 import { identifySdr } from "@/lib/academiaSdr/server/progress";
 import { canEditMeetings } from "@/lib/celulasSdr/editors";
-import { resolveSdrKey } from "@/lib/sdrAnalytics";
-import { loadSdrDashboard } from "@/lib/dashboardSdr/server";
 import { addToAlloQueue, completeTask, contactChannels, createActivity, loadFicha, validatePhone } from "@/lib/dashboardSdr/ficha";
 import { isPhoneStatus } from "@/lib/dashboardSdr/phoneValidation";
 import { canWorkCompany } from "@/lib/dashboardSdr/permissions";
@@ -53,11 +51,9 @@ export async function POST(req: NextRequest) {
 
     if (!canEditMeetings(email)) {
       const me = await identifySdr(email).catch(() => ({ sdrName: null }));
-      const key = me.sdrName ? resolveSdrKey(me.sdrName) : null;
-      if (!key) return NextResponse.json({ error: "Tu usuario no calza con un SDR de la Maestra: no puedes registrar actividades." }, { status: 403 });
-      const mine = (await loadSdrDashboard({ sdr: key, email })).sdr;
-      const client = mine ? Object.entries(mine.accts ?? {}).find(([, a]) => a.id === clientId && (a.sub ?? null) === sub)?.[0] : undefined;
-      if (!mine || !client || !mine.companies.some((c) => c.c === client && c.hs === hs)) {
+      if (!me.sdrName) return NextResponse.json({ error: "Tu usuario no calza con un SDR de la Maestra: no puedes registrar actividades." }, { status: 403 });
+      // Empresas del SDR (Pulso o, en HubSpot propio del cliente, su lista «Empresas - <nombre>» / propiedad SDR)
+      if (!(await canWorkCompany(email, clientId, sub, hs).catch(() => false))) {
         return NextResponse.json({ error: "Solo puedes registrar actividades en tus propias empresas." }, { status: 403 });
       }
     }
