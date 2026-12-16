@@ -1,7 +1,8 @@
 import { fetchHSOwners, fetchHSActivityCountsByCreatorDaily } from "@/lib/hubspot";
 import { resolveSdrKey } from "@/lib/sdrAnalytics";
 import { supabaseAdmin } from "@/lib/supabase";
-import { chileToday, monthEnd, monthStart } from "@/lib/celulasSdr/calendar";
+import { addDays, chileToday, monthEnd, monthStart } from "@/lib/celulasSdr/calendar";
+import { chileDayStartMs } from "@/lib/timezone";
 import { monthCacheTtlMs, readMonthCache, writeMonthCache } from "@/lib/celulasSdr/cache";
 import type { ChannelDay, DataWarning, HubspotMonthResponse } from "@/lib/celulasSdr/types";
 
@@ -70,9 +71,9 @@ export async function loadHubspotMonth(month: string, refresh = false): Promise<
   if (from > today) {
     return { month, channels: [], connectedClients, sdrNames: {}, cachedAt: new Date().toISOString(), warnings: [] };
   }
-  // Días calendario de Chile (UTC-4) → instantes UTC
-  const fromMs = Date.parse(`${from}T04:00:00.000Z`);
-  const toMs = Date.parse(`${to}T04:00:00.000Z`) + 24 * 3600000 - 1;
+  // Días calendario de Chile (con horario de verano) → instantes UTC
+  const fromMs = chileDayStartMs(from);
+  const toMs = chileDayStartMs(addDays(to, 1)) - 1;
 
   const byKey = new Map<string, ChannelDay>();
   const sdrNames: Record<string, string> = {};
