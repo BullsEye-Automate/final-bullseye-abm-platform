@@ -10,6 +10,7 @@ import { readMonthCache, writeMonthCache } from "@/lib/celulasSdr/cache";
 import { MEETING_EDITOR_EMAILS } from "@/lib/celulasSdr/editors";
 import { supabaseAdmin } from "@/lib/supabase";
 import { companyGroup } from "./compute";
+import { HS, listMatches, listMembers, normTxt, sdrCompanyLists, type SdrList } from "./hsLists";
 
 // Dashboard SDR → «Asignación de cuentas» (30-nov-2026, pedido de BullsEye):
 // el KAM ve el universo de empresas de cada cliente leído en vivo de HubSpot
@@ -18,9 +19,13 @@ import { companyGroup } from "./compute";
 // wishlist en Nisum / Crossnet; sin los status excluidos) y, por defecto, las
 // disponibles para asignar (sin SDR y sin gestión). Asignar escribe en HubSpot
 // «SDR - <cliente>», y si la empresa no tenía status lo deja en «Asignada» y
-// completa la fecha de asignación vacía. Solo en el HubSpot de BullsEye.
+// completa la fecha de asignación vacía. En el HubSpot propio del cliente
+// (16-dic-2026, Simplex) también: además de la propiedad SDR, sus SDR se
+// ordenan con listas «Empresas - <nombre>»; se leen para saber el SDR de cada
+// empresa y al asignar la empresa pasa a la lista del SDR elegido (y sale de las
+// de los otros SDR). Requiere en ese token escritura de empresas y listas.
 
-export type KamAccount = { id: string; sub: string | null; name: string; writable: boolean; reason: string | null; portal: number };
+export type KamAccount = { id: string; sub: string | null; name: string; writable: boolean; reason: string | null; portal: number; own?: boolean };
 export type KamCompany = {
   hs: string; n: string; dom: string | null; st: string | null; sdr: string | null;
   pais: string | null; ind: string | null; asg: string | null; nct: number; last: string | null; created: string | null;
@@ -66,11 +71,24 @@ export async function listKamAccounts(): Promise<KamAccount[]> {
     const s = await loadClientSettings(c.id).catch(() => null);
     const own = s?.hubspot_source === "client";
     const lifecycle = !!s && universeMode(s, c.name) === "client";
-    const reason = own ? "Este cliente trabaja en su propio HubSpot (permiso de solo lectura): asigna allá." : lifecycle ? "En este cliente el universo sale del ciclo de vida de HubSpot, no de una propiedad de asignación." : null;
+    const reason = !own && lifecycle ? "En este cliente el universo sale del ciclo de vida de HubSpot, no de una propiedad de asignación." : null;
     const subs = s ? subAccounts(s) : [];
-    for (const sub of subs.length ? subs : [null]) out.push({ id: c.id, sub, name: sub || c.name, writable: !reason, reason, portal: BULLSEYE_PORTAL });
+    const portal = own ? await clientPortalId(c.id) : BULLSEYE_PORTAL;
+    for (const sub of subs.length ? subs : [null]) out.push({ id: c.id, sub, name: sub || c.name, writable: !reason, reason, portal, ...(own ? { own: true } : {}) });
   }
   return out;
+}
+
+// Cuenta del HubSpot propio de un cliente (para los links); sin dato, 0 = sin link
+async function clientPortalId(clientId: string): Promise<number> {
+  try {
+    const token = await hubspotTokenFor(clientId, "client");
+    if (!token) return 0;
+    const r = await fetch("https://api.hubapi.com/account-info/v3/details", { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok) return 0;
+    const id = Number((await r.json())?.portalId);
+    return Number.isFinite(id) && id > 0 ? id : 0;
+  } catch { return 0; }
 }
 
 type Ctx = { token: string | undefined; P: Record<string, DetectedProperty>; name: string; settings: Awaited<ReturnType<typeof loadClientSettings>>; uniCo: { name: string } | null; uniOpt: string | null };
@@ -95,7 +113,16 @@ export async function loadKamUniverse(account: KamAccount): Promise<KamUniverse>
   const warnings: string[] = [];
   const statusProp = x.P.companyStatus?.property ?? null, sdrProp = x.P.companySdr?.property ?? null;
   if (!statusProp) throw new Error("No se encontró la propiedad «Status de la asignación» de este cliente en HubSpot.");
-  if (!sdrProp) warnings.push("No se encontró la propiedad «SDR - <cliente>»: no se puede asignar.");
+  const own = x.settings.hubspot_source === "client";
+  // HubSpot propio del cliente: listas «Empresas - <SDR>» → SDR de cada empresa
+  const listSdr = new Map<string, string>();
+  let lists: SdrList[] | null = null;
+  if (own) {
+    lists = await sdrCompanyLists(x.token).catch(() => null);
+    if (!lists) warnings.push("No se pudieron leer las listas de HubSpot del cliente (falta el permiso crm.lists.read en su token): el SDR sale solo de la propiedad.");
+    else await Promise.all(lists.map(async (l) => { for (const id of (await listMembers(l.listId, x.token).catch(() => null)) ?? []) if (!listSdr.has(id)) listSdr.set(id, l.who); }));
+  }
+  if (!sdrProp && !(own && lists)) warnings.push("No se encontró la propiedad «SDR - <cliente>»: no se puede asignar.");
   const prop = (k: string) => x.P[k]?.property ?? null;
   const wl = wishlistOnly(x.settings, x.name) ? prop("companyWishlist") : null;
   const props = Array.from(new Set(["name", "domain", "pais_g", "country", "industry", "createdate", "num_associated_contacts", "hs_last_sales_activity_timestamp", "notes_last_contacted",
@@ -120,7 +147,7 @@ export async function loadKamUniverse(account: KamAccount): Promise<KamUniverse>
     const label = (stL(p[statusProp]) ?? "").trim();
     const st = label ? canonMap.get(canon(label)) ?? label : null;
     if (st === EXCLUDE) continue;
-    const sdr = sdrProp ? (sdrL(p[sdrProp]) ?? "").trim() || null : null;
+    const sdr = (sdrProp ? (sdrL(p[sdrProp]) ?? "").trim() || null : null) ?? listSdr.get(r.id) ?? null;
     const g = st ? companyGroup(st) : "por_gestionar";
     const ap = prop("companyAssignedAt");
     companies.push({
@@ -133,6 +160,9 @@ export async function loadKamUniverse(account: KamAccount): Promise<KamUniverse>
     });
   }
   if (wl && outWl) warnings.push(`${outWl} empresa${outWl === 1 ? "" : "s"} fuera de la wishlist no se muestra${outWl === 1 ? "" : "n"} (en este cliente solo se trabaja la wishlist).`);
+  if (own && lists) warnings.push(lists.length
+    ? `HubSpot propio del cliente: el SDR de cada empresa sale de la propiedad SDR o, si está vacía, de sus listas (${lists.map((l) => `«${l.name}»`).join(", ")}). Al asignar, la empresa pasa a la lista «Empresas - <SDR>» del elegido.`
+    : "HubSpot propio del cliente: no hay listas «Empresas - <SDR>»; al asignar se crea la del SDR elegido.");
   return { at: new Date().toISOString(), account, companies, sdrOptions: await sdrOptions(x), sdrLabel: x.P.companySdr?.propLabel ?? null, statusLabel: x.P.companyStatus?.propLabel ?? null, warnings };
 }
 
@@ -149,17 +179,19 @@ async function sdrOptions(x: Ctx): Promise<KamSdrOption[]> {
   return people.filter((p) => p.active).map((p) => ({ value: p.name, label: p.name, active: true })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-export type AssignResult = { updated: number; statusSet: number; dateSet: number; errors: string[] };
+export type AssignResult = { updated: number; statusSet: number; dateSet: number; errors: string[]; list?: string | null; listAdded?: number };
 export async function assignCompanies(account: KamAccount, hsIds: string[], sdrValue: string, by: string): Promise<AssignResult> {
   if (!account.writable) throw new Error(account.reason ?? "No se puede asignar en este cliente.");
   const ids = Array.from(new Set(hsIds.filter((i) => /^\d+$/.test(i)))).slice(0, 500);
   if (!ids.length) throw new Error("Elige al menos una empresa.");
   const x = await ctx(account.id, account.sub);
   const sdrProp = x.P.companySdr?.property, statusProp = x.P.companyStatus?.property;
-  if (!sdrProp) throw new Error("No se encontró la propiedad «SDR - <cliente>» de este cliente.");
+  const own = x.settings.hubspot_source === "client";
+  if (!sdrProp && !own) throw new Error("No se encontró la propiedad «SDR - <cliente>» de este cliente.");
   const opts = x.P.companySdr?.options ?? [];
-  if (opts.length && !opts.some((o) => o.value === sdrValue)) throw new Error("Ese SDR no es una opción de la propiedad en HubSpot.");
+  if (sdrProp && opts.length && !opts.some((o) => o.value === sdrValue)) throw new Error("Ese SDR no es una opción de la propiedad en HubSpot.");
   if (!sdrValue.trim()) throw new Error("Elige un SDR.");
+  const sdrLabel = opts.find((o) => o.value === sdrValue)?.label ?? sdrValue;
   // Valores actuales: status vacío → «Asignada»; fecha de asignación vacía → hoy
   const asignada = (x.P.companyStatus?.options ?? []).find((o) => canon(o.label) === "asignada")?.value ?? null;
   const dateProp = x.P.companyAssignedAt?.property ?? null;
@@ -169,11 +201,12 @@ export async function assignCompanies(account: KamAccount, hsIds: string[], sdrV
   for (let i = 0; i < ids.length; i += 100) {
     const inputs = ids.slice(i, i + 100).map((id) => {
       const cur = current.get(id) ?? {};
-      const properties: Record<string, string> = { [sdrProp]: sdrValue };
+      const properties: Record<string, string> = sdrProp ? { [sdrProp]: sdrValue } : {};
       if (statusProp && asignada && !cur[statusProp]) { properties[statusProp] = asignada; res.statusSet++; }
       if (dateProp && !cur[dateProp]) { properties[dateProp] = today; res.dateSet++; }
       return { id, properties };
     });
+    if (inputs.every((inp) => !Object.keys(inp.properties).length)) { res.updated += inputs.length; continue; }
     const r = await hsFetchWithRetry("https://api.hubapi.com/crm/v3/objects/companies/batch/update", { method: "POST", headers: hsHeaders(x.token), body: JSON.stringify({ inputs }) });
     if (!r.ok) {
       const t = await r.text().catch(() => "");
@@ -182,10 +215,40 @@ export async function assignCompanies(account: KamAccount, hsIds: string[], sdrV
     }
     res.updated += inputs.length;
   }
+  // HubSpot propio del cliente: la empresa pasa a la lista «Empresas - <SDR>» del elegido
+  if (own) {
+    const lists = await sdrCompanyLists(x.token).catch(() => null);
+    if (!lists) res.errors.push("No se pudieron leer las listas del HubSpot del cliente (falta crm.lists.read): la empresa no se movió de lista.");
+    else {
+      let target = lists.find((l) => normTxt(l.who) === normTxt(sdrLabel)) ?? lists.find((l) => listMatches(l, sdrLabel));
+      if (!target) {
+        // se crea con el primer nombre, como las que ya usa el cliente («Empresas - Ignacio»)
+        const first = sdrLabel.trim().split(/\s+/)[0];
+        const name = `Empresas - ${first.charAt(0).toUpperCase()}${first.slice(1)}`;
+        const r = await hsFetchWithRetry(`${HS}/crm/v3/lists`, { method: "POST", headers: hsHeaders(x.token), body: JSON.stringify({ name, objectTypeId: "0-2", processingType: "MANUAL" }) });
+        if (r.ok) { const l = (await r.json()).list; target = { listId: String(l.listId), name, who: first, processingType: "MANUAL" }; }
+        else res.errors.push(r.status === 403 ? `No se pudo crear la lista «${name}» (falta crm.lists.write en el token del cliente).` : `No se pudo crear la lista «${name}» (HubSpot ${r.status}).`);
+      }
+      if (target) {
+        if (target.processingType === "DYNAMIC") res.errors.push(`La lista «${target.name}» es activa (dinámica): HubSpot no deja agregar empresas a mano.`);
+        else {
+          for (let i = 0; i < ids.length; i += 250) {
+            const r = await hsFetchWithRetry(`${HS}/crm/v3/lists/${target.listId}/memberships/add`, { method: "PUT", headers: hsHeaders(x.token), body: JSON.stringify(ids.slice(i, i + 250)) });
+            if (r.ok) res.listAdded = (res.listAdded ?? 0) + ids.slice(i, i + 250).length;
+            else { res.errors.push(r.status === 403 ? "HubSpot no dio permiso para editar listas (falta crm.lists.write en el token del cliente)." : `Lista «${target.name}»: HubSpot ${r.status}.`); break; }
+          }
+          res.list = target.name;
+          // sale de las listas de los otros SDR (reasignación)
+          if (res.listAdded) for (const l of lists) if (l.listId !== target.listId && l.processingType !== "DYNAMIC")
+            await hsFetchWithRetry(`${HS}/crm/v3/lists/${l.listId}/memberships/remove`, { method: "PUT", headers: hsHeaders(x.token), body: JSON.stringify(ids) }).catch(() => null);
+        }
+      }
+    }
+  }
   // Trazabilidad: quién asignó qué y cuándo (últimas 500 por cuenta)
   const key = `kam_asignacion:log:${account.id}:${account.sub ?? "-"}`;
   const log = ((await readMonthCache<{ at: string; by: string; sdr: string; ids: string[] }[]>(key)) ?? []).slice(-499);
-  log.push({ at: new Date().toISOString(), by, sdr: opts.find((o) => o.value === sdrValue)?.label ?? sdrValue, ids });
+  log.push({ at: new Date().toISOString(), by, sdr: sdrLabel, ids });
   await writeMonthCache(key, log, 3 * 365 * 86_400_000).catch(() => {});
   return res;
 }
