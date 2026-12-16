@@ -59,7 +59,11 @@ export async function GET(req: NextRequest) {
     bridge = await fs.readFile(path.join(process.cwd(), "content/formulario-reunion/bridge.js"), "utf8");
   } catch {}
   const from = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
-  const holidays = HOLIDAYS.filter((h) => h.date >= from).map((h) => ({
+  // El 24 y el 31 de diciembre (días de baja actividad, no feriados) no se
+  // avisan en el formulario: se agenda normal (pedido de BullsEye, dic-2026).
+  // La Alerta de feriados los sigue mostrando.
+  const isYearEndEve = (h: { date: string; kind: string }) => h.kind === "low" && /-12-(24|31)$/.test(h.date);
+  const holidays = HOLIDAYS.filter((h) => h.date >= from && !isYearEndEve(h)).map((h) => ({
     d: h.date,
     c: COUNTRIES[h.country].name,
     k: h.kind,
