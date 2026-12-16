@@ -18,6 +18,7 @@ export default function KnowledgeBaseView({
   canDelete,
   canEditWebsite,
   websiteUrl,
+  canDownload = true,
 }: {
   clientId: string;
   documents: KnowledgeBaseDocument[];
@@ -31,6 +32,7 @@ export default function KnowledgeBaseView({
   // BullsEye — tampoco se pidió abrir esto.
   canEditWebsite: boolean;
   websiteUrl?: string | null;
+  canDownload?: boolean;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -107,7 +109,7 @@ export default function KnowledgeBaseView({
           <h2 className="text-sm font-semibold text-gray-900 mb-2">
             {selected === null ? "Todo el material" : KB_CATEGORIES.find((c) => c.key === selected)?.label} ({filtered.length})
           </h2>
-          <DocumentList clientId={clientId} documents={filtered} canDelete={canDelete} showCategory={selected === null} />
+          <DocumentList clientId={clientId} documents={filtered} canDelete={canDelete} canDownload={canDownload} showCategory={selected === null} />
         </div>
       </div>
     </div>

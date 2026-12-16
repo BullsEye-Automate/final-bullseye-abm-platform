@@ -4,6 +4,7 @@ import { fetchClients, fetchClientDocuments, fetchClientExecutives, fetchMe } fr
 import KnowledgeBaseView from "@/components/KnowledgeBaseView";
 import ClientExecutivesManager from "@/components/ClientExecutivesManager";
 import CaptureModeForm from "@/components/CaptureModeForm";
+import { isDemoLocked } from "@/lib/clientSelection";
 
 // Un usuario "client" puede VER (no subir/borrar) la base de conocimiento de
 // su propio cliente — aclaración explícita del usuario en la Fase E. El
@@ -81,6 +82,9 @@ export default async function ClientKnowledgeBasePage({ params }: { params: { id
         canUpload={canUploadDocuments}
         canDelete={isAdmin}
         canEditWebsite={isAdmin}
+        // Modo demo (16-12-2026): los documentos del cliente Demo son ficticios
+        // y no tienen archivo real en Storage, así que no se ofrece descargar.
+        canDownload={!isDemoLocked()}
         websiteUrl={client.website_url}
       />
     </div>

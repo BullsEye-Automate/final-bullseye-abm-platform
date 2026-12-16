@@ -19,11 +19,13 @@ export default function DocumentList({
   clientId,
   documents,
   canDelete = false,
+  canDownload = true,
   showCategory = false,
 }: {
   clientId: string;
   documents: KnowledgeBaseDocument[];
   canDelete?: boolean;
+  canDownload?: boolean;
   // Fase F — solo tiene sentido en la vista "Todo el material" (mezcla
   // categorías); dentro de una categoría ya seleccionada es redundante.
   showCategory?: boolean;
@@ -89,6 +91,7 @@ export default function DocumentList({
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">
+            {canDownload && (
             <button
               onClick={() => handleDownload(doc.id)}
               disabled={downloadingId === doc.id}
@@ -97,6 +100,7 @@ export default function DocumentList({
             >
               {downloadingId === doc.id ? "Generando link…" : "Descargar"}
             </button>
+            )}
             {canDelete && (
               <button
                 onClick={() => handleDelete(doc.id)}
