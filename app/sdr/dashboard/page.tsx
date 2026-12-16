@@ -1458,18 +1458,59 @@ function FitBadge({ f, loading }: { f: IcpFit | undefined; loading: boolean }) {
   return <span title={`${lbl}: ${f.why}`} className={`inline-block text-xs font-medium px-1.5 py-0.5 rounded whitespace-nowrap ${cls}`}>{f.fit}% · {lbl}</span>;
 }
 
+// ── Reuniones previas del contacto (16-dic-2026, pedido de BullsEye / Robin) ──
+// Las reuniones ya no quedan en HubSpot: se leen de la planilla de reuniones
+// (POST /api/sdr/dashboard/reuniones-previas), con cualquier cliente, por nombre.
+type PrevMeeting = { clientId: string | null; client: string; emp: string; d: string | null; ag: string | null; st: string; opp: boolean; sdr: string | null };
+const prevCache = new Map<string, PrevMeeting[]>(); // nombre → reuniones ([] = ninguna)
+function usePrevMeetings(names: string[]) {
+  const [ver, setVer] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const key = names.join("|");
+  useEffect(() => {
+    const todo = Array.from(new Set(names.filter((n) => n && !prevCache.has(n))));
+    if (!todo.length) return;
+    let alive = true;
+    setLoading(true);
+    fetch("/api/sdr/dashboard/reuniones-previas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names: todo }) })
+      .then((r) => r.json())
+      .then((j: { prev?: Record<string, PrevMeeting[]> }) => { if (j.prev) for (const n of todo) prevCache.set(n, j.prev[n] ?? []); })
+      .catch(() => { /* sin dato: no se marca */ })
+      .finally(() => { if (alive) { setLoading(false); setVer((v) => v + 1); } });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const get = useCallback((n: string) => prevCache.get(n), [ver]);
+  return { get, loading };
+}
+function PrevBadge({ list, clientId, loading, compact }: { list: PrevMeeting[] | undefined; clientId?: string; loading?: boolean; compact?: boolean }) {
+  if (list === undefined) return compact ? null : loading ? <IconLoader2 size={14} className="animate-spin text-ink-subtle" /> : <span className="text-ink-subtle">—</span>;
+  if (!list.length) return compact ? null : <span className="text-ink-subtle">No</span>;
+  const last = list[0];
+  const other = list.some((m) => m.clientId !== clientId);
+  const title = ["Reuniones en la planilla (por nombre; revisa la empresa por si es un homónimo):",
+    ...list.map((m) => `• ${m.client} · ${m.emp} · ${m.d ? fmtDay(m.d) : "sin fecha"} · ${m.st}${m.opp ? " · con oportunidad" : ""}${m.sdr ? ` · ${m.sdr}` : ""}`)].join("\n");
+  return (
+    <span title={title} className={`inline-block text-[11px] font-medium px-1.5 py-0.5 rounded whitespace-nowrap ${other ? "bg-warning-bg text-warning-fg" : "bg-brand/10 text-brand"}`}>
+      📅 {last.clientId === clientId ? "Este cliente" : last.client} · {last.d ? fmtDay(last.d) : "sin fecha"} · {last.st}{list.length > 1 ? ` (+${list.length - 1})` : ""}
+    </span>
+  );
+}
+
 function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClient: boolean; ed: Editing }) {
   const [status, setStatus] = useState("");
   const [ficha, setFicha] = useState<SdrContact | null>(null);
   const [q, setQ] = useState("");
   const [sort, toggle] = useSort({ k: "con", dir: 1 });
   const fits = useIcpFits(rows, ed.accts);
+  const prev = usePrevMeetings(useMemo(() => rows.map((r) => r.n), [rows]));
   const list = useMemo(() => {
     const nq = norm(q.trim());
     const f = rows.filter((r) => (!status || r.st === status) && (!nq || norm(`${r.n} ${r.cargo} ${r.con}`).includes(nq)));
     const getFit = fits.get;
-    return sortRows(f, sort, (r, k) => k === "fit" ? (getFit(r)?.fit ?? -1) : (r as unknown as Record<string, string>)[k] ?? "");
-  }, [rows, status, q, sort, fits.get]);
+    const getPrev = prev.get;
+    return sortRows(f, sort, (r, k) => k === "fit" ? (getFit(r)?.fit ?? -1) : k === "prev" ? (getPrev(r.n)?.[0]?.d ?? "") : (r as unknown as Record<string, string>)[k] ?? "");
+  }, [rows, status, q, sort, fits.get, prev.get]);
   const th = (k: string, l: string) => <Th onClick={() => toggle(k)} active={sort.k === k} dir={sort.dir}>{l}</Th>;
   const yn = (v: 0 | 1 | undefined) => (v === undefined ? <span className="text-ink-subtle">—</span> : v ? "Sí" : <span className="text-danger-fg">No</span>);
   return (
@@ -1482,7 +1523,7 @@ function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClien
       <div className="overflow-auto max-h-[560px] border rounded-lg">
         <table className="w-full text-sm">
           <thead className="text-xs text-ink-muted bg-white sticky top-0 shadow-[0_1px_0_rgba(0,0,0,0.06)]">
-            <tr>{th("n", "Contacto")}{th("cargo", "Cargo")}{th("fit", "Calce ICP")}{th("con", "Empresa")}{showClient && th("c", "Cliente")}{th("st", "Status")}{th("next", "Próx. actividad")}<Th>Teléfono</Th><Th>Correo</Th><Th>LinkedIn</Th></tr>
+            <tr>{th("n", "Contacto")}{th("cargo", "Cargo")}{th("fit", "Calce ICP")}{th("con", "Empresa")}{showClient && th("c", "Cliente")}{th("st", "Status")}{th("prev", "Reunión previa")}{th("next", "Próx. actividad")}<Th>Teléfono</Th><Th>Correo</Th><Th>LinkedIn</Th></tr>
           </thead>
           <tbody>
             {list.slice(0, MAX_ROWS).map((r) => (
@@ -1495,11 +1536,12 @@ function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClien
                 <td className="px-3 py-2">{r.con ? <HsName name={r.con} hs={r.co.split(":").pop()} client={r.c} type="company" ed={ed} /> : "—"}</td>
                 {showClient && <td className="px-3 py-2">{r.c}</td>}
                 <td className="px-3 py-2"><StatusCell type="contact" rec={r} ed={ed} /></td>
+                <td className="px-3 py-2"><PrevBadge list={prev.get(r.n)} clientId={ed.accts[r.c]?.id} loading={prev.loading} /></td>
                 <td className="px-3 py-2 whitespace-nowrap">{fmtDay(r.next)}</td>
                 <td className="px-3 py-2">{yn(r.ph)}</td><td className="px-3 py-2">{yn(r.ml)}</td><td className="px-3 py-2">{yn(r.lk)}</td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={10} className="px-3 py-4 text-ink-muted">Sin contactos con estos filtros.</td></tr>}
+            {!list.length && <tr><td colSpan={11} className="px-3 py-4 text-ink-muted">Sin contactos con estos filtros.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -1582,6 +1624,7 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
     return out.slice(0, MAX_CALLS);
   }, [A, today]);
   const chosen = callList.filter((x) => !unsel.has(x.k.id));
+  const prevDay = usePrevMeetings(useMemo(() => callList.map((x) => x.k.n), [callList]));
   const dialAll = async () => {
     const by = new Map<string, { client: string; hs: string; contacts: string[] }>();
     for (const { k } of chosen) {
@@ -1685,7 +1728,7 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
             <li key={k.id} className="py-2 flex items-center gap-3 text-sm">
               {ed.can && myself && <input type="checkbox" checked={!unsel.has(k.id)} aria-label={`Llamar a ${k.n}`} onChange={() => setUnsel((s) => { const n = new Set(s); if (n.has(k.id)) n.delete(k.id); else n.add(k.id); return n; })} />}
               <div className="min-w-0 flex-1">
-                <div className="font-medium">{k.n} <span className="font-normal text-ink-muted">· {k.cargo || "sin cargo"}</span></div>
+                <div className="font-medium">{k.n} <span className="font-normal text-ink-muted">· {k.cargo || "sin cargo"}</span> <PrevBadge list={prevDay.get(k.n)} clientId={ed.accts[k.c]?.id} compact /></div>
                 <div className="text-xs text-ink-muted">{k.con} · {k.c} · {why}</div>
               </div>
               {ed.can && myself && ed.accts[k.c] && (
