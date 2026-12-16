@@ -1,7 +1,8 @@
 // Modo Demo → fetch del Dashboard SDR. Con el Demo encendido (localStorage
 // "bullseye_demo_mode" = "1", ver lib/clientContext.tsx) las llamadas a
 // /api/sdr/dashboard/* y /api/analisis/* (Análisis SDR) se responden con datos de ejemplo en el navegador y
-// nunca llegan al servidor (ni a HubSpot, Allo, Gmail o la planilla). Las
+// nunca llegan al servidor (ni a HubSpot, Allo, Gmail o la planilla). La
+// excepción es el mapa de horarios, que usa el agregado real (ver abajo). Las
 // escrituras responden un aviso. Fuera del Demo es el fetch de siempre.
 import { demoAnalisisResponse } from "./analisisSdr";
 import { demoFicha, demoIcpFit, demoSdrDashboard, demoSdrStatuses, demoSdrTasks } from "./sdr";
@@ -50,9 +51,31 @@ function demoResponse(url: URL, init?: RequestInit): Response {
   return json({ error: DEMO_WRITE }, 403);
 }
 
+// "Mejores horarios para conectar" en el Demo muestra el patrón real de
+// BullsEye: pide a la API real el agregado de todos los clientes (solo
+// conteos por día y hora, sin nombres de clientes ni números) y borra la
+// lista de clientes del filtro. Si la API falla, cae a los datos de ejemplo.
+async function demoHorariosReales(url: URL, init?: RequestInit): Promise<Response> {
+  const q = new URLSearchParams(url.search);
+  q.set("client_id", "__all__");
+  q.delete("cliente_ids");
+  try {
+    const r = await fetch(`/api/analisis/horarios?${q}`, init);
+    if (r.ok) {
+      const body = await r.json();
+      return json({ heatmap: body.heatmap ?? [], total_llamadas: body.total_llamadas ?? 0, all_clientes: [], all_paises: body.all_paises ?? [] });
+    }
+  } catch {
+    // se usa el ejemplo de abajo
+  }
+  return demoResponse(url, init);
+}
+
 export function sdrFetch(input: string, init?: RequestInit): Promise<Response> {
   if (demoModeOn()) {
     const url = new URL(input, "https://demo.local");
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (url.pathname === "/api/analisis/horarios" && method === "GET") return demoHorariosReales(url, init);
     if (url.pathname.startsWith("/api/")) return Promise.resolve(demoResponse(url, init));
   }
   return fetch(input, init);

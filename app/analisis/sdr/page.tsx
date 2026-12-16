@@ -779,10 +779,11 @@ export default function AnalisisSdr() {
         </div>
       </header>
 
-      {/* Sección Alertas de Números (semáforo proactivo por número de Allo) */}
-      <AlertasNumeros demo={demoMode} />
+      {/* Sección Alertas de Números (semáforo proactivo por número de Allo) — no va en el Modo Demo */}
+      {!demoMode && <AlertasNumeros demo={demoMode} />}
 
-      {/* Sección Gráfico */}
+      {/* Sección Gráfico — no va en el Modo Demo */}
+      {!demoMode && (
       <section className="card space-y-4">
         <div className="flex items-center justify-between gap-4 flex-wrap pb-3 border-b">
           <h2 className="font-semibold flex items-center gap-2">
@@ -877,6 +878,7 @@ export default function AnalisisSdr() {
           )
         )}
       </section>
+      )}
 
       {/* Sección Tabla */}
       <section className="card space-y-4">
@@ -977,6 +979,7 @@ export default function AnalisisSdr() {
               data={tablaData.sdrs_data}
               onOrigenClick={handleRankingOrigenClick}
               actividadesHubspot={actividadesHubspotData}
+              sinFuente={demoMode}
             />
           )
         )}
@@ -1258,7 +1261,8 @@ export default function AnalisisSdr() {
         {!origenesLoading && origenesData && <OrigenPieYDetalle reuniones={origenesData.reuniones} />}
       </section>
 
-      {/* Sección Salud Telefónica */}
+      {/* Sección Salud Telefónica — no va en el Modo Demo */}
+      {!demoMode && (
       <section className="card space-y-4">
         <div className="flex items-center justify-between gap-4 flex-wrap pb-3 border-b">
           <h2 className="font-semibold flex items-center gap-2">
@@ -1356,6 +1360,7 @@ export default function AnalisisSdr() {
           )
         )}
       </section>
+      )}
 
       {/* Sección Mejores Horarios para Conectar */}
       <section className="card space-y-4">
@@ -1400,6 +1405,8 @@ export default function AnalisisSdr() {
             </div>
           )}
 
+          {/* En el Modo Demo el mapa es el agregado real de todos los clientes */}
+          {!demoMode && (
           <div className="flex items-center gap-2">
             <label className="text-xs text-ink-muted font-medium">Cliente</label>
             <ClienteMultiSelect
@@ -1408,6 +1415,7 @@ export default function AnalisisSdr() {
               onChange={setHorariosClienteFilter}
             />
           </div>
+          )}
 
           <div className="flex items-center gap-2">
             <label className="text-xs text-ink-muted font-medium">País</label>
@@ -1439,7 +1447,11 @@ export default function AnalisisSdr() {
         )}
 
         {!horariosLoading && horariosData && (
-          <MapaCalorHorarios heatmap={horariosData.heatmap} totalLlamadas={horariosData.total_llamadas} />
+          <MapaCalorHorarios
+            heatmap={horariosData.heatmap}
+            totalLlamadas={horariosData.total_llamadas}
+            escalaRelativa={demoMode}
+          />
         )}
       </section>
 
