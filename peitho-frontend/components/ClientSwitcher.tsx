@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import SearchableSelect from "@/components/SearchableSelect";
 
-interface SelectionState {
+export interface SelectionState {
   enabled: boolean;
   locked?: boolean;
   selectedId?: string;
@@ -15,7 +15,7 @@ interface SelectionState {
 // usuario): reemplaza los filtros de cliente que tenía cada página. El
 // cliente elegido vale para todos los módulos y queda guardado en este
 // navegador (ver lib/clientSelection.ts). Solo lo ve un admin de BullsEye.
-export default function ClientSwitcher() {
+export default function ClientSwitcher({ onState }: { onState?: (state: SelectionState) => void } = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const [state, setState] = useState<SelectionState | null>(null);
@@ -26,12 +26,16 @@ export default function ClientSwitcher() {
     fetch("/api/cliente-seleccionado", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : { enabled: false }))
       .then((data: SelectionState) => {
-        if (active) setState(data);
+        if (active) {
+          setState(data);
+          onState?.(data);
+        }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!state?.enabled) return null;

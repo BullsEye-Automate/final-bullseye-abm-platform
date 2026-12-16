@@ -46,7 +46,7 @@ export async function GET() {
 export async function POST(req: Request) {
   if (!(await isAdmin())) return NextResponse.json({ error: "Solo admin" }, { status: 403 });
   if (isDemoLocked()) {
-    return NextResponse.json({ error: "Modo demo activo — sal en /modo-demo/salir" }, { status: 409 });
+    return NextResponse.json({ error: "Modo demo activo — apágalo con el botón Demo junto al logo" }, { status: 409 });
   }
   const body = await req.json().catch(() => ({}));
   const clientId = typeof body?.clientId === "string" ? body.clientId : "";

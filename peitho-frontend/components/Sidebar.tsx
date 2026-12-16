@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import ClientSwitcher from "@/components/ClientSwitcher";
+import DemoModeToggle from "@/components/DemoModeToggle";
 
 // Íconos de línea simple (mismo estilo que el mockup de Claude Design,
 // "Refresh de diseño" — ver artifact) — sin dependencia externa, solo SVG.
@@ -83,6 +84,9 @@ export default function Sidebar() {
     role: "admin" | "client";
     clientSubRole: "admin" | "user" | null;
   } | null>(null);
+  // Estado del selector de cliente (lo informa ClientSwitcher): si está
+  // habilitado y si el modo demo está prendido, para el botón junto al logo.
+  const [selection, setSelection] = useState<{ enabled: boolean; locked?: boolean } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -138,9 +142,10 @@ export default function Sidebar() {
           <span style={{ color: "#1C1530" }}>Peit</span>
           <span style={{ color: "#251762" }}>ho</span>
         </div>
+        {me?.role === "admin" && selection?.enabled && <DemoModeToggle active={!!selection.locked} />}
       </div>
 
-      {me?.role === "admin" && <ClientSwitcher />}
+      {me?.role === "admin" && <ClientSwitcher onState={setSelection} />}
 
       <nav className="flex flex-col gap-0.5">
         {navItems.map((item) => (

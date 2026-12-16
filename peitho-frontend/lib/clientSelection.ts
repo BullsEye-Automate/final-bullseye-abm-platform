@@ -10,7 +10,8 @@ import { cookies } from "next/headers";
 // "Modo demo" (/modo-demo, para mostrar Peitho en un webinar): fija el
 // cliente "Demo" y además esconde el resto de los clientes en todos los
 // selectores, para que al abrir un desplegable no aparezca la lista real de
-// clientes. Se apaga en /modo-demo/salir.
+// clientes. Se prende y apaga con el botón "Demo" junto al logo
+// (components/DemoModeToggle → /modo-demo y /modo-demo/salir).
 export const SELECTED_CLIENT_COOKIE = "peitho_cliente";
 export const DEMO_LOCK_COOKIE = "peitho_modo_demo";
 export const SIN_CLIENTE = "sin_cliente";
