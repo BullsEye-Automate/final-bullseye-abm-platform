@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { ClientEstado, Recomendacion, RecTabla } from "@/lib/operaciones/compute";
+import { periodOf, quarterOf, type ClientEstado, type PeriodKind, type Recomendacion, type RecTabla } from "@/lib/operaciones/compute";
 
 // Piezas compartidas del Tablero de Operaciones y de «Mis números» (vista por SDR).
 export const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -73,6 +73,42 @@ export function monthOptions(cur: string): string[] {
   return out;
 }
 
+// ---------- selector de período: mes, trimestre o año (como en Pulso ABM) ----------
+export function periodChoices(cur: string, kind: PeriodKind): { key: string; label: string }[] {
+  const curQ = quarterOf(cur), curY = cur.slice(0, 4);
+  if (kind === "mes") return monthOptions(cur).map((m) => ({ key: m, label: `${monthLabel(m)}${m === cur ? " (en curso)" : ""}` }));
+  if (kind === "trimestre") {
+    const out: { key: string; label: string }[] = [];
+    for (let y = Number(curY); y >= 2026; y--) for (let q = 4; q >= 1; q--) {
+      const key = `${y}-T${q}`;
+      if (periodOf(key)!.first > cur) continue;
+      const p = periodOf(key)!;
+      out.push({ key, label: `T${q} ${y} (${MSHORT[Number(p.first.slice(5, 7)) - 1]}–${MSHORT[Number(p.last.slice(5, 7)) - 1]})${key === curQ ? " (en curso)" : ""}` });
+    }
+    return out;
+  }
+  const out: { key: string; label: string }[] = [];
+  for (let y = Number(curY); y >= 2026; y--) out.push({ key: String(y), label: `${y}${String(y) === curY ? " (en curso)" : ""}` });
+  return out;
+}
+export function PeriodPicker({ value, cur, onChange }: { value: string; cur: string; onChange: (key: string) => void }) {
+  const kind = periodOf(value)?.kind ?? "mes";
+  const pick = (k: PeriodKind) => onChange(k === "mes" ? cur : k === "trimestre" ? quarterOf(cur) : cur.slice(0, 4));
+  return (
+    <div className="flex items-center gap-1.5">
+      <div className="inline-flex rounded-lg border bg-white p-0.5 text-sm">
+        {([["mes", "Mes"], ["trimestre", "Trimestre"], ["anio", "Año"]] as [PeriodKind, string][]).map(([k, l]) => (
+          <button key={k} onClick={() => kind !== k && pick(k)}
+            className={`px-2.5 py-1 rounded-md ${kind === k ? "bg-brand text-white" : "text-ink-muted hover:bg-black/5"}`}>{l}</button>
+        ))}
+      </div>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="border rounded-lg px-3 py-1.5 text-sm bg-white">
+        {periodChoices(cur, kind).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+      </select>
+    </div>
+  );
+}
+
 // ---------- 2b. recomendaciones y alertas ----------
 export const NIVEL: Record<Recomendacion["nivel"], { label: string; cls: string; border: string }> = {
   alta: { label: "Urgente", cls: "bg-danger-bg text-danger-fg", border: "border-l-[#993C1D]" },
@@ -81,13 +117,13 @@ export const NIVEL: Record<Recomendacion["nivel"], { label: string; cls: string;
 };
 // Columna de texto (cliente, SDR, empresa, motivo) = a la izquierda; números y % a la derecha
 const isTxtCol = (t: RecTabla, j: number) => j === 0 || t.rows.some((row) => typeof row[j] === "string" && !/^[\d.,%—–\/ -]+$/.test(String(row[j])));
-export function RecList({ recs, empty = "Sin alertas: el mes va según lo esperado." }: { recs: Recomendacion[]; empty?: string }) {
+export function RecList({ recs, empty = "Sin alertas: el período va según lo esperado." }: { recs: Recomendacion[]; empty?: string }) {
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<Record<number, boolean>>({});
   const shown = all ? recs : recs.slice(0, 6);
   return (
     <Section title="Recomendaciones y alertas para trabajar"
-      right={<span className="text-xs text-ink-muted">Se generan con reglas fijas sobre los números del mes</span>}>
+      right={<span className="text-xs text-ink-muted">Se generan con reglas fijas sobre los números del período elegido</span>}>
       {recs.length === 0 ? (
         <div className="text-sm rounded-lg bg-success-bg text-success-fg px-3 py-2">{empty}</div>
       ) : (

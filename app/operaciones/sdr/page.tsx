@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { IconArrowLeft, IconLoader2, IconRefresh, IconUser } from "@tabler/icons-react";
 import { Bar, CartesianGrid, Cell, ComposedChart, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
-import { sdrRecomendaciones, type SdrView } from "@/lib/operaciones/compute";
+import { periodLabel, periodOf, periodWords, sdrRecomendaciones, shiftDateMonths, shiftPeriod, type SdrView } from "@/lib/operaciones/compute";
 import {
-  BAR, ESTADO_CLS, ESTADO_DOT, INK, Kpi, MONTHS, RecList, Section, Td, Th, dmy, hhmm, monthLabel, monthOptions, monthShort, n0, n1, pc, pctTone, type Tone,
+  BAR, ESTADO_CLS, ESTADO_DOT, INK, Kpi, MONTHS, PeriodPicker, RecList, Section, Td, Th, dmy, hhmm, monthLabel, monthShort, n0, n1, pc, pctTone, type Tone,
 } from "../ui";
 
 // Análisis → Operaciones → «Mis números» (vista por SDR, 15-dic-2026, pedido de
@@ -36,7 +36,7 @@ export default function MisNumerosPage() {
     setLoading(true); setError(null);
     try {
       const qs = new URLSearchParams();
-      if (m) qs.set("month", m);
+      if (m) qs.set("periodo", m);
       if (k) qs.set("sdr", k);
       if (fresh) qs.set("fresh", "1");
       const r = await fetch(`/api/operaciones/sdr?${qs}`);
@@ -69,7 +69,6 @@ export default function MisNumerosPage() {
   const v = data?.view ?? null;
   const recs = useMemo(() => (v ? sdrRecomendaciones(v) : []), [v]);
   const curMonth = v?.today.slice(0, 7) ?? null;
-  const options = useMemo(() => (curMonth ? monthOptions(curMonth) : []), [curMonth]);
 
   if (error && !data) return <div className="p-6"><div className="rounded-lg bg-danger-bg text-danger-fg px-4 py-3">{error}</div></div>;
   if (!data) return <div className="p-6 flex items-center gap-2 text-ink-muted"><IconLoader2 className="animate-spin" size={18} /> Calculando tus números…</div>;
@@ -92,9 +91,7 @@ export default function MisNumerosPage() {
             {data.list.map((s) => <option key={s.key} value={s.key}>{s.nombre}{s.meta ? ` (meta ${s.meta})` : ""}</option>)}
           </select>
         )}
-        <select value={month ?? v?.month ?? ""} onChange={(e) => setMonth(e.target.value)} className="border rounded-lg px-3 py-1.5 text-sm bg-white">
-          {options.map((m) => <option key={m} value={m}>{monthLabel(m)}{m === curMonth ? " (en curso)" : ""}</option>)}
-        </select>
+        {curMonth && <PeriodPicker value={month ?? v?.month ?? curMonth} cur={curMonth} onChange={setMonth} />}
         <span className="text-xs text-ink-muted">Actualizado a las {hhmm(data.generatedAt)}</span>
         <button onClick={() => load(month, sdr, true)} disabled={loading}
           className="inline-flex items-center gap-1.5 border rounded-lg px-3 py-1.5 text-sm bg-white hover:bg-black/5 disabled:opacity-50">
@@ -111,19 +108,21 @@ export default function MisNumerosPage() {
         <div className="rounded-lg bg-warning-bg text-warning-fg px-4 py-3 text-sm">
           {data.sources.reuniones || data.sources.asignacion
             ? `No se pudo leer la planilla: ${data.sources.reuniones || data.sources.asignacion}`
-            : `No hay meta, reuniones ni llamadas de ${data.nombre ?? "este SDR"} en ${monthLabel(month ?? "")}.`}
+            : `No hay meta, reuniones ni llamadas de ${data.nombre ?? "este SDR"} en ${month && periodOf(month) ? periodLabel(periodOf(month)!) : "el período"}.`}
         </div>
       </div>
     );
 
   const s = v.sdr, dt = v.detail;
   const day = Number(v.today.slice(8, 10));
-  const dim = new Date(Number(v.month.slice(0, 4)), Number(v.month.slice(5, 7)), 0).getDate();
-  const esperado = v.isCurrent ? s.meta * day / dim : s.meta;
-  // Mes anterior: en el mes en curso, solo hasta el mismo día
-  const pm = Number(v.month.slice(5, 7)) === 1 ? 12 : Number(v.month.slice(5, 7)) - 1;
-  const prevMes = MONTHS[pm - 1].replace(/^./, (c) => c.toUpperCase());
-  const vs = v.isCurrent ? `${prevMes} al día ${day}` : `${prevMes} completo`;
+  const P = v.period, W = periodWords(P.kind), inP = new Set(P.months);
+  const esperado = s.meta * v.progress;
+  // Período anterior: en el período en curso, solo hasta la misma fecha
+  const prevP = shiftPeriod(P, -1);
+  const prevName = P.kind === "mes" ? MONTHS[Number(prevP.key.slice(5, 7)) - 1].replace(/^./, (c) => c.toUpperCase())
+    : P.kind === "trimestre" ? `T${prevP.key.slice(-1)} ${prevP.key.slice(0, 4)}` : `Año ${prevP.key}`;
+  const vs = !v.isCurrent ? `${prevName} completo`
+    : P.kind === "mes" ? `${prevName} al día ${day}` : `${prevName} hasta el ${dmy(shiftDateMonths(v.today, -P.months.length))}`;
   const dN = s.realizadas - dt.realizadasPrev;
   const delta = { text: `${vs}: ${n0(dt.realizadasPrev)} (${dN === 0 ? "igual" : `${dN > 0 ? "▲" : "▼"} ${n0(Math.abs(dN))} ${dN > 0 ? "más" : "menos"}`})`, tone: (dN >= 0 ? "good" : "bad") as Tone };
   const pctProy = s.meta ? s.proyeccion / s.meta : null;
@@ -137,13 +136,13 @@ export default function MisNumerosPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <Kpi title="Reuniones realizadas" value={s.meta ? `${n0(s.realizadas)} de ${n0(s.meta)}` : n0(s.realizadas)}
           tone={!s.meta ? "neutral" : s.realizadas >= esperado ? "good" : s.realizadas >= esperado * 0.8 ? "warn" : "bad"}
-          sub={s.meta ? <>{pc(s.pctMeta)} de tu meta{v.isCurrent ? ` · esperado a la fecha ${n1(esperado)}` : ""}</> : "Sin meta en «Asignación» este mes"} delta={delta} />
+          sub={s.meta ? <>{pc(s.pctMeta)} de tu meta{v.isCurrent && v.progress < 1 ? ` · esperado a la fecha ${n1(esperado)}` : ""}</> : `Sin meta en «Asignación» ${W.este}`} delta={delta} />
         <Kpi title="Proyección al cierre" value={n0(s.proyeccion)} tone={toneP(pctProy)}
           sub={<>{s.meta ? `${pc(pctProy)} de la meta · ` : ""}{n0(s.pendientes)} por realizar × asistencia del equipo {pc(v.teamRate)}</>} />
         <Kpi title="Asistencia" value={pc(s.asistencia)} tone={s.asistencia === null ? "neutral" : s.asistencia >= 0.8 ? "good" : s.asistencia >= 0.7 ? "warn" : "bad"}
           sub={<>{n0(dt.noshow)} no show · {n0(dt.reagendar)} por reagendar · equipo {pc(v.equipo.asistencia)}</>} />
-        <Kpi title="Agendadas este mes" value={n0(dt.agendadasEnElMes)} tone="neutral"
-          sub={<>Por fecha de agendamiento · {n0(dt.proximas.length)} por realizar en el mes</>} />
+        <Kpi title={`Agendadas ${W.este}`} value={n0(dt.agendadasEnElMes)} tone="neutral"
+          sub={<>Por fecha de agendamiento · {n0(dt.proximas.length)} por realizar en {W.el}</>} />
         <Kpi title="Reuniones pasadas sin estado" value={n0(dt.porActualizar.length)} tone={dt.porActualizar.length === 0 ? "good" : "bad"}
           sub="Ya pasaron y siguen en Pendiente: márcalas en la planilla" />
         <Kpi title="Llamadas (Allo)" value={n0(s.llamadas)} tone="neutral"
@@ -151,13 +150,11 @@ export default function MisNumerosPage() {
         <Kpi title="Llamadas por realizada" value={n0(s.llamadasPorRealizada)}
           tone={s.llamadasPorRealizada === null || v.equipo.llamadasPorRealizada === null ? "neutral" : s.llamadasPorRealizada <= v.equipo.llamadasPorRealizada ? "good" : s.llamadasPorRealizada <= v.equipo.llamadasPorRealizada * 1.5 ? "warn" : "bad"}
           sub={<>Equipo: {n0(v.equipo.llamadasPorRealizada)}</>} />
-        <Kpi title="Reuniones pasadas sin estado" value={n0(dt.porActualizar.length)} tone={dt.porActualizar.length ? "bad" : "good"}
-          sub="Hay que marcarlas en la planilla" />
       </div>
 
       <RecList recs={recs} empty="Sin alertas: vas según lo esperado." />
 
-      <Section title={`Por cliente · ${monthLabel(v.month)}`}>
+      <Section title={`Por cliente · ${periodLabel(P)}`}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="border-b border-black/10"><tr>
@@ -181,7 +178,7 @@ export default function MisNumerosPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <MeetingList title="Reuniones que ya pasaron y siguen sin estado" items={dt.porActualizar} empty="Ninguna: todo actualizado." tone="bad" />
-        <MeetingList title={`Por realizar en ${monthLabel(v.month).split(" ")[0]}`} items={dt.proximas} empty="No hay reuniones agendadas por realizar." />
+        <MeetingList title={`Por realizar en ${W.el}`} items={dt.proximas} empty="No hay reuniones agendadas por realizar." />
       </div>
 
       {dt.evolucion.length > 0 && (
@@ -196,7 +193,7 @@ export default function MisNumerosPage() {
                 <Tooltip formatter={(x: any, name: any) => [n0(Number(x)), name === "meta" ? "Meta" : "Realizadas"]}
                   labelFormatter={(_l: any, p: any) => (p?.[0] ? monthLabel(p[0].payload.month) : "")} />
                 <Bar dataKey="realizadas" name="realizadas" fill={BAR} radius={[4, 4, 0, 0]} cursor="pointer">
-                  {dt.evolucion.map((e) => <Cell key={e.month} fill={BAR} fillOpacity={e.month === v.month ? 1 : 0.5} />)}
+                  {dt.evolucion.map((e) => <Cell key={e.month} fill={BAR} fillOpacity={inP.has(e.month) ? 1 : 0.5} />)}
                 </Bar>
                 <Scatter dataKey="meta" name="meta" fill={INK} shape={(p: any) => (p.payload.meta ? <line x1={p.cx - 14} x2={p.cx + 14} y1={p.cy} y2={p.cy} stroke={INK} strokeWidth={2} /> : <g />)} />
               </ComposedChart>
@@ -209,11 +206,12 @@ export default function MisNumerosPage() {
       <details className="bg-white rounded-card border border-black/5 p-4 text-sm">
         <summary className="font-semibold text-ink cursor-pointer">Cómo se calcula cada número</summary>
         <ul className="mt-2 list-disc pl-5 text-ink-muted space-y-1">
+          <li>Período: mes, trimestre o año (selector de arriba); la meta es la suma de los meses del período.</li>
           <li>Las reuniones cuentan en el mes de su <b>fecha de reunión</b> y son las que tienen tu nombre en «Responsable de la reunión».</li>
           <li>Meta = suma de tu columna en la pestaña «Asignación» de ese mes.</li>
           <li>Proyección = realizadas + por realizar × asistencia del equipo en los 3 meses cerrados anteriores ({pc(v.teamRate)}).</li>
           <li>Asistencia = realizadas ÷ (realizadas + no show + reagendar).</li>
-          <li>Llamadas = total de llamadas de tu usuario de Allo en el mes (incluye entrantes).</li>
+          <li>Llamadas = total de llamadas de tu usuario de Allo en el período (incluye entrantes).</li>
         </ul>
       </details>
     </div>

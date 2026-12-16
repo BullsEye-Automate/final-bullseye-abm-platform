@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDashboard, canalOf, estadoOf, metaNum, parseAssignments, parseDmy, parseMeetings, recomendaciones, resultadoOf, sdrRecomendaciones, sdrView, summarySentence } from "@/lib/operaciones/compute";
+import { buildDashboard, periodLabel, periodOf, periodProgress, shiftPeriod, validPeriodKey, canalOf, estadoOf, metaNum, parseAssignments, parseDmy, parseMeetings, recomendaciones, resultadoOf, sdrRecomendaciones, sdrView, summarySentence } from "@/lib/operaciones/compute";
 import { canonClient, newUnmatched, PeopleRegistry, personKey } from "@/lib/operaciones/normalize";
 
 const HEAD = ["Cliente", "Origen", "ID Cliente", "Responsable de la reunión", "Empresa", "Contacto", "Fecha de agendamiento", "Fecha de la reunión", "Hora ", "País", "Realizado", "Propuesta/Oportunidad"];
@@ -175,5 +175,35 @@ describe("tablero", () => {
     const r = sdrRecomendaciones(v);
     expect(r[0].titulo).toContain("Tienes 1 reunión que ya pasó sin estado");
     expect(r.some((x) => x.area === "Meta" && x.detalle.includes("Vigatec"))).toBe(true);
+  });
+  it("trimestre: suma meses, meta y compara con el trimestre anterior", () => {
+    const q = buildDashboard({ month: "2026-T4", today: "2026-12-15", meetings, assignments, people, allo: null, plans: null, prospectoras: {} });
+    expect(q.period.months).toEqual(["2026-10", "2026-11", "2026-12"]);
+    expect(q.isCurrent).toBe(true);
+    expect(q.kpis.realizadas).toBe(5);
+    expect(q.kpis.metaCliente).toBe(15);
+    expect(q.kpis.sdrMeses).toBe(3);
+    expect(q.kpis.realizadasPorSdr).toBeCloseTo(5 / 3);
+    expect(q.kpis.prevKey).toBe("2026-T3");
+    expect(q.kpis.prevCutoff).toBe("2026-09-15");
+    expect(q.teamRate).toBeCloseTo(0.75);
+    expect(q.clients.find((c) => c.cliente === "Simplex")?.meta).toBe(13);
+    expect(recomendaciones(q).some((x) => x.titulo.includes("dos meses"))).toBe(false);
+  });
+});
+
+describe("período", () => {
+  it("claves, desplazamiento y etiquetas", () => {
+    expect(periodOf("2026-T1")!.months).toEqual(["2026-01", "2026-02", "2026-03"]);
+    expect(periodOf("2026")!.months).toHaveLength(12);
+    expect(periodOf("2026-13")).toBeNull();
+    expect(shiftPeriod(periodOf("2026-T1")!, -1).key).toBe("2025-T4");
+    expect(shiftPeriod(periodOf("2026-01")!, -1).key).toBe("2025-12");
+    expect(periodLabel(periodOf("2026-T4")!)).toBe("4.º trimestre 2026 (oct–dic)");
+    expect(validPeriodKey("2027-T1", "2026-12")).toBe("2026-12");
+    expect(validPeriodKey("2025-T4", "2026-12")).toBe("2026-12");
+    expect(validPeriodKey("2026-T4", "2026-12")).toBe("2026-T4");
+    expect(periodProgress(periodOf("2026-12")!, "2026-12-31")).toBe(1);
+    expect(periodProgress(periodOf("2026-T4")!, "2026-10-01")).toBeCloseTo(1 / 92);
   });
 });
