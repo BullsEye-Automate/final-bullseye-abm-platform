@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import type { ReactNode } from "react";
 import ClientFeedbackBoard, { type FeedbackMeeting } from "@/components/feedback/ClientFeedbackBoard";
 import { demoPulsoDataset, DEMO_CLIENT_NAME } from "@/lib/demoMode/pulso";
 import DemoWishlist from "./DemoWishlist";
+import DemoPeithoLive from "./DemoPeithoLive";
 
 // Modo Demo → Pulso ABM: secciones que en la app real leen APIs del cliente
 // (wishlist, ICP, feedback, Peitho y voz del mercado) con contenido de
@@ -98,10 +98,10 @@ export function demoPulsoOverrides(): Record<string, ReactNode> {
         </div>
       </div>
     ),
+    // Peitho del cliente "Demo" de Peitho (datos reales anonimizados, solo lectura)
     peitho: (
-      <div className={card}>
-        Peitho graba y analiza cada reunión: necesidad detectada, predicción de éxito y próximos pasos, sin esperar el feedback manual.{" "}
-        <Link href="/oportunidades/peitho" className="font-semibold underline">Ver Peitho</Link>
+      <div className="ra-plain">
+        <DemoPeithoLive />
       </div>
     ),
     "voz-llamadas": (

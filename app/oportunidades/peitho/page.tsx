@@ -5,7 +5,7 @@ import { IconLoader2, IconSparkles } from "@tabler/icons-react";
 import { useClient, ALL_CLIENTS } from "@/lib/clientContext";
 import PeithoLanding from "@/components/peitho/PeithoLanding";
 import PeithoApp from "@/components/peitho/PeithoApp";
-import DemoPeitho from "@/components/demoMode/DemoPeitho";
+import DemoPeithoLive from "@/components/demoMode/DemoPeithoLive";
 
 // Oportunidades → Peitho. Depende de "Incluir Peitho" en Config. cliente:
 //  - Sí: el cliente paga el servicio → aquí se abrirá la app Peitho con el
@@ -27,14 +27,15 @@ export default function PeithoPage() {
       .catch(() => setEnabled(false));
   }, [clientId]);
 
-  if (demoMode) return <DemoPeitho />;
+  // Modo Demo: el cliente "Demo" de Peitho (datos reales anonimizados)
+  if (demoMode) return <PeithoAppView clientName="Demo" demo />;
   if (!clientId) return <PeithoLanding clientName={null} />;
   if (enabled === null) return <IconLoader2 className="animate-spin text-ink-muted" />;
   return enabled ? <PeithoAppView clientName={currentClient!.name} clientId={clientId} /> : <PeithoLanding clientName={currentClient!.name} />;
 }
 
 // ── Cliente con Peitho contratado ────────────────────────────────────────
-function PeithoAppView({ clientName, clientId }: { clientName: string; clientId: string }) {
+function PeithoAppView({ clientName, clientId, demo = false }: { clientName: string; clientId?: string; demo?: boolean }) {
   return (
     <div className="space-y-6 max-w-7xl">
       <header>
@@ -44,7 +45,7 @@ function PeithoAppView({ clientName, clientId }: { clientName: string; clientId:
         </h1>
         <p className="text-sm text-ink-muted mt-1">Feedback automático de las reuniones de {clientName}.</p>
       </header>
-      <PeithoApp audience="internal" clientId={clientId} />
+      {demo ? <DemoPeithoLive /> : <PeithoApp audience="internal" clientId={clientId} />}
     </div>
   );
 }

@@ -35,6 +35,13 @@ const RULES: Rule[] = [
 
 export type PeithoClientRef = { id: string; slug: string | null; name: string };
 
+// Modo Demo del portal (interruptor «Demo» del menú, dic-2026): Peitho se
+// muestra con el cliente "Demo" de Peitho (reuniones reales anonimizadas,
+// armado para el webinar del 17-12-2026). Ningún cliente de Peitho tiene
+// "__demo__" como ID Cliente, así que el backend lo resuelve por nombre.
+// Solo lectura: ver app/api/demo/peitho/proxy.
+export const PEITHO_DEMO_CLIENT: PeithoClientRef = { id: "__demo__", slug: null, name: "Demo" };
+
 export function peithoConfigured(): boolean {
   return !!process.env.PEITHO_BACKEND_URL && !!process.env.PEITHO_INTEGRATION_KEY;
 }
@@ -51,7 +58,7 @@ export async function forwardToPeitho(
   db: SupabaseClient,
   client: PeithoClientRef,
   segments: string[],
-  opts: { internal: boolean; salesManager?: { executiveId: string | null; executiveName: string | null } }
+  opts: { internal: boolean; demo?: boolean; salesManager?: { executiveId: string | null; executiveName: string | null } }
 ): Promise<NextResponse> {
   if (!peithoConfigured()) {
     return NextResponse.json({ error: "La conexión con Peitho no está configurada (PEITHO_BACKEND_URL / PEITHO_INTEGRATION_KEY)" }, { status: 503 });
@@ -63,7 +70,12 @@ export async function forwardToPeitho(
   }
   // Los datos de Peitho solo para clientes que lo tienen contratado (la
   // gestión de usuarios sí se permite antes, para dejarlo listo)
-  if (!path.startsWith("/integration/") && !(await isPeithoEnabled(db, client.id))) {
+  // El Modo Demo no tiene cliente en el portal (ni "Incluir Peitho"): solo
+  // lectura y sin video.
+  if (opts.demo && (req.method !== "GET" || path.endsWith("/video"))) {
+    return NextResponse.json({ error: "Modo Demo: Peitho es solo de lectura" }, { status: 403 });
+  }
+  if (!opts.demo && !path.startsWith("/integration/") && !(await isPeithoEnabled(db, client.id))) {
     return NextResponse.json({ error: "Este cliente no tiene Peitho activado" }, { status: 403 });
   }
 
