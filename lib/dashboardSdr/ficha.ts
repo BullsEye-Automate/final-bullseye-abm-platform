@@ -34,6 +34,7 @@ export type FichaItem = {
 };
 // Reunión previa del contacto en la planilla de reuniones (cualquier cliente)
 export type PrevMeeting = { client: string; same: boolean; emp: string; d: string | null; st: string; opp: boolean };
+export type CompanyMeeting = PrevMeeting & { ct: string; sdr: string; byContact: boolean };
 export type FichaContact = {
   hs: string; n: string; cargo: string; st: string | null; ph: boolean; ml: boolean; lk: boolean;
   fit?: number | null; fitWhy?: string | null;   // calce del cargo con el ICP del cliente (0–100)
@@ -45,6 +46,8 @@ export type Ficha = {
   company: { hs: string; n: string; st: string | null; dom: string | null; info: FichaInfo[] };
   icp: { has: boolean; probBase: string | null };
   contacts: FichaContact[];
+  // Reuniones de la planilla con esta empresa (cualquier cliente) o con sus contactos
+  meetings?: CompanyMeeting[];
   items: FichaItem[];
   tasks: FichaItem[];           // seguimientos pendientes (tareas sin completar)
   writable: boolean; reason: string | null;
@@ -161,6 +164,7 @@ export async function loadFicha(clientId: string, sub: string | null, hsCompanyI
   const ctName = new Map(contacts.map((c) => [c.hs, c.n]));
   const coName = coRow.properties.name || `Empresa ${hsCompanyId}`;
   const icp = await enrichContacts(x, contacts, coName);
+  const meetings = await companyMeetings(x, coName, contacts).catch(() => [] as CompanyMeeting[]);
 
   // Actividades de la empresa y de sus contactos (una sola vez por id)
   const fromIds = [hsCompanyId];
@@ -207,7 +211,7 @@ export async function loadFicha(clientId: string, sub: string | null, hsCompanyI
   const history = items.filter((i) => !(i.kind === "task" && !i.done)).sort((a, b) => String(b.at ?? "").localeCompare(String(a.at ?? ""))).slice(0, MAX_ITEMS);
   return {
     company: { hs: hsCompanyId, n: coName, st: canonical(stProp ? labeler(P.companyStatus)(coRow.properties[stProp]) : null, CO_ORDER, x.coAliases), dom: coRow.properties.domain ?? null, info: companyInfo(P, coRow.properties) },
-    icp, contacts, items: history, tasks, writable: x.writable, reason: x.reason, at: new Date().toISOString(),
+    icp, contacts, meetings, items: history, tasks, writable: x.writable, reason: x.reason, at: new Date().toISOString(),
   };
 }
 
@@ -305,6 +309,45 @@ async function enrichContacts(x: Ctx, contacts: FichaContact[], coName: string):
     }
   } catch { /* sin reuniones previas */ }
   return { has, probBase };
+}
+
+// Reuniones de la planilla con esta empresa (por nombre de la empresa, cualquier cliente)
+// + las reuniones previas de sus contactos que estén registradas con otra empresa
+const RAZON = /\b(s\.?a\.?|spa|ltda|s\.?a\.?s|inc|llc|sac|s\.?a\.?c|s\.?a\.? de c\.?v\.?|corp|group|grupo)\b\.?/gi;
+async function companyMeetings(x: Ctx, coName: string, contacts: FichaContact[]): Promise<CompanyMeeting[]> {
+  const coK = compact(coName.replace(RAZON, ""));
+  const words = normLabel(coName.replace(RAZON, "")).split(" ").filter((w) => w.length >= 3);
+  const out: CompanyMeeting[] = [];
+  const ST: Record<string, string> = { Si: "Realizada", No: "No-show", Reagendar: "Reprogramada", Pendiente: "Pendiente" };
+  if (coK.length >= 3 && words.length) {
+    const db = supabaseAdmin();
+    // palabra más larga del nombre en la consulta; el calce exacto se revisa aquí
+    const w = words.slice().sort((a, b) => b.length - a.length)[0].replace(/[,()%*]/g, "");
+    const run = (cols: string) => db.from("meetings").select(cols).ilike("empresa", `%${w}%`).limit(400) as unknown as Promise<{ data: unknown[] | null; error: { message: string } | null }>;
+    let res = await run("client_id, empresa, contacto_nombre, fecha_reunion, realizado, propuesta_oportunidad, responsable");
+    if (res.error) res = await run("client_id, empresa, contacto_nombre, fecha_reunion, realizado, propuesta_oportunidad");
+    const rows = ((res.data ?? []) as Record<string, string | null>[]).filter((r) => {
+      const k = compact(String(r.empresa ?? "").replace(RAZON, ""));
+      return !!k && (k === coK || (k.length >= 4 && coK.includes(k)) || (coK.length >= 4 && k.includes(coK)));
+    });
+    const ids = Array.from(new Set(rows.map((r) => r.client_id).filter(Boolean) as string[]));
+    const { data: cl } = ids.length ? await db.from("clients").select("id, name").in("id", ids) : { data: [] };
+    const cName = new Map(((cl ?? []) as { id: string; name: string }[]).map((r) => [r.id, r.name]));
+    for (const r of rows) out.push({
+      client: (r.client_id && cName.get(r.client_id)) || "Sin cliente", same: r.client_id === x.clientId,
+      emp: r.empresa ?? "", d: r.fecha_reunion, st: ST[r.realizado ?? ""] ?? r.realizado ?? "", opp: normLabel(r.propuesta_oportunidad ?? "") === "si",
+      ct: r.contacto_nombre ?? "", sdr: r.responsable ?? "", byContact: false,
+    });
+  }
+  // reuniones previas de los contactos (pueden estar registradas con otro nombre de empresa)
+  const seen = new Set(out.map((m) => `${personKey(m.ct)}|${m.d}|${m.client}`));
+  for (const c of contacts) for (const m of c.prev ?? []) {
+    const key = `${personKey(c.n)}|${m.d}|${m.client}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ...m, ct: c.n, sdr: "", byContact: true });
+  }
+  return out.sort((a, b) => String(b.d ?? "").localeCompare(String(a.d ?? ""))).slice(0, 60);
 }
 
 // ── Registrar ─────────────────────────────────────────────────────────────
