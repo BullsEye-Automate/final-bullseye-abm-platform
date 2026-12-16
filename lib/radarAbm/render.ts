@@ -391,13 +391,17 @@ export function render(M: Model, mapping?: { label: string; property: string | n
   const INTR = new Set(["En seguimiento", "Reunión Agendada", "CONV"]);
   const sResp = C.filter((c) => c.worked && (RESP.has(c.key) || c.M.length)), sInt = sResp.filter((c) => INTR.has(c.key) || c.M.length);
   const sMt = C.filter((c) => c.M.length), sHeld = C.filter((c) => c.mheld), sOpp = C.filter((c) => c.opp);
+  const isDemo = M.source === "demo";
   const fsteps: { l: string; d: string; set: any[] }[] = [
     { l: "Empresas asignadas", d: "con Status de la asignación", set: C },
     { l: "Empresas en gestión", d: "status distinto de Asignada", set: M.worked },
     { l: "Con respuesta", d: "seguimiento, reunión, conversación, retomar o no interesado", set: sResp },
     { l: "Interés / avance", d: "en seguimiento, reunión agendada o en conversaciones", set: sInt },
-    { l: "Con reunión agendada", d: `${N(M.agM.length)} reuniones agendadas${M.source === "hubspot" ? " en la planilla" : ""}`, set: sMt },
-    { l: "Con reunión realizada", d: `${N(M.held.length)} reuniones realizadas`, set: sHeld },
+    // En modo demo el embudo cuenta solo empresas: el conteo de reuniones se
+    // leía como contradicción con el número de empresas (pedido de BullsEye).
+    // Los clientes reales siguen viendo el conteo de reuniones.
+    { l: "Con reunión agendada", d: isDemo ? "reunión agendada con la empresa" : `${N(M.agM.length)} reuniones agendadas${M.source === "hubspot" ? " en la planilla" : ""}`, set: sMt },
+    { l: "Con reunión realizada", d: isDemo ? "la reunión ya se hizo" : `${N(M.held.length)} reuniones realizadas`, set: sHeld },
     { l: "Con oportunidad", d: "reunión con propuesta/oportunidad o negocio abierto", set: sOpp },
   ];
   const fmax = C.length || 1;
@@ -417,7 +421,7 @@ export function render(M: Model, mapping?: { label: string; property: string | n
     return `${conv}<div class="fst"><button type="button" class="fbar" data-ra-stage="${i}" style="width:${w}%;background:${col}" data-tip="${esc(st.l + ": " + st.d + " · clic para ver las empresas")}"><span>${st.l}<small>${st.d}</small></span><b>${N(v)}</b></button></div>${stays(i)}`;
   }).join("")}${money}</div>
   ${fsteps.map((st, i) => `<div class="fco-list" data-ra-stage-list="${i}" hidden><h4>${esc(st.l)} · ${N(st.set.length)} empresas</h4>${coList(st.set)}</div>`).join("")}</div>
-  <p class="note">Unidad: empresas, según el Status de la asignación de cada una (las etapas son acumulativas: una empresa con reunión cuenta también en las anteriores). Reuniones desde la planilla de reuniones (una empresa puede tener varias). Haz clic en una etapa para ver sus empresas. A nivel contacto: ${N(M.mg.length)} gestionados → ${N(M.eff.length)} efectivos → ${N(cnt(K, (x) => POS.has(x.st)))} con resultado positivo.</p>`;
+  <p class="note">Unidad: empresas, según el Status de la asignación de cada una (las etapas son acumulativas: una empresa con reunión cuenta también en las anteriores).${isDemo ? "" : " Reuniones desde la planilla de reuniones (una empresa puede tener varias)."} Haz clic en una etapa para ver sus empresas. A nivel contacto: ${N(M.mg.length)} gestionados → ${N(M.eff.length)} efectivos → ${N(cnt(K, (x) => POS.has(x.st)))} con resultado positivo.</p>`;
 
   const coCount = by(C, (c) => c.key);
   const coMax = Math.max(1, ...Object.values(coCount).map((a) => a.length));
