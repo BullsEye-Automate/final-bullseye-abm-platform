@@ -1,6 +1,6 @@
 import { fetchMeetings, fetchClients, fetchMe } from "@/lib/peithoBackend";
 import ReunionesFuturasView from "@/components/ReunionesFuturasView";
-import ClientFilter from "@/components/ClientFilter";
+import { effectiveClientId } from "@/lib/clientSelection";
 
 // Módulo 1 (esqueleto): listado simple. La página de detalle con el research
 // de empresa/prospecto (LinkedIn, señales comerciales) es una tarea aparte.
@@ -16,7 +16,10 @@ export default async function ReunionesFuturasPage({
     return <p className="text-sm text-gray-500">Tu cuenta todavía no tiene acceso a Peitho — contacta al administrador.</p>;
   }
   const isAdmin = me.role === "admin";
-  const clientId = isAdmin ? searchParams.client_id : undefined;
+  // 16-12-2026: el cliente se elige en el menú lateral (vale para todos los
+  // módulos, ver lib/clientSelection.ts) — ?client_id= sigue funcionando
+  // para links viejos.
+  const clientId = isAdmin ? effectiveClientId(searchParams.client_id) : undefined;
 
   const [meetings, clients] = await Promise.all([
     fetchMeetings("upcoming", clientId),
@@ -30,7 +33,6 @@ export default async function ReunionesFuturasPage({
           <h1 className="text-xl font-semibold text-gray-900">Reuniones futuras</h1>
           <p className="text-sm text-gray-500 mt-1">Preparación de reuniones agendadas.</p>
         </div>
-        {isAdmin && <ClientFilter clients={clients} />}
       </div>
       <ReunionesFuturasView
         meetings={meetings}

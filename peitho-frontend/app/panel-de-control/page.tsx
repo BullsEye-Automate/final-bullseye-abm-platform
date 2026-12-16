@@ -1,5 +1,6 @@
-import { fetchMe, fetchClients } from "@/lib/peithoBackend";
+import { fetchMe } from "@/lib/peithoBackend";
 import PanelDeControlView from "@/components/PanelDeControlView";
+import { effectiveClientId, SIN_CLIENTE } from "@/lib/clientSelection";
 
 // Paso 6 — Panel de control tipo CRM. Ver comentario en
 // peitho-backend/src/routes/panel.ts: el funnel y los KPIs se calculan con
@@ -22,7 +23,11 @@ export default async function PanelDeControlPage() {
     );
   }
   const isAdmin = me.role === "admin";
-  const clients = isAdmin ? await fetchClients() : [];
+  // 16-12-2026: el cliente sale del selector del menú lateral (ver
+  // lib/clientSelection.ts). El panel no tiene vista "sin cliente asignado"
+  // en el backend, así que esa opción muestra todos los clientes acá.
+  const selected = isAdmin ? effectiveClientId() : undefined;
+  const clientId = selected && selected !== SIN_CLIENTE ? selected : "";
 
   return (
     <div className="space-y-6">
@@ -32,7 +37,7 @@ export default async function PanelDeControlPage() {
           Funnel de reuniones y predicción de éxito por cargo/industria del contacto.
         </p>
       </div>
-      <PanelDeControlView isAdmin={isAdmin} clients={clients} />
+      <PanelDeControlView isAdmin={isAdmin} clientId={clientId} />
     </div>
   );
 }

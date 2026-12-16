@@ -1,6 +1,6 @@
 import { fetchMeetings, fetchClients, fetchClientExecutives, fetchMe } from "@/lib/peithoBackend";
 import ReunionesPasadasView from "@/components/ReunionesPasadasView";
-import ClientFilter from "@/components/ClientFilter";
+import { effectiveClientId, SIN_CLIENTE } from "@/lib/clientSelection";
 
 // Módulo 2 (esqueleto): listado simple. La página de detalle tipo DIIO (con
 // el análisis completo y el puntaje 1-10 de desempeño) es una tarea aparte.
@@ -16,7 +16,10 @@ export default async function ReunionesPasadasPage({
     return <p className="text-sm text-gray-500">Tu cuenta todavía no tiene acceso a Peitho — contacta al administrador.</p>;
   }
   const isAdmin = me.role === "admin";
-  const clientId = isAdmin ? searchParams.client_id : undefined;
+  // 16-12-2026: el cliente se elige en el menú lateral (vale para todos los
+  // módulos, ver lib/clientSelection.ts) — ?client_id= sigue funcionando
+  // para links viejos.
+  const clientId = isAdmin ? effectiveClientId(searchParams.client_id) : undefined;
   // Pedido explícito del usuario (14-10-2026): el filtro de "Ejecutivo" debe
   // mostrar solo el roster real del cliente (client_executives, administrado
   // en la Base de conocimiento) — un solo cliente conocido en este momento
@@ -24,7 +27,11 @@ export default async function ReunionesPasadasPage({
   // de arriba). Sin un cliente único (admin viendo todos los clientes
   // mezclados) no hay un roster puntual que pedir — ReunionesPasadasView cae
   // al criterio viejo (mejor esfuerzo) solo en ese caso.
-  const executivesClientId = isAdmin ? clientId : me.clientId ?? undefined;
+  const executivesClientId = isAdmin
+    ? clientId && clientId !== SIN_CLIENTE
+      ? clientId
+      : undefined
+    : me.clientId ?? undefined;
 
   const [meetings, clients, executives] = await Promise.all([
     fetchMeetings("past", clientId),
@@ -39,7 +46,6 @@ export default async function ReunionesPasadasPage({
           <h1 className="text-xl font-semibold text-gray-900">Reuniones pasadas</h1>
           <p className="text-sm text-gray-500 mt-1">Análisis de reuniones ya capturadas.</p>
         </div>
-        {isAdmin && <ClientFilter clients={clients} />}
       </div>
       <ReunionesPasadasView
         meetings={meetings}

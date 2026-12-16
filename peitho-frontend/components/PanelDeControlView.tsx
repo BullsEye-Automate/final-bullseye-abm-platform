@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { ClientListItem, FunnelData } from "@/lib/peithoBackend";
-import SearchableSelect from "@/components/SearchableSelect";
+import type { FunnelData } from "@/lib/peithoBackend";
 import PanelDrilldownModal, { type PanelRowMetric } from "@/components/PanelDrilldownModal";
 
 // Paso 6 — Panel de control. A diferencia de ReunionesFuturasView/
@@ -318,11 +317,12 @@ function SegmentRanking({
   );
 }
 
-export default function PanelDeControlView({ isAdmin, clients }: { isAdmin: boolean; clients: ClientListItem[] }) {
+// 16-12-2026: el cliente ya no se elige acá sino en el menú lateral (vale
+// para todos los módulos) — llega como prop desde la página.
+export default function PanelDeControlView({ isAdmin, clientId }: { isAdmin: boolean; clientId: string }) {
   const [from, setFrom] = useState(defaultFrom());
   const [to, setTo] = useState(isoDate(new Date()));
   const [threshold, setThreshold] = useState(4);
-  const [clientId, setClientId] = useState("");
   const [ejecutivo, setEjecutivo] = useState("");
   const [ejecutivos, setEjecutivos] = useState<string[]>([]);
   const [data, setData] = useState<FunnelData | null>(null);
@@ -436,18 +436,6 @@ export default function PanelDeControlView({ isAdmin, clients }: { isAdmin: bool
             </option>
           ))}
         </select>
-        {isAdmin && (
-          <SearchableSelect
-            options={[
-              { value: "", label: "Todos los clientes" },
-              ...clients.map((c) => ({ value: c.id, label: c.name })),
-            ]}
-            value={clientId}
-            onChange={setClientId}
-            className="w-56"
-            placeholder="Buscar cliente..."
-          />
-        )}
         {/* Cascada: para admin, solo tiene sentido elegir ejecutivo después de
             elegir cliente (ver comentario del useEffect de arriba) — se oculta
             si no hay cliente elegido, para no dejar clickeable un selector

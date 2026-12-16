@@ -1,4 +1,5 @@
 import { getAccessToken } from "./peithoAuth";
+import { getSelectedClientId, isDemoLocked } from "./clientSelection";
 
 export interface MeetingListItem {
   id: string;
@@ -433,7 +434,14 @@ export async function fetchClients(grouped = false): Promise<ClientListItem[]> {
   if (!res.ok) {
     throw new Error(`peitho-backend respondió ${res.status} en /clients`);
   }
-  return res.json();
+  const clients: ClientListItem[] = await res.json();
+  // Modo demo (ver lib/clientSelection.ts): ningún selector de cliente de la
+  // app muestra otro cliente que el fijado.
+  if (isDemoLocked()) {
+    const lockedId = getSelectedClientId();
+    return clients.filter((c) => c.id === lockedId);
+  }
+  return clients;
 }
 
 export async function fetchClientDocuments(clientId: string): Promise<KnowledgeBaseDocument[]> {

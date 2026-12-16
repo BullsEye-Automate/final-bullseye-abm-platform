@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { fetchClients, fetchMe } from "@/lib/peithoBackend";
 import SyncMaestraButton from "@/components/SyncMaestraButton";
+import { effectiveClientId } from "@/lib/clientSelection";
 
 // Un usuario "client" solo tiene un cliente propio — se lo manda directo a
 // su base de conocimiento en vez de mostrarle este listado (que además es
@@ -31,6 +32,14 @@ export default async function BaseDeConocimientoPage() {
   }
 
   const clients = await fetchClients(true);
+  // 16-12-2026: si hay un cliente elegido en el menú lateral, se abre
+  // directo su base de conocimiento (mismo criterio que el resto de los
+  // módulos). Solo si es el id representativo de su grupo — si no, se
+  // queda en el listado para no caer en un 404.
+  const selected = effectiveClientId();
+  if (selected && clients.some((c) => c.id === selected)) {
+    redirect(`/base-de-conocimiento/${selected}`);
+  }
 
   return (
     <div className="space-y-6">

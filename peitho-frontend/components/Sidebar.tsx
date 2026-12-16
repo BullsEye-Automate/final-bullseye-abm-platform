@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import ClientSwitcher from "@/components/ClientSwitcher";
 
 // Íconos de línea simple (mismo estilo que el mockup de Claude Design,
 // "Refresh de diseño" — ver artifact) — sin dependencia externa, solo SVG.
@@ -138,6 +139,8 @@ export default function Sidebar() {
           <span style={{ color: "#251762" }}>ho</span>
         </div>
       </div>
+
+      {me?.role === "admin" && <ClientSwitcher />}
 
       <nav className="flex flex-col gap-0.5">
         {navItems.map((item) => (
