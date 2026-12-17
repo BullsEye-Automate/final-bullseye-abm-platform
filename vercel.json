@@ -65,6 +65,10 @@
       "schedule": "10 12 1-5 * *"
     },
     {
+      "path": "/api/cron/reporte-sdr-360",
+      "schedule": "*/15 11-13 * * 1-5"
+    },
+    {
       "path": "/api/cron/reporte-sdr?slot=13",
       "schedule": "*/15 15-18 * * 1-5"
     },
