@@ -147,8 +147,6 @@
     "app/api/centro/base-contactos/route.ts": { "maxDuration": 300 },
     "app/api/cron/reporte-sdr/route.ts": { "maxDuration": 300 },
     "app/api/reporte-sdr/route.ts": { "maxDuration": 300 },
-    "app/api/cron/reporte-sdr-360/route.ts": { "maxDuration": 300 },
-    "app/api/reporte-sdr-360/route.ts": { "maxDuration": 300 },
     "app/api/cron/alertas-numeros/route.ts": { "maxDuration": 300 },
     "app/api/analisis/alertas-numeros/route.ts": { "maxDuration": 300 },
     "app/api/cron/alerta-feriados/route.ts": { "maxDuration": 300 },
