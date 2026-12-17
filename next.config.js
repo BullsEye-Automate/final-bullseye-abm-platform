@@ -10,8 +10,6 @@ const nextConfig = {
     outputFileTracingIncludes: {
       "/api/cron/reporte-sdr": ["./lib/reporteSdr/fonts/**"],
       "/api/reporte-sdr": ["./lib/reporteSdr/fonts/**"],
-      "/api/cron/reporte-sdr-360": ["./lib/reporteSdr/fonts/**"],
-      "/api/reporte-sdr-360": ["./lib/reporteSdr/fonts/**"],
       // Academias del Entrenamiento cliente (se leen con fs en lib/academiaSdr/server/source.ts).
       "/api/academia-sdr": ["./content/entrenamiento/**"],
       "/api/academia-sdr/html": ["./content/entrenamiento/**"],

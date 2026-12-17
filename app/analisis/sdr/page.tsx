@@ -28,7 +28,6 @@ import MapaCalorHorarios, { type CeldaHeatmap } from "./components/MapaCalorHora
 import AlertasNumeros from "./components/AlertasNumeros";
 import MailRecipientsEditor from "@/components/MailRecipientsEditor";
 import EnviarReporteSdr from "./components/EnviarReporteSdr";
-import EnviarReporte360 from "./components/EnviarReporte360";
 // Modo Demo: las APIs de esta página se responden con 5 SDR simulados
 // (lib/demoMode/analisisSdr.ts vía sdrFetch); fuera del Demo es fetch normal.
 import { sdrFetch } from "@/lib/demoMode/sdrFetch";
@@ -1465,18 +1464,6 @@ export default function AnalisisSdr() {
         </p>
         <MailRecipientsEditor reportKey="reporte_sdr" />
         <EnviarReporteSdr />
-      </section>
-      )}
-
-      {/* Reporte SDR 360 (lib/reporte360): solo jefatura y líderes de célula, 8:30 */}
-      {!demoMode && (
-      <section className="card space-y-2">
-        <h2 className="text-sm font-semibold">Reporte SDR 360 (jefatura)</h2>
-        <p className="text-xs text-ink-muted">
-          Días hábiles a las 8:30: meta de reuniones del mes, alertas con responsable, clientes, stock de prospección y llamadas de cada SDR contra su mínimo. No reemplaza el Reporte SDR de las 13:00 y 18:30.
-        </p>
-        <MailRecipientsEditor reportKey="reporte_sdr_360" />
-        <EnviarReporte360 />
       </section>
       )}
 
