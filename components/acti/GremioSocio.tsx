@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { monthLabel, ufFmt } from "@/components/acti/GremioPanel";
+import { monthLabel, PayCell, ShareCell, ufFmt } from "@/components/acti/GremioPanel";
+import type { PaymentStatus } from "@/lib/acti/payments";
 
 // ACTI · detalle de un socio para el Administrador ACTI: empresas pedidas,
 // reuniones (empresa, fecha, estado y cargo; nunca nombre, correo ni teléfono
@@ -13,8 +14,9 @@ type Detail = {
   socio: { name: string; planName: string; status: string; joinedAt: string; guaranteed: number; companyQuota: number };
   meetings: { company: string; contactTitle: string | null; date: string | null; status: string; rating: number | null; perfilOk: boolean | null; oportunidad: string | null }[];
   requests: { company: string; stage: string; detail: string; requestedAt: string; meetingDate: string | null }[];
-  bill: { month: string; free: boolean; baseUf: number; variableUf: number; ivaUf: number; totalUf: number; meetingsCharged: number; meetingsNoShow: number; meetingsDisputed: number; revenueShareUf: number; closed: boolean };
-  history: { month: string; totalUf: number; revenueShareUf: number }[];
+  bill: { month: string; free: boolean; baseUf: number; variableUf: number; ivaUf: number; totalUf: number; meetingsCharged: number; meetingsNoShow: number; meetingsDisputed: number; revenueShareUf: number; closed: boolean;
+    paymentStatus?: PaymentStatus | null; paidAt?: string | null; revenueShareReleased?: boolean };
+  history: { month: string; free?: boolean; totalUf: number; revenueShareUf: number; closed?: boolean; paymentStatus?: PaymentStatus | null; paidAt?: string | null; revenueShareReleased?: boolean }[];
 };
 
 const MSTATUS: Record<string, { label: string; cls: string }> = {
@@ -60,7 +62,11 @@ export default function GremioSocio({ clientId }: { clientId: string }) {
         <Stat v={String(d.requests.length)} l="Empresas pedidas" b={`Cupo del mes: ${s.companyQuota}`} />
         <Stat v={String(done)} l="Reuniones realizadas" b="Últimos 6 meses" />
         <Stat v={d.bill.free ? "$0" : ufFmt(d.bill.totalUf)} l={`Facturación ${monthLabel(d.bill.month)}`} b={d.bill.closed ? "Mes cerrado" : "En vivo"} />
-        <Stat v={ufFmt(d.bill.revenueShareUf)} l="Revenue share ACTI del mes" />
+        <Stat
+          v={ufFmt(d.bill.revenueShareUf)}
+          l="Revenue share ACTI del mes"
+          b={d.bill.revenueShareUf ? (d.bill.revenueShareReleased ? "Liberado: el socio pagó la factura" : "Por liberar: se libera cuando el socio pague") : undefined}
+        />
       </div>
 
       <section className="acti-card">
@@ -118,14 +124,21 @@ export default function GremioSocio({ clientId }: { clientId: string }) {
           <b>{ufFmt(d.bill.totalUf)}</b>. {d.bill.meetingsNoShow} no-show sin cargo{d.bill.meetingsDisputed ? `, ${d.bill.meetingsDisputed} en revisión` : ""}.
         </p>
         {d.history.length > 0 && (
-          <ul className="acti-list">
-            {d.history.map((h) => (
-              <li key={h.month} className="acti-between">
-                <span>{monthLabel(h.month)}</span>
-                <span className="acti-small">{ufFmt(h.totalUf)} · revenue share {ufFmt(h.revenueShareUf)}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="acti-tw">
+            <table>
+              <thead><tr><th>Mes</th><th>Factura</th><th>Pago</th><th>10% ACTI</th></tr></thead>
+              <tbody>
+                {d.history.map((h) => (
+                  <tr key={h.month}>
+                    <td>{monthLabel(h.month)}</td>
+                    <td>{h.totalUf ? ufFmt(h.totalUf) : "$0"}</td>
+                    <td><PayCell closed={h.closed ?? true} status={h.paymentStatus} paidAt={h.paidAt} charge={h.totalUf > 0} /></td>
+                    <td><ShareCell uf={h.revenueShareUf} released={h.revenueShareReleased} closed={h.closed ?? true} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>

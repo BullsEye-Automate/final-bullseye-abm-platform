@@ -3,6 +3,7 @@ import { computeBill, lastDayOf, round2, toClp, type Bill, type BillMeeting } fr
 import { loadActiConfig, listActiMembers, type ActiMember } from "@/lib/acti/server";
 import { chileToday } from "@/lib/acti/home";
 import type { ActiConfig } from "@/lib/acti/plans";
+import { isPaymentStatus, normalizeProfile, type BillingProfile, type PaymentStatus } from "@/lib/acti/payments";
 
 // ACTI · facturación: datos (reuniones de la planilla + disputas del socio),
 // valor de la UF y cierre mensual congelado en acti_billing_months.
@@ -62,13 +63,31 @@ export type BillView = Bill & {
   totalClp: number | null;
   revenueShareClp: number | null;
   closedAt: string | null;
+  // Estado de pago (solo meses cerrados; null en vivo)
+  billingId: string | null;
+  paymentStatus: PaymentStatus | null;
+  invoiceNumber: string | null;
+  invoicedAt: string | null;
+  dueDate: string | null;
+  paidAt: string | null;
+  paymentNote: string | null;
+  paymentUpdatedBy: string | null;
+  paymentUpdatedAt: string | null;
 };
+
+const NO_PAYMENT = {
+  billingId: null, paymentStatus: null, invoiceNumber: null, invoicedAt: null, dueDate: null, paidAt: null,
+  paymentNote: null, paymentUpdatedBy: null, paymentUpdatedAt: null,
+} as const;
 
 type ClosedRow = {
   month: string; plan: string; base_uf: number; per_meeting_uf: number; meetings_charged: number; meetings_done: number;
   meetings_no_show: number; meetings_disputed: number; variable_uf: number; subtotal_uf: number; iva_pct: number; iva_uf: number;
   total_uf: number; uf_value: number | null; uf_date: string | null; total_clp: number | null; revenue_share_pct: number;
   revenue_share_uf: number; revenue_share_clp: number | null; detail: { lines?: Bill["lines"] }; closed_at: string;
+  // Columnas de pago (migración 20261217; sin ella no vienen y se asume "pendiente")
+  id?: string; payment_status?: string | null; invoice_number?: string | null; invoiced_at?: string | null; due_date?: string | null;
+  paid_at?: string | null; payment_note?: string | null; payment_updated_by?: string | null; payment_updated_at?: string | null;
 };
 
 const fromRow = (r: ClosedRow): BillView => ({
@@ -95,6 +114,15 @@ const fromRow = (r: ClosedRow): BillView => ({
   totalClp: r.total_clp === null ? null : Number(r.total_clp),
   revenueShareClp: r.revenue_share_clp === null ? null : Number(r.revenue_share_clp),
   closedAt: r.closed_at,
+  billingId: r.id ?? null,
+  paymentStatus: isPaymentStatus(r.payment_status) ? r.payment_status : "pendiente",
+  invoiceNumber: r.invoice_number ?? null,
+  invoicedAt: r.invoiced_at ?? null,
+  dueDate: r.due_date ?? null,
+  paidAt: r.paid_at ?? null,
+  paymentNote: r.payment_note ?? null,
+  paymentUpdatedBy: r.payment_updated_by ?? null,
+  paymentUpdatedAt: r.payment_updated_at ?? null,
 });
 
 // Mes en curso (en vivo) con la UF de hoy como referencia
@@ -111,6 +139,7 @@ export async function liveBill(db: SupabaseClient, member: ActiMember, config: A
     totalClp: toClp(bill.totalUf, uf),
     revenueShareClp: toClp(bill.revenueShareUf, uf),
     closedAt: null,
+    ...NO_PAYMENT,
   };
 }
 
@@ -137,11 +166,20 @@ export async function closeMonth(db: SupabaseClient, month: string, by: string, 
   const { members } = await listActiMembers(db);
   const date = lastDayOf(month);
   const uf = opts.ufOverride ?? (await ufValue(db, date));
+  // Facturas ya pagadas no se vuelven a calcular (el monto quedó cobrado).
+  // Sin la columna de pago (migración pendiente) la consulta falla y no se salta nada.
+  const { data: paidRows, error: paidErr } = await db.from("acti_billing_months").select("client_id").eq("month", month).eq("payment_status", "pagada");
+  const paid = new Set(paidErr ? [] : ((paidRows ?? []) as { client_id: string }[]).map((r) => r.client_id));
   const out: { client_id: string; total_uf: number }[] = [];
+  const skippedPaid: string[] = [];
   for (const m of members) {
     if (opts.onlyClientId && m.client_id !== opts.onlyClientId) continue;
     // Socios que entraron después del mes no se facturan
     if (m.joined_at > date) continue;
+    if (paid.has(m.client_id)) {
+      skippedPaid.push(m.client_id);
+      continue;
+    }
     const bill = computeBill(config.plans[m.plan], config.params, m.status, await billMeetings(db, m.client_id, month), month);
     const row = {
       client_id: m.client_id,
@@ -174,7 +212,7 @@ export async function closeMonth(db: SupabaseClient, month: string, by: string, 
     if (error) throw new Error(error.message);
     out.push({ client_id: m.client_id, total_uf: bill.totalUf });
   }
-  return { month, uf, closed: out.length, totalUf: round2(out.reduce((s, r) => s + r.total_uf, 0)) };
+  return { month, uf, closed: out.length, skippedPaid: skippedPaid.length, totalUf: round2(out.reduce((s, r) => s + r.total_uf, 0)) };
 }
 
 // Resumen del mes para el equipo (todos los socios): cerrado si existe, si no en vivo
@@ -211,4 +249,110 @@ export async function monthOverview(db: SupabaseClient, month: string) {
       meetingsDisputed: sum("meetingsDisputed"),
     },
   };
+}
+
+// ── Datos de facturación del socio ───────────────────────────────────────
+
+export const EMPTY_PROFILE: BillingProfile = {
+  razon_social: null, rut: null, giro: null, direccion: null, comuna: null, ciudad: null,
+  contacto_nombre: null, contacto_email: null, contacto_telefono: null,
+};
+
+const PROFILE_COLS = "client_id, razon_social, rut, giro, direccion, comuna, ciudad, contacto_nombre, contacto_email, contacto_telefono, updated_by, updated_at";
+
+export type StoredProfile = BillingProfile & { client_id: string; updated_by: string | null; updated_at: string | null };
+
+export async function loadBillingProfile(db: SupabaseClient, clientId: string): Promise<StoredProfile | null> {
+  const { data, error } = await db.from("acti_billing_profiles").select(PROFILE_COLS).eq("client_id", clientId).maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data as StoredProfile | null) ?? null;
+}
+
+export async function billingProfilesFor(db: SupabaseClient, clientIds: string[]): Promise<Map<string, StoredProfile>> {
+  if (!clientIds.length) return new Map();
+  const { data, error } = await db.from("acti_billing_profiles").select(PROFILE_COLS).in("client_id", clientIds);
+  // Sin la migración: sin datos (el equipo ve "faltan datos")
+  if (error) return new Map();
+  return new Map(((data ?? []) as StoredProfile[]).map((p) => [p.client_id, p]));
+}
+
+export class ActiBillingError extends Error {
+  constructor(message: string, public status = 400, public fields?: Record<string, string>) {
+    super(message);
+  }
+}
+
+export async function saveBillingProfile(db: SupabaseClient, clientId: string, input: Record<string, unknown>, by: string) {
+  const { profile, errors } = normalizeProfile(input);
+  if (Object.keys(errors).length) throw new ActiBillingError("Revisa los campos marcados", 400, errors);
+  const { data, error } = await db
+    .from("acti_billing_profiles")
+    .upsert({ client_id: clientId, ...profile, updated_by: by }, { onConflict: "client_id" })
+    .select(PROFILE_COLS)
+    .single();
+  if (error) throw new Error(error.message);
+  return data as StoredProfile;
+}
+
+// ── Estado de pago (equipo BullsEye) ─────────────────────────────────────
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const dateOrNull = (v: unknown) => (typeof v === "string" && DATE_RE.test(v) ? v : null);
+const textOrNull = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+
+export async function setPayment(
+  db: SupabaseClient,
+  input: { clientId: string; month: string; status: unknown; invoiceNumber?: unknown; invoicedAt?: unknown; dueDate?: unknown; paidAt?: unknown; note?: unknown },
+  by: string
+) {
+  if (!isPaymentStatus(input.status)) throw new ActiBillingError("Estado de pago inválido");
+  const { data: row, error } = await db
+    .from("acti_billing_months")
+    .select("id, payment_status, paid_at")
+    .eq("client_id", input.clientId)
+    .eq("month", input.month)
+    .eq("status", "cerrado")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!row) throw new ActiBillingError("El mes de este socio aún no está cerrado: primero se cierra la facturación", 409);
+  const status = input.status;
+  const today = chileToday();
+  let paidAt = dateOrNull(input.paidAt);
+  if (status === "pagada") {
+    paidAt = paidAt ?? (row.paid_at as string | null) ?? today;
+    if (paidAt > today) throw new ActiBillingError("La fecha de pago no puede ser futura");
+  } else {
+    paidAt = null;
+  }
+  const patch = {
+    payment_status: status,
+    invoice_number: textOrNull(input.invoiceNumber, 40),
+    invoiced_at: dateOrNull(input.invoicedAt),
+    due_date: dateOrNull(input.dueDate),
+    paid_at: paidAt,
+    payment_note: textOrNull(input.note, 500),
+    payment_updated_by: by,
+    payment_updated_at: new Date().toISOString(),
+  };
+  const { error: upErr } = await db.from("acti_billing_months").update(patch).eq("id", row.id);
+  if (upErr) throw new Error(upErr.message);
+  await db.from("acti_billing_payment_log").insert({
+    billing_month_id: row.id,
+    client_id: input.clientId,
+    month: input.month,
+    from_status: (row.payment_status as string | null) ?? null,
+    to_status: status,
+    detail: { invoice_number: patch.invoice_number, invoiced_at: patch.invoiced_at, due_date: patch.due_date, paid_at: patch.paid_at, note: patch.payment_note },
+    changed_by: by,
+  });
+  return { ok: true, status, paidAt };
+}
+
+// Facturas cerradas de todos los socios (para el revenue share liberado / por liberar)
+export async function closedBillRows(db: SupabaseClient, opts: { fromMonth?: string } = {}) {
+  let q = db.from("acti_billing_months").select("*").eq("status", "cerrado").order("month", { ascending: false }).limit(5000);
+  if (opts.fromMonth) q = q.gte("month", opts.fromMonth);
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as (ClosedRow & { client_id: string })[]).map((r) => ({ ...fromRow(r), clientId: r.client_id }));
 }

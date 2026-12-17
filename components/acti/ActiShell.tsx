@@ -33,10 +33,11 @@ export default function ActiShell({
     <div className="acti-app">
       <aside className="acti-side">
         <div className="acti-brand">
-          {/* Espacio reservado para el logo de ACTI (pendiente) */}
-          <div className="acti-logo-slot" aria-hidden="true">Logo ACTI</div>
+          {/* Logo de ACTI (versión blanca sobre la barra oscura) */}
           <div className="acti-name">
-            ACTI<span>Red de Negocios</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="acti-logo" src="/acti/acti-logo-white.png" alt="ACTI" />
+            <span>Red de Negocios</span>
           </div>
           <div className="acti-pw">
             Operado por
