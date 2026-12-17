@@ -19,9 +19,13 @@ export default async function ActiGremioLayout({ children }: { children: React.R
         <div className="acti-main" style={{ minHeight: "100vh" }}>
           <header className="acti-top">
             <div className="acti-who">
-              <div className="acti-av" aria-hidden="true">A</div>
+              {/* Logo de ACTI: azul en tema claro, blanco en oscuro */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="acti-logo-top acti-logo-on-light" src="/acti/acti-logo.png" alt="ACTI" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="acti-logo-top acti-logo-on-dark" src="/acti/acti-logo-white.png" alt="" aria-hidden="true" />
               <div>
-                <b>ACTI · Red de Negocios</b>
+                <b>Red de Negocios</b>
                 <small>Administrador ACTI · {admin.name ?? admin.email}</small>
               </div>
             </div>
