@@ -52,6 +52,25 @@ export default function FormularioReunionPage() {
       const frame = iframeRef.current?.contentWindow;
       if (!frame || e.source !== frame) return;
       const m = e.data || {};
+      // Motivo obligatorio de «Reagendar» / «No» (bridge.js, sección 4).
+      if (m.type === "be-form:motivo") {
+        let ok = false;
+        let error = "";
+        try {
+          const res = await fetch("/api/sdr/formulario-reunion/motivo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(m.data || {}),
+          });
+          const json = await res.json().catch(() => ({}));
+          ok = res.ok && !!json.ok;
+          if (!ok) error = json.error || `error ${res.status}`;
+        } catch (err) {
+          error = (err as Error).message || "sin conexión";
+        }
+        frame.postMessage({ type: "be-form:motivo-result", id: m.id, ok, error }, "*");
+        return;
+      }
       if (m.type !== "be-form:summary") return;
       let reply: Record<string, unknown>;
       try {
