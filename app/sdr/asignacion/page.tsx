@@ -98,7 +98,7 @@ export default function AsignacionPage() {
       const ok = new Set(chosen.map((c) => c.hs));
       if (j.updated) setData((d) => d ? { ...d, companies: d.companies.map((c) => ok.has(c.hs) ? { ...c, sdr: label, st: c.st ?? (j.statusSet ? "Asignada" : c.st), free: false } : c) } : d);
       setChecked(new Set());
-      setMsg({ ok: !j.errors?.length, t: `${j.updated} empresa${j.updated === 1 ? "" : "s"} asignada${j.updated === 1 ? "" : "s"} a ${label} en HubSpot.${j.statusSet ? ` ${j.statusSet} quedaron en «Asignada».` : ""}${j.errors?.length ? ` Errores: ${j.errors.join(" ")}` : ""}` });
+      setMsg({ ok: !j.errors?.length, t: `${j.updated} empresa${j.updated === 1 ? "" : "s"} asignada${j.updated === 1 ? "" : "s"} a ${label} en HubSpot.${j.statusSet ? ` ${j.statusSet} quedaron en «Asignada».` : ""}${j.list && j.listAdded ? ` Quedaron en la lista «${j.list}».` : ""}${j.errors?.length ? ` Errores: ${j.errors.join(" ")}` : ""}` });
     } catch (e) { setMsg({ ok: false, t: (e as Error).message }); } finally { setBusy(false); }
   };
 

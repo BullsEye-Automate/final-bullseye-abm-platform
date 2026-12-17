@@ -19,6 +19,8 @@ import FichaDrawer from "./Ficha";
 import { ALLO_LINKS_HELP, callNow } from "./callNow";
 import type { DayTask, DayTasks } from "@/lib/dashboardSdr/miDia";
 import { IconCalendarEvent, IconCheck, IconChecklist, IconPhone } from "@tabler/icons-react";
+import { sdrFetch } from "@/lib/demoMode/sdrFetch";
+import { useClient } from "@/lib/clientContext";
 
 const nf = new Intl.NumberFormat("es-CL");
 const fmt = (n: number) => nf.format(n);
@@ -71,6 +73,8 @@ function HsName({ name, hs, client, type, ed }: { name: string; hs?: string; cli
 }
 
 export default function DashboardSdrPage() {
+  // Modo Demo: datos de ejemplo (lib/demoMode/sdr.ts vía sdrFetch), solo lectura
+  const { demoMode, demoReady } = useClient();
   const [data, setData] = useState<SdrDashboardResponse | null>(null);
   const [sdr, setSdr] = useState<string>("");
   const [loading, setLoading] = useState(true);
@@ -92,7 +96,7 @@ export default function DashboardSdrPage() {
       if (key) qs.set("sdr", key);
       if (fresh) qs.set("fresh", "1");
       if (m) qs.set("month", m);
-      const res = await fetch(`/api/sdr/dashboard?${qs}`);
+      const res = await sdrFetch(`/api/sdr/dashboard?${qs}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
       setData(json);
@@ -114,8 +118,10 @@ export default function DashboardSdrPage() {
     if (q.get("vista") === "facturacion") setView("facturacion");
     const qm = q.get("mes") ?? "";
     if (/^\d{4}-\d{2}$/.test(qm)) setMonth(qm);
-    load(q.get("sdr") ?? "", false, /^\d{4}-\d{2}$/.test(qm) ? qm : "");
-  }, [load]);
+    if (!demoReady) return;
+    setData(null); setClient("");
+    load(demoMode ? "" : q.get("sdr") ?? "", false, /^\d{4}-\d{2}$/.test(qm) ? qm : "");
+  }, [load, demoMode, demoReady]);
 
   const openSdr = (key: string) => { setView((v) => (v === "listas" || v === "dia" ? v : "sdr")); setClient(""); setSdr(key); load(key, false, month); window.scrollTo({ top: 0 }); };
   const changeMonth = (m: string) => { setMonth(m); load(sdr, false, m); };
@@ -130,7 +136,7 @@ export default function DashboardSdrPage() {
     if (!liveKey) return;
     const key = liveKey.split("|")[0];
     let alive = true;
-    fetch(`/api/sdr/dashboard/vivo?sdr=${encodeURIComponent(key)}&contactos=status`)
+    sdrFetch(`/api/sdr/dashboard/vivo?sdr=${encodeURIComponent(key)}&contactos=status`)
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); return j as { at: string; statuses: Record<string, Record<string, string>>; errors: Record<string, string> }; })
       .then((j) => { if (alive) setCtLive({ sdr: key, at: j.at, statuses: j.statuses ?? {}, errors: Object.entries(j.errors ?? {}) }); })
       .catch((e) => { if (alive) setCtLive({ sdr: key, at: "", statuses: {}, errors: [["", (e as Error).message]] }); });
@@ -162,7 +168,7 @@ export default function DashboardSdrPage() {
   const myself = !!data?.me.key && data.me.key === slice?.key;
   // Cambiar status: el SDR en su propia cartera, o líder / Ingri en cualquiera
   const ed: Editing = {
-    can: !!slice && (myself || !!data?.me.canEditAll),
+    can: !demoMode && !!slice && (myself || !!data?.me.canEditAll),
     accts: slice?.accts ?? {},
     fcReady: !!data?.fcReady,
     canBill: !!data?.me.canBill,
@@ -186,7 +192,7 @@ export default function DashboardSdrPage() {
           </h1>
           <p className="text-sm text-ink-muted mt-1">
             {view === "dia" ? "Lo que toca hoy: reuniones, seguimientos (en vivo de HubSpot) y a quién llamar." : view === "sdr" ? "Empresas y contactos asignados por cliente." : view === "listas" ? "Tus empresas por etapa (asignadas, en gestión, en seguimiento, nutridas…), con el status leído en vivo de HubSpot." : view === "celula" ? "Cartera, pendientes y reuniones de cada SDR de la célula." : "Reuniones marcadas «Reunión comisionable» por cliente, con quién las marcó y cuándo."}
-            {data && <> Datos de Pulso ABM, calculados {timeCL(data.generated)}.</>}
+            {data && (demoMode ? <> <span className="inline-block text-xs font-medium px-2 py-0.5 rounded-full bg-brand/10 text-brand align-middle">Datos de ejemplo</span></> : <> Datos de Pulso ABM, calculados {timeCL(data.generated)}.</>)}
           </p>
         </div>
         <div className="flex items-end gap-2 flex-wrap">
@@ -496,7 +502,7 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
   const loadLive = useCallback(async () => {
     setLiveLoading(true); setLiveErr(null);
     try {
-      const res = await fetch(`/api/sdr/dashboard/vivo?sdr=${encodeURIComponent(sdrKey)}`);
+      const res = await sdrFetch(`/api/sdr/dashboard/vivo?sdr=${encodeURIComponent(sdrKey)}`);
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
       setLive(j);
@@ -544,7 +550,7 @@ function ListsView({ A, sdrKey, clients, client, setClient, ed, data, loading }:
     if (!Object.keys(newCos).length) { setLiveCts(null); return; }
     let alive = true;
     setLiveCtsLoading(true);
-    fetch("/api/sdr/dashboard/vivo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdr: sdrKey, companies: newCos }) })
+    sdrFetch("/api/sdr/dashboard/vivo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdr: sdrKey, companies: newCos }) })
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); if (alive) setLiveCts(j); })
       .catch((e) => { if (alive) setLiveCts({ at: new Date().toISOString(), contacts: [], errors: { "": (e as Error).message } }); })
       .finally(() => { if (alive) setLiveCtsLoading(false); });
@@ -1019,7 +1025,7 @@ function loadOpts(id: string, sub: string | null): Promise<StatusOpts> {
   const k = `${id}|${sub ?? ""}`;
   if (!optsCache.has(k)) {
     const qs = new URLSearchParams({ client_id: id, ...(sub ? { sub } : {}) });
-    optsCache.set(k, fetch(`/api/sdr/dashboard/status?${qs}`).then(async (r) => {
+    optsCache.set(k, sdrFetch(`/api/sdr/dashboard/status?${qs}`).then(async (r) => {
       const j = await r.json();
       if (!r.ok) { optsCache.delete(k); throw new Error(j.error || `Error ${r.status}`); }
       return j as StatusOpts;
@@ -1062,7 +1068,7 @@ function FacturarBox({ m, ed }: { m: SdrMeeting; ed: Editing }) {
   const toggle = async (value: boolean) => {
     setBusy(true); setErr(null);
     try {
-      const res = await fetch("/api/sdr/dashboard/facturar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: m.id, value }) });
+      const res = await sdrFetch("/api/sdr/dashboard/facturar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: m.id, value }) });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
       ed.onFc(m.id!, value);
@@ -1088,7 +1094,7 @@ function ComisionableEditors() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    fetch("/api/sdr/dashboard/comisionables-editores").then(async (r) => {
+    sdrFetch("/api/sdr/dashboard/comisionables-editores").then(async (r) => {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setData(j);
@@ -1097,7 +1103,7 @@ function ComisionableEditors() {
   const save = async (emails: string[]) => {
     setBusy(true); setErr(null);
     try {
-      const r = await fetch("/api/sdr/dashboard/comisionables-editores", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ emails }) });
+      const r = await sdrFetch("/api/sdr/dashboard/comisionables-editores", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ emails }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setData(j); setAdd("");
@@ -1152,7 +1158,7 @@ function BillingView({ today }: { today: string }) {
   const [onlyMarked, setOnlyMarked] = useState(true);
   useEffect(() => {
     setRows(null); setErr(null);
-    fetch(`/api/sdr/dashboard/facturacion?month=${month}`).then(async (r) => {
+    sdrFetch(`/api/sdr/dashboard/facturacion?month=${month}`).then(async (r) => {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setRows(j.rows); setReady(j.ready);
@@ -1258,7 +1264,7 @@ function StatusCell({ type, rec, ed }: { type: "company" | "contact"; rec: { c: 
     if (!value) return;
     setBusy(true); setMsg(null);
     try {
-      const res = await fetch("/api/sdr/dashboard/status", {
+      const res = await sdrFetch("/api/sdr/dashboard/status", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ client_id: acct.id, sub: acct.sub, type, hs: rec.hs, value, prev: rec.st }),
       });
@@ -1434,7 +1440,7 @@ function useIcpFits(rows: SdrContact[], accts: SdrSlice["accts"]) {
     if (!Object.keys(items).length) return;
     let alive = true;
     setLoading(true);
-    fetch("/api/sdr/dashboard/icp-fit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) })
+    sdrFetch("/api/sdr/dashboard/icp-fit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) })
       .then((r) => r.json())
       .then((j: { fits?: Record<string, Record<string, { fit: number; why: string }>> }) => {
         for (const [id, ts] of Object.entries(items)) for (const t of ts) icpFitCache.set(`${id}|${t}`, j.fits?.[id]?.[t] ?? null);
@@ -1458,18 +1464,59 @@ function FitBadge({ f, loading }: { f: IcpFit | undefined; loading: boolean }) {
   return <span title={`${lbl}: ${f.why}`} className={`inline-block text-xs font-medium px-1.5 py-0.5 rounded whitespace-nowrap ${cls}`}>{f.fit}% · {lbl}</span>;
 }
 
+// ── Reuniones previas del contacto (16-dic-2026, pedido de BullsEye / Robin) ──
+// Las reuniones ya no quedan en HubSpot: se leen de la planilla de reuniones
+// (POST /api/sdr/dashboard/reuniones-previas), con cualquier cliente, por nombre.
+type PrevMeeting = { clientId: string | null; client: string; emp: string; d: string | null; ag: string | null; st: string; opp: boolean; sdr: string | null };
+const prevCache = new Map<string, PrevMeeting[]>(); // nombre → reuniones ([] = ninguna)
+function usePrevMeetings(names: string[]) {
+  const [ver, setVer] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const key = names.join("|");
+  useEffect(() => {
+    const todo = Array.from(new Set(names.filter((n) => n && !prevCache.has(n))));
+    if (!todo.length) return;
+    let alive = true;
+    setLoading(true);
+    sdrFetch("/api/sdr/dashboard/reuniones-previas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names: todo }) })
+      .then((r) => r.json())
+      .then((j: { prev?: Record<string, PrevMeeting[]> }) => { if (j.prev) for (const n of todo) prevCache.set(n, j.prev[n] ?? []); })
+      .catch(() => { /* sin dato: no se marca */ })
+      .finally(() => { if (alive) { setLoading(false); setVer((v) => v + 1); } });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const get = useCallback((n: string) => prevCache.get(n), [ver]);
+  return { get, loading };
+}
+function PrevBadge({ list, clientId, loading, compact }: { list: PrevMeeting[] | undefined; clientId?: string; loading?: boolean; compact?: boolean }) {
+  if (list === undefined) return compact ? null : loading ? <IconLoader2 size={14} className="animate-spin text-ink-subtle" /> : <span className="text-ink-subtle">—</span>;
+  if (!list.length) return compact ? null : <span className="text-ink-subtle">No</span>;
+  const last = list[0];
+  const other = list.some((m) => m.clientId !== clientId);
+  const title = ["Reuniones en la planilla (por nombre; revisa la empresa por si es un homónimo):",
+    ...list.map((m) => `• ${m.client} · ${m.emp} · ${m.d ? fmtDay(m.d) : "sin fecha"} · ${m.st}${m.opp ? " · con oportunidad" : ""}${m.sdr ? ` · ${m.sdr}` : ""}`)].join("\n");
+  return (
+    <span title={title} className={`inline-block text-[11px] font-medium px-1.5 py-0.5 rounded whitespace-nowrap ${other ? "bg-warning-bg text-warning-fg" : "bg-brand/10 text-brand"}`}>
+      📅 {last.clientId === clientId ? "Este cliente" : last.client} · {last.d ? fmtDay(last.d) : "sin fecha"} · {last.st}{list.length > 1 ? ` (+${list.length - 1})` : ""}
+    </span>
+  );
+}
+
 function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClient: boolean; ed: Editing }) {
   const [status, setStatus] = useState("");
   const [ficha, setFicha] = useState<SdrContact | null>(null);
   const [q, setQ] = useState("");
   const [sort, toggle] = useSort({ k: "con", dir: 1 });
   const fits = useIcpFits(rows, ed.accts);
+  const prev = usePrevMeetings(useMemo(() => rows.map((r) => r.n), [rows]));
   const list = useMemo(() => {
     const nq = norm(q.trim());
     const f = rows.filter((r) => (!status || r.st === status) && (!nq || norm(`${r.n} ${r.cargo} ${r.con}`).includes(nq)));
     const getFit = fits.get;
-    return sortRows(f, sort, (r, k) => k === "fit" ? (getFit(r)?.fit ?? -1) : (r as unknown as Record<string, string>)[k] ?? "");
-  }, [rows, status, q, sort, fits.get]);
+    const getPrev = prev.get;
+    return sortRows(f, sort, (r, k) => k === "fit" ? (getFit(r)?.fit ?? -1) : k === "prev" ? (getPrev(r.n)?.[0]?.d ?? "") : (r as unknown as Record<string, string>)[k] ?? "");
+  }, [rows, status, q, sort, fits.get, prev.get]);
   const th = (k: string, l: string) => <Th onClick={() => toggle(k)} active={sort.k === k} dir={sort.dir}>{l}</Th>;
   const yn = (v: 0 | 1 | undefined) => (v === undefined ? <span className="text-ink-subtle">—</span> : v ? "Sí" : <span className="text-danger-fg">No</span>);
   return (
@@ -1482,7 +1529,7 @@ function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClien
       <div className="overflow-auto max-h-[560px] border rounded-lg">
         <table className="w-full text-sm">
           <thead className="text-xs text-ink-muted bg-white sticky top-0 shadow-[0_1px_0_rgba(0,0,0,0.06)]">
-            <tr>{th("n", "Contacto")}{th("cargo", "Cargo")}{th("fit", "Calce ICP")}{th("con", "Empresa")}{showClient && th("c", "Cliente")}{th("st", "Status")}{th("next", "Próx. actividad")}<Th>Teléfono</Th><Th>Correo</Th><Th>LinkedIn</Th></tr>
+            <tr>{th("n", "Contacto")}{th("cargo", "Cargo")}{th("fit", "Calce ICP")}{th("con", "Empresa")}{showClient && th("c", "Cliente")}{th("st", "Status")}{th("prev", "Reunión previa")}{th("next", "Próx. actividad")}<Th>Teléfono</Th><Th>Correo</Th><Th>LinkedIn</Th></tr>
           </thead>
           <tbody>
             {list.slice(0, MAX_ROWS).map((r) => (
@@ -1495,11 +1542,12 @@ function ContactsTable({ rows, showClient, ed }: { rows: SdrContact[]; showClien
                 <td className="px-3 py-2">{r.con ? <HsName name={r.con} hs={r.co.split(":").pop()} client={r.c} type="company" ed={ed} /> : "—"}</td>
                 {showClient && <td className="px-3 py-2">{r.c}</td>}
                 <td className="px-3 py-2"><StatusCell type="contact" rec={r} ed={ed} /></td>
+                <td className="px-3 py-2"><PrevBadge list={prev.get(r.n)} clientId={ed.accts[r.c]?.id} loading={prev.loading} /></td>
                 <td className="px-3 py-2 whitespace-nowrap">{fmtDay(r.next)}</td>
                 <td className="px-3 py-2">{yn(r.ph)}</td><td className="px-3 py-2">{yn(r.ml)}</td><td className="px-3 py-2">{yn(r.lk)}</td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={10} className="px-3 py-4 text-ink-muted">Sin contactos con estos filtros.</td></tr>}
+            {!list.length && <tr><td colSpan={11} className="px-3 py-4 text-ink-muted">Sin contactos con estos filtros.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -1530,7 +1578,7 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
   const loadTasks = useCallback(async () => {
     setTLoading(true); setTErr(null);
     try {
-      const r = await fetch(`/api/sdr/dashboard/dia?sdr=${encodeURIComponent(slice.key)}`);
+      const r = await sdrFetch(`/api/sdr/dashboard/dia?sdr=${encodeURIComponent(slice.key)}`);
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setTasks(j);
@@ -1539,7 +1587,7 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
   useEffect(() => { loadTasks(); }, [loadTasks]);
 
   const post = async (payload: Record<string, unknown>) => {
-    const r = await fetch("/api/sdr/dashboard/dia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdr: slice.key, ...payload }) });
+    const r = await sdrFetch("/api/sdr/dashboard/dia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdr: slice.key, ...payload }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
     return j;
@@ -1582,6 +1630,7 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
     return out.slice(0, MAX_CALLS);
   }, [A, today]);
   const chosen = callList.filter((x) => !unsel.has(x.k.id));
+  const prevDay = usePrevMeetings(useMemo(() => callList.map((x) => x.k.n), [callList]));
   const dialAll = async () => {
     const by = new Map<string, { client: string; hs: string; contacts: string[] }>();
     for (const { k } of chosen) {
@@ -1685,7 +1734,7 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
             <li key={k.id} className="py-2 flex items-center gap-3 text-sm">
               {ed.can && myself && <input type="checkbox" checked={!unsel.has(k.id)} aria-label={`Llamar a ${k.n}`} onChange={() => setUnsel((s) => { const n = new Set(s); if (n.has(k.id)) n.delete(k.id); else n.add(k.id); return n; })} />}
               <div className="min-w-0 flex-1">
-                <div className="font-medium">{k.n} <span className="font-normal text-ink-muted">· {k.cargo || "sin cargo"}</span></div>
+                <div className="font-medium">{k.n} <span className="font-normal text-ink-muted">· {k.cargo || "sin cargo"}</span> <PrevBadge list={prevDay.get(k.n)} clientId={ed.accts[k.c]?.id} compact /></div>
                 <div className="text-xs text-ink-muted">{k.con} · {k.c} · {why}</div>
               </div>
               {ed.can && myself && ed.accts[k.c] && (

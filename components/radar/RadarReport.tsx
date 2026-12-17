@@ -70,6 +70,7 @@ export default function RadarReport({
   clientId,
   allowedParts,
   reactOverrides,
+  showcase,
 }: {
   dataset: RadarDataset;
   config: RadarConfig;
@@ -80,6 +81,7 @@ export default function RadarReport({
   clientId?: string | null;            // vista interna: cliente para la wishlist, el ICP y el feedback
   allowedParts?: string[];             // solo estas vistas (slugs); sin él, todas las de la audiencia (ACTI: vistas del plan)
   reactOverrides?: Record<string, React.ReactNode>; // reemplaza secciones React por id (ACTI: links a sus módulos)
+  showcase?: boolean;                  // Modo Demo: datos de ejemplo para mostrar (sin aviso de beta; Feedback abre en el resumen)
 }) {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   // Filtro SDR quitado de la barra (pedido de BullsEye); queda vacío
@@ -154,7 +156,7 @@ export default function RadarReport({
   const pi = parts.includes(view) ? view : parts[0];
   const [, pt, allItems] = PARTS[pi];
   // Vista Feedback: solo las secciones del botón elegido
-  const [fbTab, setFbTab] = useState<"form" | "resumen">("form");
+  const [fbTab, setFbTab] = useState<"form" | "resumen">(showcase ? "resumen" : "form");
   const isFeedback = PART_SLUGS[pi] === "feedback-manual";
   const items = useMemo(() => (isFeedback ? allItems.filter(([, id]) => FEEDBACK_TABS.find((t) => t.key === fbTab)!.ids.includes(id)) : allItems), [allItems, isFeedback, fbTab]);
   const pos = parts.indexOf(pi);
@@ -345,7 +347,9 @@ export default function RadarReport({
             </p>
           </div>
           <div className="ra-actions">
-            {dataset.source === "demo" ? (
+            {showcase ? (
+              <span className="ra-sync">Datos de ejemplo</span>
+            ) : dataset.source === "demo" ? (
               <span className="ra-demo">Datos demo</span>
             ) : dataset.syncedAt ? (
               <span className="ra-sync" title="Última sincronización con HubSpot">
@@ -414,7 +418,7 @@ export default function RadarReport({
               onChange={(e) => e.target.value && setDateValue(e.target.value)} />
           )}
         </div>
-        {pi === 0 && dataset.source === "demo" && (
+        {pi === 0 && dataset.source === "demo" && !showcase && (
           <div className="simnote">
             <IconAlertTriangle size={16} style={{ flex: "none", marginTop: 1 }} />
             <span><b>Beta con datos simulados.</b> Sirven para validar métricas, lógica y formato antes de conectar HubSpot. No presentar estas cifras a clientes.</span>

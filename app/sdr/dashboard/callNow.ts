@@ -3,11 +3,13 @@
 // Edge; ver https://www.withallo.com/help/features/browser-phone-links). El
 // número se pide al servidor al hacer clic (solo para quien puede trabajar la
 // empresa) y no se muestra en la pantalla. Allo registra la llamada.
+import { sdrFetch } from "@/lib/demoMode/sdrFetch";
+
 export const ALLO_LINKS_HELP = "https://www.withallo.com/help/features/browser-phone-links";
 
 export async function callNow(o: { clientId: string; sub: string | null; companyHs: string; contactHs: string }): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const r = await fetch("/api/sdr/dashboard/ficha", {
+    const r = await sdrFetch("/api/sdr/dashboard/ficha", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ client_id: o.clientId, sub: o.sub, hs: o.companyHs, action: "channels", contact: o.contactHs }),
     });

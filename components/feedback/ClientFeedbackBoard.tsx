@@ -7,12 +7,13 @@ import {
 } from "@tabler/icons-react";
 import MeetingShots from "@/components/feedback/MeetingShots";
 
-type ClientData = {
+export type ClientData = {
   id: string;
   name: string;
   logo_url: string | null;
 };
 
+export type FeedbackMeeting = Meeting;
 type Meeting = {
   id: string;
   empresa: string;
@@ -143,8 +144,8 @@ function ShotsToggle({ token }: { token: string }) {
   );
 }
 
-function FeedbackModal({ meeting, salesManagers, onClose, onSaved }: {
-  meeting: Meeting; salesManagers: string[]; onClose: () => void; onSaved: () => void;
+function FeedbackModal({ meeting, salesManagers, onClose, onSaved, demo = false }: {
+  meeting: Meeting; salesManagers: string[]; onClose: () => void; onSaved: () => void; demo?: boolean;
 }) {
   const [form, setForm] = useState<FormState>({ ...EMPTY_FORM });
   const [submitting, setSubmitting] = useState(false);
@@ -163,6 +164,11 @@ function FeedbackModal({ meeting, salesManagers, onClose, onSaved }: {
     if (!form.propuesta_comercial) { setError("Por favor indica el siguiente paso"); return; }
     setSubmitting(true);
     setError("");
+    // Modo Demo: se muestra el envío sin guardar nada
+    if (demo) {
+      setTimeout(() => { setSubmitting(false); setSubmitted(true); setTimeout(() => { onSaved(); onClose(); }, 1800); }, 500);
+      return;
+    }
     const res = await fetch(`/api/encuesta/${meeting.feedback_token}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form),
     });
@@ -284,7 +290,7 @@ function FeedbackModal({ meeting, salesManagers, onClose, onSaved }: {
                 placeholder="Puntos de dolor, contexto relevante, próximos pasos acordados…" rows={3}
                 className="mt-3 w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#62E0D8] resize-none" />
               {/* Pantallazos con comentarios de la reunión (WhatsApp, correo…) */}
-              <div className="mt-3"><MeetingShots mode={{ kind: "token", token: meeting.feedback_token }} /></div>
+              {!demo && <div className="mt-3"><MeetingShots mode={{ kind: "token", token: meeting.feedback_token }} /></div>}
             </div>
 
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
@@ -342,7 +348,10 @@ function FeedbackModal({ meeting, salesManagers, onClose, onSaved }: {
 // Feedback de reuniones del cliente: página pública por link
 // (/feedback-cliente/[token]) y, en modo embedded, dentro del portal
 // (Pulso ABM → Feedback manual). Mismo formulario y misma tabla.
-export default function ClientFeedbackBoard({ token, embedded = false }: { token: string; embedded?: boolean }) {
+// demo (Modo Demo): reuniones de ejemplo, sin consultar ni guardar nada
+export default function ClientFeedbackBoard({ token, embedded = false, demo }: {
+  token: string; embedded?: boolean; demo?: { client: ClientData; meetings: Meeting[]; salesManagers: string[] };
+}) {
   const [client, setClient] = useState<ClientData | null>(null);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [loading, setLoading] = useState(true);
@@ -354,6 +363,13 @@ export default function ClientFeedbackBoard({ token, embedded = false }: { token
   const [peithoEnabled, setPeithoEnabled] = useState(false);
 
   useEffect(() => {
+    if (demo) {
+      setClient(demo.client);
+      setMeetings(demo.meetings);
+      setSalesManagers(demo.salesManagers);
+      setLoading(false);
+      return;
+    }
     fetch(`/api/feedback-cliente/${token}`)
       .then(r => r.ok ? r.json() : null)
       .then(data => {
@@ -369,6 +385,7 @@ export default function ClientFeedbackBoard({ token, embedded = false }: { token
             .catch(() => {});
         }
       });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
   if (loading) {
@@ -529,7 +546,7 @@ export default function ClientFeedbackBoard({ token, embedded = false }: { token
                     <IconCheck size={12} /> Completado
                   </span>
                 </div>
-                <ShotsToggle token={m.feedback_token} />
+                {!demo && <ShotsToggle token={m.feedback_token} />}
                 </div>
               ))}
             </div>
@@ -562,7 +579,7 @@ export default function ClientFeedbackBoard({ token, embedded = false }: { token
                     Peitho
                   </span>
                 </div>
-                <ShotsToggle token={m.feedback_token} />
+                {!demo && <ShotsToggle token={m.feedback_token} />}
                 </div>
               ))}
             </div>
@@ -583,6 +600,7 @@ export default function ClientFeedbackBoard({ token, embedded = false }: { token
         <FeedbackModal
           meeting={activeMeeting}
           salesManagers={salesManagers}
+          demo={!!demo}
           onClose={() => setActiveMeeting(null)}
           onSaved={() => {
             setMeetings(prev => prev.map(m =>

@@ -5,10 +5,11 @@
 // de notas, WhatsApp, LinkedIn, correos y seguimientos (lib/dashboardSdr/ficha.ts).
 import { useCallback, useEffect, useState } from "react";
 import { IconArrowLeft, IconCalendarPlus, IconCopy, IconBrandLinkedin, IconChevronRight, IconBrandWhatsapp, IconCalendarEvent, IconCheck, IconChecklist, IconExternalLink, IconLoader2, IconMail, IconNote, IconPhone, IconRefresh, IconX } from "@tabler/icons-react";
-import type { ContactDetail, Ficha, FichaContact, FichaItem, FichaKind } from "@/lib/dashboardSdr/ficha";
+import type { CompanyMeeting, ContactDetail, Ficha, FichaContact, FichaItem, FichaKind } from "@/lib/dashboardSdr/ficha";
 import Composer from "./Composer";
 import { PHONE_STATUSES, type PhoneStatus } from "@/lib/dashboardSdr/phoneStatus";
 import { ALLO_LINKS_HELP, callNow } from "./callNow";
+import { sdrFetch } from "@/lib/demoMode/sdrFetch";
 
 type Acct = { id: string; sub: string | null; edit: boolean; portal?: number };
 type Rec = { c: string; hs: string; n: string };
@@ -72,7 +73,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
     setLoading(true); setErr(null);
     try {
       const qs = new URLSearchParams({ client_id: acct.id, hs: rec.hs, ...(acct.sub ? { sub: acct.sub } : {}) });
-      const r = await fetch(`/api/sdr/dashboard/ficha?${qs}`);
+      const r = await sdrFetch(`/api/sdr/dashboard/ficha?${qs}`);
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setData(j);
@@ -89,7 +90,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
     if (!acct) return false;
     setSaving(true); setMsg(null);
     try {
-      const r = await fetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, ...payload }) });
+      const r = await sdrFetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, ...payload }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       const parts = ["Guardado en HubSpot."];
@@ -107,7 +108,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
     if (!acct || !ids.length) return;
     setDialing(true); setDialMsg(null);
     try {
-      const r = await fetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, action: "dial", contacts: ids }) });
+      const r = await sdrFetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, action: "dial", contacts: ids }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       const sk = (j.skipped ?? []) as { n: string; why: string }[];
@@ -127,7 +128,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
     if (!focus || !acct) return;
     let alive = true;
     const qs = new URLSearchParams({ client_id: acct.id, hs: rec.hs, details: focus.hs, ...(acct.sub ? { sub: acct.sub } : {}) });
-    fetch(`/api/sdr/dashboard/ficha?${qs}`)
+    sdrFetch(`/api/sdr/dashboard/ficha?${qs}`)
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); if (alive) { setDetails(j.details ?? []); setCanEditPhones(!!j.canEdit); } })
       .catch((e) => { if (alive) setDetErr((e as Error).message); });
     return () => { alive = false; };
@@ -137,7 +138,7 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
     if (!acct || !focus || !d.e164) return;
     setValMsg(null);
     try {
-      const r = await fetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, action: "validate_phone", contact: focus.hs, number: d.e164, status }) });
+      const r = await sdrFetch("/api/sdr/dashboard/ficha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: acct.id, sub: acct.sub, hs: rec.hs, action: "validate_phone", contact: focus.hs, number: d.e164, status }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
       setDetails((ds) => ds ? ds.map((x) => (x.e164 === d.e164 ? { ...x, validation: j.validation } : x)) : ds);
@@ -218,6 +219,9 @@ export default function FichaDrawer({ rec, acct, canWrite, onClose, renderStatus
                       ))}
                     </dl>
                   </section>
+
+                  {/* Reuniones con esta empresa (planilla de reuniones, cualquier cliente) */}
+                  <CompanyMeetings list={data.meetings ?? []} />
 
                   {/* Contactos asociados (plegable) */}
                   <details className="card group">
@@ -472,6 +476,42 @@ function ContactCard({ c, hasIcp, probBase, status, onDial, onCall, dialing, dia
         )}
         {!!other.length && <p className="text-xs text-ink-muted mt-1">Ya tuvo una reunión agendada por BullsEye para otro cliente: tenlo en cuenta al contactarlo (no compartas datos de ese otro cliente).</p>}
       </div>
+    </section>
+  );
+}
+
+// Reuniones que ya tuvo la empresa (o sus contactos) con cualquier cliente, según la planilla de reuniones
+const MT_ST: Record<string, string> = { Reprogramada: "Reagendar" };
+function CompanyMeetings({ list }: { list: CompanyMeeting[] }) {
+  const other = list.filter((m) => !m.same).length;
+  return (
+    <section className="card space-y-2">
+      <h3 className="text-sm font-semibold flex items-center gap-1.5">
+        <IconCalendarEvent size={15} /> Reuniones con esta empresa
+        <span className="text-xs font-normal text-ink-muted">{list.length ? ` · ${list.length}${other ? ` · ${other} con otro cliente` : ""}` : ""}</span>
+      </h3>
+      {!list.length ? <p className="text-sm text-ink-muted">No aparece en la planilla de reuniones con ningún cliente.</p> : (
+        <>
+          {other > 0 && <p className="text-xs rounded-lg px-2.5 py-1.5 bg-warning-bg text-warning-fg">Esta empresa ya tuvo reuniones con otro cliente de BullsEye: revisa antes de gestionar a la misma persona.</p>}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead><tr className="text-left text-ink-muted"><th className="py-1 pr-2 font-medium">Fecha</th><th className="py-1 pr-2 font-medium">Cliente</th><th className="py-1 pr-2 font-medium">Contacto</th><th className="py-1 pr-2 font-medium">Estado</th><th className="py-1 pr-2 font-medium">Oport.</th><th className="py-1 font-medium">SDR</th></tr></thead>
+              <tbody>
+                {list.map((m, i) => (
+                  <tr key={i} className="border-t border-black/5 align-top">
+                    <td className="py-1 pr-2 whitespace-nowrap">{fmtDay(m.d)}</td>
+                    <td className={`py-1 pr-2 ${m.same ? "" : "text-warning-fg font-medium"}`}>{m.same ? "Este cliente" : m.client}</td>
+                    <td className="py-1 pr-2">{m.ct || "—"}{m.byContact && <span className="block text-[11px] text-ink-muted">registrada con {m.emp}</span>}</td>
+                    <td className="py-1 pr-2">{MT_ST[m.st] ?? m.st}</td>
+                    <td className="py-1 pr-2">{m.opp ? "Sí" : "—"}</td>
+                    <td className="py-1">{m.sdr || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </section>
   );
 }

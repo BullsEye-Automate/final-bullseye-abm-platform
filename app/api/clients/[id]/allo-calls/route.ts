@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { resolveRange, isValidRangeKey, type RangeKey } from "@/lib/dashboardRanges";
 import { listAlloNumbers, searchAlloCalls, listAlloTags, fetchAlloConnectedCallIds, resolveConnected, type AlloUserRef } from "@/lib/allo";
 import { searchHSContactsByPhones } from "@/lib/hubspot";
-import { CHILE_UTC_OFFSET_HOURS } from "@/lib/timezone";
+import { chileDayKey } from "@/lib/timezone";
 
 export const dynamic = "force-dynamic";
 // Ahora también pide, en paralelo, las llamadas "conectadas" (etapa
@@ -19,13 +19,12 @@ function toDateParam(d: Date): string {
 
 // call.date de Allo es un timestamp ISO completo en UTC, no "YYYY-MM-DD".
 // Los rangos de fecha representan días calendario del negocio, que opera
-// en horario de Chile (UTC-4, sin horario de verano desde 2019) — no UTC.
+// en horario de Chile (America/Santiago, con horario de verano) — no UTC.
 // Sin este ajuste, llamadas hechas entre las 20:00 y medianoche hora Chile
 // caen, en UTC, dentro del día calendario siguiente, quedando en el día
 // equivocado (ver /api/analisis/sdr/route.ts para el detalle).
 function callDateKey(isoDate: string): string {
-  const shifted = new Date(new Date(isoDate).getTime() + CHILE_UTC_OFFSET_HOURS * 3600000);
-  return shifted.toISOString().slice(0, 10);
+  return chileDayKey(isoDate);
 }
 
 export async function GET(req: NextRequest, { params }: Params) {

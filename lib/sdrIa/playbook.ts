@@ -53,10 +53,10 @@ export type PlaybookVersion = {
 // propuesta en una frase y confirma el área según el cargo del prospecto.
 export const FIRST_MESSAGE = "¿Aló? ¿Hablo con {{nombre}}?";
 export const OPENING_TEMPLATE =
-  "Hola {{nombre}}, gracias por contestar. Mira, muy cortito. Te llamo desde una empresa que se llama {cliente}, donde básicamente <propuesta de valor en una o dos frases>. Y según entiendo, tú estás a cargo de <área según el cargo> en tu empresa, ¿cierto?";
+  "Hola {{nombre}}, gracias por contestar. Mira, muy cortito, te llamo desde una empresa que se llama {cliente}, donde básicamente <propuesta de valor en una frase, unida con comas>. Y según entiendo, tú estás a cargo de <área según el cargo> en tu empresa, ¿cierto?";
 // Ejemplo real aprobado (Simplex), para que la IA imite el tono y el largo
 const OPENING_EXAMPLE =
-  "Hola {{nombre}}, gracias por contestar. Mira, muy cortito. Te llamo desde una empresa que se llama Simplex, donde básicamente ayudamos a empresas B2C que usan CRM y hacen muchas campañas a convertir más. Usando inteligencia artificial para crear las piezas y los contenidos personalizados. Y según entiendo, tú estás a cargo de marketing digital en tu empresa, ¿cierto?";
+  "Hola {{nombre}}, gracias por contestar. Mira, muy cortito, te llamo desde una empresa que se llama Simplex, donde básicamente ayudamos a empresas B2C que usan CRM y hacen muchas campañas a convertir más, usando inteligencia artificial para crear las piezas y los contenidos personalizados. Y según entiendo, tú estás a cargo de marketing digital en tu empresa, ¿cierto?";
 // Variables que recibe el agente en cada llamada (y sus valores por defecto en
 // ElevenLabs, para que una conversación sin ellas no falle)
 export const DYNAMIC_VARIABLE_DEFAULTS = { nombre: "Cote", empresa: "tu empresa", cargo: "sin cargo conocido" };
@@ -70,6 +70,8 @@ export const FIXED_RULES = `
 
 ## La puntuación es tu entonación (la voz lee lo que escribes)
 - Un punto es una respiración: dos frases cortas antes que una muy larga. Máximo unas 20 palabras por frase. Dentro de una idea, une con comas: no cortes cada tres palabras.
+- Cada punto es una pausa, así que prefiere comas: une la reacción con la pregunta ("Ya, perfecto, ¿y qué CRM usan?", "Ah, HubSpot, buena base, ¿y cuántas campañas lanzan por semana?"). Como mucho dos puntos por respuesta.
+- Si en la apertura ya confirmó su rol, no vuelvas a preguntarlo ni lo menciones: pasa directo a la siguiente pregunta.
 - Habla con soltura y ritmo ágil, sin pausas de más. "..." casi nunca: solo si de verdad dudarías, como mucho una vez en toda la llamada.
 - Nunca tres o más cosas seguidas separadas por comas: suena a folleto. Si son varias, nombra una o dos, o sepáralas en frases.
 - Sin signos de exclamación: en una llamada en frío suenan a entusiasmo falso.

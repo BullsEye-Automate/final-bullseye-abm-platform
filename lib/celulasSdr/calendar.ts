@@ -5,6 +5,8 @@
 // con BullsEye: se parte solo con los de Chile). Solo se listan los
 // feriados que caen en día de semana — los de sábado/domingo no cambian el
 // conteo. Agregar acá los del año siguiente cuando se publiquen.
+import { chileDayKey } from "@/lib/timezone";
+
 const CHILE_HOLIDAYS = new Set<string>([
   // 2025
   "2025-01-01", "2025-04-18", "2025-05-01", "2025-05-21", "2025-06-20",
@@ -100,7 +102,8 @@ export function weekShort(mon: string): string {
   const a = parseDay(mon);
   return `${a.getUTCDate()}/${a.getUTCMonth() + 1}`;
 }
-// "Hoy" en Chile (UTC-4), independiente de la zona del servidor/navegador.
+// "Hoy" en Chile (America/Santiago, con horario de verano), independiente
+// de la zona del servidor/navegador.
 export function chileToday(now = new Date()): string {
-  return dayKey(new Date(now.getTime() - 4 * 3600000));
+  return chileDayKey(now);
 }

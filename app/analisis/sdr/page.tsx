@@ -28,6 +28,9 @@ import MapaCalorHorarios, { type CeldaHeatmap } from "./components/MapaCalorHora
 import AlertasNumeros from "./components/AlertasNumeros";
 import MailRecipientsEditor from "@/components/MailRecipientsEditor";
 import EnviarReporteSdr from "./components/EnviarReporteSdr";
+// Modo Demo: las APIs de esta página se responden con 5 SDR simulados
+// (lib/demoMode/analisisSdr.ts vía sdrFetch); fuera del Demo es fetch normal.
+import { sdrFetch } from "@/lib/demoMode/sdrFetch";
 
 type SdrRoster = { sdr_id: string; sdr_nombre: string };
 type PaisRoster = { pais_key: string; pais_nombre: string };
@@ -143,7 +146,7 @@ function RefreshButton({ onClick, loading }: { onClick: () => void; loading: boo
 }
 
 export default function AnalisisSdr() {
-  const { currentClient } = useClient();
+  const { currentClient, demoMode } = useClient();
 
   const [graficoRangeKey, setGraficoRangeKey] = useState<GraficoRangeKey>("this_month");
   const [graficoCustomFrom, setGraficoCustomFrom] = useState<string>("");
@@ -286,7 +289,7 @@ export default function AnalisisSdr() {
     if (cached) return cached;
 
     const promise = runQueued(async () => {
-      const response = await fetch(url);
+      const response = await sdrFetch(url);
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         throw new Error(body?.error || "Error al cargar datos");
@@ -310,7 +313,7 @@ export default function AnalisisSdr() {
   const meetingsSyncPromiseRef = useRef<Promise<{ error?: string; synced?: number }> | null>(null);
   function syncMeetingsOnce(): Promise<{ error?: string; synced?: number }> {
     if (meetingsSyncPromiseRef.current) return meetingsSyncPromiseRef.current;
-    const promise = fetch("/api/meetings/sync").then((r) => r.json());
+    const promise = sdrFetch("/api/meetings/sync").then((r) => r.json());
     meetingsSyncPromiseRef.current = promise;
     promise.finally(() => {
       if (meetingsSyncPromiseRef.current === promise) meetingsSyncPromiseRef.current = null;
@@ -392,7 +395,7 @@ export default function AnalisisSdr() {
         }),
       });
 
-      const response = await fetch(`/api/analisis/actividades-hubspot?${searchParams}`);
+      const response = await sdrFetch(`/api/analisis/actividades-hubspot?${searchParams}`);
       if (requestId !== actividadesHubspotRequestId.current) return; // respuesta obsoleta
 
       if (!response.ok) {
@@ -426,7 +429,7 @@ export default function AnalisisSdr() {
         }),
       });
 
-      const response = await fetch(`/api/analisis/paises?${searchParams}`);
+      const response = await sdrFetch(`/api/analisis/paises?${searchParams}`);
       if (requestId !== paisRequestId.current) return; // respuesta obsoleta
 
       if (!response.ok) {
@@ -463,7 +466,7 @@ export default function AnalisisSdr() {
         }),
       });
 
-      const response = await fetch(`/api/analisis/scores?${searchParams}`);
+      const response = await sdrFetch(`/api/analisis/scores?${searchParams}`);
       if (requestId !== scoresRequestId.current) return; // respuesta obsoleta
 
       if (!response.ok) {
@@ -499,7 +502,7 @@ export default function AnalisisSdr() {
         }),
       });
 
-      const response = await fetch(`/api/analisis/origenes?${searchParams}`);
+      const response = await sdrFetch(`/api/analisis/origenes?${searchParams}`);
       if (requestId !== origenesRequestId.current) return; // respuesta obsoleta
 
       if (!response.ok) {
@@ -535,7 +538,7 @@ export default function AnalisisSdr() {
         }),
       });
 
-      const response = await fetch(`/api/analisis/salud-telefonica?${searchParams}`);
+      const response = await sdrFetch(`/api/analisis/salud-telefonica?${searchParams}`);
       if (requestId !== saludRequestId.current) return; // respuesta obsoleta
 
       if (!response.ok) {
@@ -571,7 +574,7 @@ export default function AnalisisSdr() {
         }),
       });
 
-      const response = await fetch(`/api/analisis/horarios?${searchParams}`);
+      const response = await sdrFetch(`/api/analisis/horarios?${searchParams}`);
       if (requestId !== horariosRequestId.current) return; // respuesta obsoleta
 
       if (!response.ok) {
@@ -686,7 +689,7 @@ export default function AnalisisSdr() {
   useEffect(() => {
     loadActividadesHubspot();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tablaRangeKey, tablaCustomFrom, tablaCustomTo]);
+  }, [tablaRangeKey, tablaCustomFrom, tablaCustomTo, demoMode]);
 
   useEffect(() => {
     if (currentClient?.id) {
@@ -776,10 +779,11 @@ export default function AnalisisSdr() {
         </div>
       </header>
 
-      {/* Sección Alertas de Números (semáforo proactivo por número de Allo) */}
-      <AlertasNumeros />
+      {/* Sección Alertas de Números (semáforo proactivo por número de Allo) — no va en el Modo Demo */}
+      {!demoMode && <AlertasNumeros demo={demoMode} />}
 
-      {/* Sección Gráfico */}
+      {/* Sección Gráfico — no va en el Modo Demo */}
+      {!demoMode && (
       <section className="card space-y-4">
         <div className="flex items-center justify-between gap-4 flex-wrap pb-3 border-b">
           <h2 className="font-semibold flex items-center gap-2">
@@ -874,6 +878,7 @@ export default function AnalisisSdr() {
           )
         )}
       </section>
+      )}
 
       {/* Sección Tabla */}
       <section className="card space-y-4">
@@ -974,6 +979,7 @@ export default function AnalisisSdr() {
               data={tablaData.sdrs_data}
               onOrigenClick={handleRankingOrigenClick}
               actividadesHubspot={actividadesHubspotData}
+              sinFuente={demoMode}
             />
           )
         )}
@@ -1255,7 +1261,8 @@ export default function AnalisisSdr() {
         {!origenesLoading && origenesData && <OrigenPieYDetalle reuniones={origenesData.reuniones} />}
       </section>
 
-      {/* Sección Salud Telefónica */}
+      {/* Sección Salud Telefónica — no va en el Modo Demo */}
+      {!demoMode && (
       <section className="card space-y-4">
         <div className="flex items-center justify-between gap-4 flex-wrap pb-3 border-b">
           <h2 className="font-semibold flex items-center gap-2">
@@ -1353,6 +1360,7 @@ export default function AnalisisSdr() {
           )
         )}
       </section>
+      )}
 
       {/* Sección Mejores Horarios para Conectar */}
       <section className="card space-y-4">
@@ -1397,6 +1405,8 @@ export default function AnalisisSdr() {
             </div>
           )}
 
+          {/* En el Modo Demo el mapa es el agregado real de todos los clientes */}
+          {!demoMode && (
           <div className="flex items-center gap-2">
             <label className="text-xs text-ink-muted font-medium">Cliente</label>
             <ClienteMultiSelect
@@ -1405,6 +1415,7 @@ export default function AnalisisSdr() {
               onChange={setHorariosClienteFilter}
             />
           </div>
+          )}
 
           <div className="flex items-center gap-2">
             <label className="text-xs text-ink-muted font-medium">País</label>
@@ -1436,11 +1447,16 @@ export default function AnalisisSdr() {
         )}
 
         {!horariosLoading && horariosData && (
-          <MapaCalorHorarios heatmap={horariosData.heatmap} totalLlamadas={horariosData.total_llamadas} />
+          <MapaCalorHorarios
+            heatmap={horariosData.heatmap}
+            totalLlamadas={horariosData.total_llamadas}
+            escalaRelativa={demoMode}
+          />
         )}
       </section>
 
-      {/* Destinatarios del Reporte SDR diario por correo (lib/reporteSdr) */}
+      {/* Destinatarios del Reporte SDR diario por correo (lib/reporteSdr) — no va en el Modo Demo */}
+      {!demoMode && (
       <section className="card space-y-2">
         <h2 className="text-sm font-semibold">Reporte SDR por correo</h2>
         <p className="text-xs text-ink-muted">
@@ -1449,6 +1465,7 @@ export default function AnalisisSdr() {
         <MailRecipientsEditor reportKey="reporte_sdr" />
         <EnviarReporteSdr />
       </section>
+      )}
 
       {scoreModal && (
         <ModalScoreLlamadas
