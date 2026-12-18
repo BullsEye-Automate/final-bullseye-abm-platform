@@ -1,72 +1,86 @@
-// Contratos (BETA): carga inicial desde contratos_clientes_beta.json.
+// Contratos (BETA): carga desde el Excel de contratos (o un JSON / CSV).
 //
 // Uso (desde la raíz del repo):
-//   npx tsx scripts/contratos/cargar.ts <archivo.json>              → solo revisa el archivo (no escribe)
-//   npx tsx scripts/contratos/cargar.ts <archivo.json> --aplicar    → escribe y luego verifica la base
-//   npx tsx scripts/contratos/cargar.ts <archivo.json> --verificar  → solo verifica la base
+//   npx tsx scripts/contratos/cargar.ts <archivo.xlsx|.csv|.json>              → solo revisa (no escribe)
+//   npx tsx scripts/contratos/cargar.ts <archivo> --aplicar                    → escribe y verifica la base
+//   npx tsx scripts/contratos/cargar.ts <archivo> --verificar                  → solo verifica la base
+// Opciones: --hoja="Contratos" (Excel; por defecto la hoja «Contratos» o la primera)
+//           --esperado="38;Activo=12;Por renovar=7;Terminado=19" (por defecto, la carga inicial)
+//           --esperado=libre (cargas posteriores: no exige conteos)
 // Para --aplicar / --verificar: SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY del
 // ambiente (prueba primero). Requiere la migración supabase/20261218_contratos_migration.sql.
 //
 // Reglas (pedido de BullsEye):
-// - Solo los contratos del archivo; nada de ejemplo ni de prueba. Si el
-//   archivo no tiene exactamente 38 contratos (12 Activo, 7 Por renovar,
-//   19 Terminado) o trae ids repetidos o valores fuera de las listas, NO se
-//   escribe nada.
-// - id del documento = campo "id" del archivo. Si el documento existe se
-//   actualiza (se puede volver a correr sin duplicar).
-// - null queda vacío; no se rellena nada. Los campos calculados (término,
-//   días, semáforo…) que vengan en el archivo se ignoran: no se guardan.
+// - Solo los contratos del archivo; nada de ejemplo ni de prueba. Si los
+//   conteos no calzan con --esperado, hay ids repetidos o vacíos o valores
+//   fuera de las listas, NO se escribe nada.
+// - Columna «ID» obligatoria = id del documento. Si existe se actualiza (se
+//   puede volver a correr sin duplicar). «ID cliente» (opcional) = ficha del Centro.
+// - Encabezados en español (los del formulario o los de la planilla de Cote;
+//   ver lib/contratos/importar.ts). Celda vacía = vacío; no se rellena nada.
+//   Las columnas calculadas (término, días, semáforo…) se ignoran.
 // - No toca ninguna otra colección.
 import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
-import { FIELDS, validateContrato } from "../../lib/contratos/schema";
+import * as XLSX from "xlsx";
+import { filasAContratos } from "../../lib/contratos/importar";
+import { validateContrato } from "../../lib/contratos/schema";
 
-const ESPERADO = { total: 38, porEstado: { "Activo": 12, "Por renovar": 7, "Terminado": 19 } as Record<string, number> };
-const CALCULADOS = new Set(["fechaTermino", "diasParaVencer", "fechaLimiteAviso", "semaforo", "alertaRespaldo", "valorTotal", "diasParaLimite"]);
-const KNOWN = new Set([...FIELDS.map((f) => f.key), "id", "clienteId"]);
 const ID_RE = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
 const COLLECTION = "contratos";
 const BY = "carga-inicial";
 
 type Doc = { id: string; data: Record<string, unknown> };
+type Esperado = { total: number; porEstado: Record<string, number> } | null;
+let ESPERADO: Esperado = { total: 38, porEstado: { "Activo": 12, "Por renovar": 7, "Terminado": 19 } };
 
-function revisarArchivo(path: string): Doc[] {
-  const raw = JSON.parse(readFileSync(path, "utf8"));
-  const list: unknown[] = Array.isArray(raw) ? raw : Array.isArray(raw?.contratos) ? raw.contratos : [];
+function parseEsperado(v: string): Esperado {
+  if (v === "libre") return null;
+  const [total, ...rest] = v.split(";");
+  const porEstado: Record<string, number> = {};
+  for (const r of rest) { const [k, n] = r.split("="); porEstado[k.trim()] = Number(n); }
+  return { total: Number(total), porEstado };
+}
+
+function leerFilas(path: string, hoja?: string): Record<string, unknown>[] {
+  if (/\.json$/i.test(path)) {
+    const raw = JSON.parse(readFileSync(path, "utf8"));
+    return Array.isArray(raw) ? raw : Array.isArray(raw?.contratos) ? raw.contratos : [];
+  }
+  const wb = XLSX.read(readFileSync(path), { cellDates: true });
+  const name = hoja ?? (wb.SheetNames.find((n) => n.trim().toLowerCase() === "contratos") ?? wb.SheetNames[0]);
+  const ws = wb.Sheets[name];
+  if (!ws) { console.error(`No existe la hoja «${name}». Hojas: ${wb.SheetNames.join(", ")}`); process.exit(1); }
+  console.log(`Hoja: ${name}`);
+  return XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: null, raw: true });
+}
+
+function revisarArchivo(path: string, hoja?: string): Doc[] {
+  const { filas, desconocidos, ignorados } = filasAContratos(leerFilas(path, hoja));
   const errores: string[] = [];
-  const avisos = new Set<string>();
   const ids = new Set<string>();
   const docs: Doc[] = [];
-  list.forEach((r, i) => {
-    if (!r || typeof r !== "object") { errores.push(`fila ${i + 1}: no es un objeto`); return; }
-    const o = r as Record<string, unknown>;
-    const id = typeof o.id === "string" ? o.id.trim() : typeof o.id === "number" ? String(o.id) : "";
-    const tag = `fila ${i + 1} (${o.cliente ?? "sin cliente"})`;
-    if (!id || !ID_RE.test(id)) { errores.push(`${tag}: id vacío o no válido`); return; }
-    if (ids.has(id)) errores.push(`${tag}: id repetido «${id}»`);
-    ids.add(id);
-    for (const k of Object.keys(o)) {
-      if (CALCULADOS.has(k)) avisos.add(`campo calculado «${k}» ignorado (se calcula en el código)`);
-      else if (!KNOWN.has(k)) avisos.add(`campo desconocido «${k}» ignorado`);
-    }
-    // Todos los campos de entrada; los que no vienen quedan null
-    const input: Record<string, unknown> = {};
-    for (const f of FIELDS) input[f.key] = o[f.key] ?? null;
-    const { data, errors } = validateContrato(input);
-    for (const [k, e] of Object.entries(errors)) errores.push(`${tag}: ${k} = ${JSON.stringify(o[k])} → ${e}`);
-    const clienteId = typeof o.clienteId === "string" && o.clienteId.trim() ? o.clienteId.trim() : null;
-    docs.push({ id, data: { ...data, clienteId } });
-  });
+  for (const f of filas) {
+    const tag = `fila ${f.fila} (${f.input.cliente ?? "sin cliente"})`;
+    if (!f.id || !ID_RE.test(f.id)) { errores.push(`${tag}: ID vacío o no válido`); continue; }
+    if (ids.has(f.id)) errores.push(`${tag}: ID repetido «${f.id}»`);
+    ids.add(f.id);
+    const { data, errors } = validateContrato(f.input);
+    for (const [k, e] of Object.entries(errors)) errores.push(`${tag}: ${k} = ${JSON.stringify(f.input[k])} → ${e}`);
+    docs.push({ id: f.id, data: { ...data, clienteId: f.clienteId } });
+  }
 
   const porEstado: Record<string, number> = {};
   for (const d of docs) { const e = String(d.data.estado ?? "Sin estado"); porEstado[e] = (porEstado[e] ?? 0) + 1; }
-  console.log(`Archivo: ${docs.length} contratos · por estado: ${JSON.stringify(porEstado)} · con clienteId: ${docs.filter((d) => d.data.clienteId).length}`);
-  if (docs.length !== ESPERADO.total) errores.push(`se esperaban ${ESPERADO.total} contratos y el archivo trae ${docs.length}`);
-  const estados = new Set([...Object.keys(ESPERADO.porEstado), ...Object.keys(porEstado)]);
-  for (const e of estados) {
-    if ((porEstado[e] ?? 0) !== (ESPERADO.porEstado[e] ?? 0)) errores.push(`estado «${e}»: se esperaban ${ESPERADO.porEstado[e] ?? 0} y vienen ${porEstado[e] ?? 0}`);
+  console.log(`Archivo: ${docs.length} contratos · por estado: ${JSON.stringify(porEstado)} · con ID cliente: ${docs.filter((d) => d.data.clienteId).length}`);
+  for (const h of ignorados) console.log(`Aviso: columna calculada «${h}» ignorada (se calcula en el código)`);
+  for (const h of desconocidos) console.log(`Aviso: columna «${h}» no reconocida, ignorada`);
+  if (ESPERADO) {
+    if (docs.length !== ESPERADO.total) errores.push(`se esperaban ${ESPERADO.total} contratos y el archivo trae ${docs.length}`);
+    for (const e of new Set([...Object.keys(ESPERADO.porEstado), ...Object.keys(porEstado)])) {
+      if ((porEstado[e] ?? 0) !== (ESPERADO.porEstado[e] ?? 0)) errores.push(`estado «${e}»: se esperaban ${ESPERADO.porEstado[e] ?? 0} y vienen ${porEstado[e] ?? 0}`);
+    }
   }
-  for (const a of avisos) console.log(`Aviso: ${a}`);
   if (errores.length) {
     console.error(`\nNo se carga nada. ${errores.length} problema(s):`);
     for (const e of errores) console.error(` - ${e}`);
@@ -126,17 +140,22 @@ async function verificar(sb: ReturnType<typeof db>, docs: Doc[]) {
   for (const r of rows) { const e = String(r.data.estado ?? "Sin estado"); porEstado[e] = (porEstado[e] ?? 0) + 1; }
   console.log(`Base: ${rows.length} contratos · por estado: ${JSON.stringify(porEstado)}`);
   if (faltan.length) console.error(`Faltan en la base: ${faltan.map((d) => d.id).join(", ")}`);
-  if (fuera.length) console.error(`Contratos en la base que NO están en el archivo (no se borran; revisar): ${fuera.map((r) => `${r.doc_id} (${r.data.cliente})`).join(", ")}`);
-  const ok = !faltan.length && !fuera.length && rows.length === ESPERADO.total
-    && Object.entries(ESPERADO.porEstado).every(([e, n]) => porEstado[e] === n);
+  if (fuera.length) console.error(`Contratos en la base que NO están en el archivo (no se borran): ${fuera.map((r) => `${r.doc_id} (${r.data.cliente})`).join(", ")}`);
+  // Con --esperado=libre (cargas posteriores) puede haber contratos creados en
+  // el formulario que no están en el archivo: se informan, no fallan.
+  const ok = !faltan.length && (!ESPERADO || (!fuera.length && rows.length === ESPERADO.total
+    && Object.entries(ESPERADO.porEstado).every(([e, n]) => porEstado[e] === n)));
   console.log(ok ? "Verificación OK: exactamente los contratos del archivo." : "Verificación con diferencias.");
   if (!ok) process.exit(1);
 }
 
 async function main() {
   const [path, ...flags] = process.argv.slice(2);
-  if (!path) { console.error("Uso: npx tsx scripts/contratos/cargar.ts <archivo.json> [--aplicar | --verificar]"); process.exit(1); }
-  const docs = revisarArchivo(path);
+  if (!path) { console.error("Uso: npx tsx scripts/contratos/cargar.ts <archivo.xlsx|.csv|.json> [--aplicar | --verificar] [--hoja=…] [--esperado=…]"); process.exit(1); }
+  const opt = (name: string) => flags.find((f) => f.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const esp = opt("esperado");
+  if (esp) ESPERADO = parseEsperado(esp);
+  const docs = revisarArchivo(path, opt("hoja"));
   if (flags.includes("--aplicar")) { const sb = db(); await aplicar(sb, docs); await verificar(sb, docs); }
   else if (flags.includes("--verificar")) await verificar(db(), docs);
   else console.log("Revisión sin escribir. Agrega --aplicar para cargar.");
