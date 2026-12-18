@@ -159,14 +159,14 @@ export function buildModel(
 ): Model {
   const keep = (k: string) => !isExcludedSdr(k);
   // SDR inactivos en la Maestra ("Status Responsable" = Inactivo, confirmado
-  // con BullsEye): salen de su célula y de las listas por SDR y no suman
-  // actividad (llamadas, puntaje, correo / WhatsApp / LinkedIn). Sus
-  // reuniones se conservan (totales, clientes, Registro).
+  // con BullsEye): salen de las listas por SDR y no suman actividad
+  // (llamadas, puntaje, correo / WhatsApp / LinkedIn). Sus reuniones siguen
+  // sumando, también a su célula (por eso conservan célula y líder).
   const inactive = new Set(rawBase.sdrs.filter((s) => s.active === false).map((s) => s.key));
   const keepAct = (k: string) => keep(k) && !inactive.has(k);
   const base: BaseResponse = {
     ...rawBase,
-    sdrs: rawBase.sdrs.filter((s) => keep(s.key)).map((s) => (inactive.has(s.key) ? { ...s, group: "none" as const, leaderKey: null } : s)),
+    sdrs: rawBase.sdrs.filter((s) => keep(s.key)),
     goals: rawBase.goals.filter((g) => keep(g.sdr)),
     meetings: rawBase.meetings.filter((m) => keep(m.sdr)),
   };
