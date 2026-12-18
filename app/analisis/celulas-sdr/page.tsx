@@ -224,6 +224,7 @@ export default function CelulasSdrPage() {
   const leaderName = (k: string) => (k === LEADERS_GROUP ? "Líderes" : k === NO_CELL ? "Sin célula" : M.LD[k]?.short ?? k);
   const fs = [f.leader && `Líder: ${leaderName(f.leader)}`, f.sdr && `SDR: ${M.SD[f.sdr]?.name ?? f.sdr}`, f.client && `Cliente: ${M.CL[f.client]?.name ?? f.client}`, f.country && `País: ${f.country}`].filter(Boolean);
   const sdrOpts = M.sdrs.filter((s) => {
+    if (s.active === false) return false; // inactivos de la Maestra: fuera de la reportería por SDR
     if (!f.leader) return true;
     if (f.leader === LEADERS_GROUP) return s.group === "leader";
     if (f.leader === NO_CELL) return s.group === "none";
