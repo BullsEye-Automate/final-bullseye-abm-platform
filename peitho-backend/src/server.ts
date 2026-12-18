@@ -172,9 +172,10 @@ everyGuarded(
 // vez, nadie se entera hasta que un admin nota que quedó en "Capturada".
 everyGuarded('reintento de análisis pegados', retryStuckAnalyses, RECALL_RETRY_POLL_MS);
 
-// Research automático antes de cada reunión (18-12-2026, pedido de Ingri: que
-// el cliente no tenga que apretar "Iniciar research"). Apagado salvo
-// PEITHO_AUTO_RESEARCH=true — ver autoResearch.ts.
+// Research automático (18-12-2026, pedido de Ingri: que el cliente no tenga
+// que apretar "Iniciar research"): copia el informe de BullsEye a cada
+// reunión (sin IA, PEITHO_AUTO_RESEARCH=true) y manda el aviso con el link
+// del research (PEITHO_RESEARCH_EMAIL_MODE) — ver autoResearch.ts.
 const AUTO_RESEARCH_POLL_MS = 10 * 60_000;
 everyGuarded('research automático', runAutoResearch, AUTO_RESEARCH_POLL_MS);
 

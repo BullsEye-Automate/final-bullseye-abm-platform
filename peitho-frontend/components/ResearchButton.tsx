@@ -20,11 +20,15 @@ export default function ResearchButton({
   initialStatus,
   researchRunCount,
   isClient,
+  soloInforme = false,
 }: {
   meetingId: string;
   initialStatus: PreBriefStatus;
   researchRunCount: number;
   isClient: boolean;
+  // El research solo trae el informe de BullsEye (copiado al agendar, sin IA):
+  // el botón suma la parte de Peitho (ver autoResearch.ts en el backend)
+  soloInforme?: boolean;
 }) {
   const router = useRouter();
   const [status, setStatus] = useState<PreBriefStatus>(initialStatus);
@@ -91,7 +95,7 @@ export default function ResearchButton({
         className="px-4 py-2 rounded-xl text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-50"
         style={{ background: "#251762" }}
       >
-        {status === "failed" ? "Reintentar research" : status === "done" ? "Repetir research" : "Iniciar research"}
+        {status === "failed" ? "Reintentar research" : status === "done" ? (soloInforme ? "Complementar research" : "Repetir research") : "Iniciar research"}
       </button>
       {isClient && !limitReached && (
         <p className="text-xs text-gray-400">

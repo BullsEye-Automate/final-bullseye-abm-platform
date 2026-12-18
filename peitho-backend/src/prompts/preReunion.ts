@@ -1,9 +1,10 @@
 // Prompt de brief pre-reunión (ver docs/peitho_prompt_pre_reunion_v1.md).
 // A diferencia de la v1 original (que esperaba INFO_WEB_EMPRESA ya recolectada
 // aparte), acá el modelo tiene la herramienta web_search disponible y busca
-// él mismo. Desde el 18-12-2026 corre solo antes de cada reunión (ver
-// autoResearch.ts) además del botón "Iniciar research", y parte del informe
-// de reunión que BullsEye ya le mandó al cliente (ver informeBullseye.ts).
+// él mismo cuando se aprieta "Iniciar research" / "Complementar research".
+// Desde el 18-12-2026 parte del informe de reunión que BullsEye ya le mandó al
+// cliente (ver informeBullseye.ts), que autoResearch.ts además copia solo a
+// cada reunión, sin IA.
 
 export const PRE_REUNION_SYSTEM_PROMPT = `Eres un asistente de preparación comercial B2B. Tu trabajo es generar un brief pre-reunión breve y accionable para que un ejecutivo de ventas llegue preparado a una reunión con un prospecto.
 

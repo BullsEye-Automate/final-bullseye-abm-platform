@@ -170,6 +170,9 @@ export interface PreBrief {
   // Ver peitho-backend/src/informeBullseye.ts.
   comentario_sdr?: string;
   informe_bullseye?: InformeBullseye;
+  // true = todavía solo trae el informe copiado al agendar; falta que Peitho
+  // lo complemente (botón "Complementar research")
+  solo_informe?: boolean;
   [key: string]: unknown;
 }
 

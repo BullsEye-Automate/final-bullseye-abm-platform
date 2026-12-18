@@ -3,7 +3,7 @@ import { pool } from './db';
 import { PRE_REUNION_SYSTEM_PROMPT, buildPreReunionUserMessage, HistorialPeitho } from './prompts/preReunion';
 import { resolveMeetingClientAndContact } from './metasSheet';
 import { getClientKnowledgeBaseContext } from './knowledgeBase';
-import { fetchInformeReunion, findComentarioSdr, informeParaPrompt } from './informeBullseye';
+import { informeParaPrompt, loadInformeYComentario } from './informeBullseye';
 
 async function findHistorial(
   contraparte: string | null,
@@ -160,16 +160,7 @@ export async function generatePreMeetingBrief(meetingId: string): Promise<void> 
 
     // Informe de reunión de BullsEye y comentario del SDR (18-12-2026, ver
     // informeBullseye.ts). Si no están, el research sigue como siempre.
-    const [informe, comentarioForm] = await Promise.all([
-      fetchInformeReunion({
-        clienteExternalId: meeting.cliente_external_id ?? null,
-        clienteNombre: meeting.cliente_bullseye ?? null,
-        contacto: meeting.contacto_nombre ?? null,
-        empresa: meeting.empresa_nombre ?? meeting.empresa_contraparte ?? null,
-      }),
-      findComentarioSdr(meeting.metas_sheet_match_id ?? null).catch(() => null),
-    ]);
-    const comentarioSdr = comentarioForm ?? (informe?.match === 'contacto' ? informe.comentarioSdr || null : null);
+    const { informe, comentarioSdr } = await loadInformeYComentario(meeting);
     if (informe) console.log(`[pre-brief] reunión ${meetingId}: informe de BullsEye encontrado (match por ${informe.match})`);
 
     console.log(`[pre-brief] reunión ${meetingId}: investigando con Claude (web search)...`);

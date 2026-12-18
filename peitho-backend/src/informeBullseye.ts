@@ -170,3 +170,27 @@ export async function clientTienePeitho(clientId: string): Promise<boolean | nul
   if (c.external_id && (keys.has(`id:${c.external_id}`) || keys.has(`n:${compact(c.external_id)}`))) return true;
   return keys.has(`n:${compact(c.name)}`);
 }
+
+// Informe + comentario del SDR de una reunión, ya resueltos (lo usan el brief
+// y autoResearch.ts). El comentario sale primero del webhook del formulario;
+// si no, del que guardó el portal con el informe de esta misma reunión.
+export async function loadInformeYComentario(meeting: {
+  cliente_external_id: string | null;
+  cliente_bullseye: string | null;
+  contacto_nombre: string | null;
+  empresa_nombre: string | null;
+  empresa_contraparte: string | null;
+  metas_sheet_match_id: string | null;
+}): Promise<{ informe: InformeEncontrado | null; comentarioSdr: string | null }> {
+  const [informe, comentarioForm] = await Promise.all([
+    fetchInformeReunion({
+      clienteExternalId: meeting.cliente_external_id ?? null,
+      clienteNombre: meeting.cliente_bullseye ?? null,
+      contacto: meeting.contacto_nombre ?? null,
+      empresa: meeting.empresa_nombre ?? meeting.empresa_contraparte ?? null,
+    }),
+    findComentarioSdr(meeting.metas_sheet_match_id ?? null).catch(() => null),
+  ]);
+  const comentarioSdr = comentarioForm ?? (informe?.match === 'contacto' ? informe.comentarioSdr || null : null);
+  return { informe, comentarioSdr };
+}
