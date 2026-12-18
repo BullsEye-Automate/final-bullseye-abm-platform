@@ -7,6 +7,7 @@ import { deleteExpiredMeetingVideos } from './videoRetention';
 import { renewExpiringCalendarWatches, catchUpAllActiveChannels } from './calendarWatchRenewal';
 import { sendDailyMeetingAlerts } from './dailyAlerts';
 import { syncClientesDesdeMaestra } from './clientesMaestra';
+import { runAutoResearch } from './autoResearch';
 
 const port = process.env.PORT ? Number(process.env.PORT) : 3001;
 
@@ -170,6 +171,12 @@ everyGuarded(
 // Recall quedó revertido), y si ese paso o el llamado a Claude fallan una
 // vez, nadie se entera hasta que un admin nota que quedó en "Capturada".
 everyGuarded('reintento de análisis pegados', retryStuckAnalyses, RECALL_RETRY_POLL_MS);
+
+// Research automático antes de cada reunión (18-12-2026, pedido de Ingri: que
+// el cliente no tenga que apretar "Iniciar research"). Apagado salvo
+// PEITHO_AUTO_RESEARCH=true — ver autoResearch.ts.
+const AUTO_RESEARCH_POLL_MS = 10 * 60_000;
+everyGuarded('research automático', runAutoResearch, AUTO_RESEARCH_POLL_MS);
 
 // Borra videos de reuniones con más de 30 días (ver videoRetention.ts) —
 // una vez al día alcanza sobra, no hace falta más seguido que eso.
