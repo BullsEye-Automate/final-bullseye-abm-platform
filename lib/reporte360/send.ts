@@ -9,6 +9,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { fmt } from "./compute";
 import { buildReport360Data, type Report360Data } from "./data";
 import { renderReport360Png } from "./image";
+import { renderReport360Pdf } from "./pdf";
 import { dayLabel, monthName } from "./format";
 
 const FROM_NAME = "BullsEye · Reporte SDR 360";
@@ -42,7 +43,7 @@ ${notice ? `<p style="background:#fff4d6;border:1px solid #f5b300;border-radius:
 <p><b>Reporte SDR 360 · ${esc(dayLabel(r.day))} · corte 8:30 hrs</b></p>
 <p>Meta de ${esc(monthName(r.month))}: <b>${fmt(T.held)} de ${fmt(T.goal)} realizadas</b> (${pct(T.held, T.goal)}) · proyección ~${fmt(T.projected)} (${pct(T.projected, T.goal)}).<br>${ritmo}</p>
 ${urgent.length ? `<p><b>Urgente:</b></p><ul>${urgent.map((a) => `<li>${esc(a.text)} <span style="color:#0f9488">» ${esc(a.action)}</span> <b>(${esc(a.owner)})</b></li>`).join("")}</ul>` : ""}
-<p>El detalle (alertas, clientes, stock y SDR por célula) va en la imagen adjunta (<i>${esc(filename)}</i>).</p>
+<p>El detalle (alertas, clientes, stock y SDR por célula) va en el PDF adjunto (<i>${esc(filename)}</i>). Para reenviarlo por WhatsApp, compártelo como documento: así no pierde calidad.</p>
 ${warn}
 <p style="color:#8a84ab;font-size:12px">Correo automático del portal BullsEye, solo para jefatura y líderes de célula · Fuentes: Allo, planilla de metas y reuniones, Centro de prospección. No reemplaza el Reporte SDR de las 13:00 y 18:30.</p>
 </div>`;
@@ -54,8 +55,14 @@ export async function buildReport360Png(day?: string): Promise<{ report: Report3
   return { report, png, filename: `reporte_sdr_360_${report.day}.png` };
 }
 
+export async function buildReport360Pdf(day?: string): Promise<{ report: Report360Data; pdf: Buffer; filename: string }> {
+  const report = await buildReport360Data(day);
+  const pdf = await renderReport360Pdf(report);
+  return { report, pdf, filename: `Reporte SDR 360 ${report.day}.pdf` };
+}
+
 export async function sendReport360(opts: { to?: string[]; notice?: string } = {}) {
-  const { report, png, filename } = await buildReport360Png();
+  const { report, pdf, filename } = await buildReport360Pdf();
   const to = opts.to?.length ? opts.to : await report360Recipients();
   const subject = `Reporte SDR 360 · ${dayLabel(report.day)} · corte 8:30`;
   const { id } = await sendMail({
@@ -64,9 +71,9 @@ export async function sendReport360(opts: { to?: string[]; notice?: string } = {
     to,
     subject,
     html: emailHtml(report, filename, opts.notice),
-    attachments: [{ filename, content: png, contentType: "image/png" }],
+    attachments: [{ filename, content: pdf, contentType: "application/pdf" }],
   });
-  return { id, to, subject, filename, day: report.day, totals: report.totals, alerts: report.alerts.length, bytes: png.length };
+  return { id, to, subject, filename, day: report.day, totals: report.totals, alerts: report.alerts.length, bytes: pdf.length };
 }
 
 // ─── Registro de envíos (allo_response_cache, 3 días) ───────────────────────
