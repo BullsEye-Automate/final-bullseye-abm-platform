@@ -182,6 +182,7 @@ export default async function MeetingDetailPage({ params }: { params: { id: stri
             initialStatus={meeting.pre_brief_status}
             researchRunCount={meeting.research_run_count}
             isClient={!isAdmin}
+            soloInforme={!!meeting.pre_brief?.solo_informe}
           />
           {isAdmin && meeting.status !== "analyzed" && <RetryBotButton meetingId={meeting.id} />}
           {isAdmin && meeting.is_bot_invite && <ResyncCalendarButton meetingId={meeting.id} />}

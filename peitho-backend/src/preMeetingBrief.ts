@@ -3,6 +3,7 @@ import { pool } from './db';
 import { PRE_REUNION_SYSTEM_PROMPT, buildPreReunionUserMessage, HistorialPeitho } from './prompts/preReunion';
 import { resolveMeetingClientAndContact } from './metasSheet';
 import { getClientKnowledgeBaseContext } from './knowledgeBase';
+import { informeParaPrompt, loadInformeYComentario } from './informeBullseye';
 
 async function findHistorial(
   contraparte: string | null,
@@ -44,6 +45,8 @@ async function runPreReunionPrompt(input: {
   clienteBullsEye: string | null;
   contactoLinkedinUrl: string | null;
   baseConocimiento: string | null;
+  informeBullseye: string | null;
+  comentarioSdr: string | null;
 }, ctx: { meetingId: string; clientId: string | null }): Promise<unknown> {
 
   const userMessage = buildPreReunionUserMessage({
@@ -58,6 +61,8 @@ async function runPreReunionPrompt(input: {
     clienteBullsEye: input.clienteBullsEye,
     contactoLinkedinUrl: input.contactoLinkedinUrl,
     baseConocimiento: input.baseConocimiento,
+    informeBullseye: input.informeBullseye,
+    comentarioSdr: input.comentarioSdr,
   });
 
   const response = await callClaude(
@@ -77,7 +82,10 @@ async function runPreReunionPrompt(input: {
       // confirmado en un caso real) — no es algo que se pueda arreglar
       // reintentando, así que se sacó. La URL igual se usa como pista para
       // la búsqueda normal (ver preReunion.ts).
-      tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 8 }],
+      // Con el informe de BullsEye (18-12-2026) la empresa y el contacto ya
+      // vienen investigados con fuentes: solo se complementa (experiencia,
+      // icebreakers, competidores), con menos búsquedas y menos costo.
+      tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: input.informeBullseye ? 3 : 8 }],
       messages: [{ role: 'user', content: userMessage }],
     },
     // Subido de 3 a 4 min junto con el max_uses de arriba — más búsquedas
@@ -136,7 +144,8 @@ export async function generatePreMeetingBrief(meetingId: string): Promise<void> 
   const { rows } = await pool.query(
     `select m.id, m.ejecutivo, m.contraparte, m.empresa_contraparte, m.start_time, m.client_id,
             m.contacto_nombre, m.contacto_cargo, m.contacto_industria, m.contacto_linkedin_url,
-            c.name as cliente_bullseye
+            m.metas_sheet_match_id, m.empresa_nombre,
+            c.name as cliente_bullseye, c.external_id as cliente_external_id
      from meetings m
      left join clients c on c.id = m.client_id
      where m.id = $1`,
@@ -148,6 +157,11 @@ export async function generatePreMeetingBrief(meetingId: string): Promise<void> 
   try {
     const historial = await findHistorial(meeting.contraparte, meeting.empresa_contraparte);
     const baseConocimiento = await getClientKnowledgeBaseContext(meeting.client_id);
+
+    // Informe de reunión de BullsEye y comentario del SDR (18-12-2026, ver
+    // informeBullseye.ts). Si no están, el research sigue como siempre.
+    const { informe, comentarioSdr } = await loadInformeYComentario(meeting);
+    if (informe) console.log(`[pre-brief] reunión ${meetingId}: informe de BullsEye encontrado (match por ${informe.match})`);
 
     console.log(`[pre-brief] reunión ${meetingId}: investigando con Claude (web search)...`);
     const brief = await runPreReunionPrompt({
@@ -162,11 +176,20 @@ export async function generatePreMeetingBrief(meetingId: string): Promise<void> 
       clienteBullsEye: meeting.cliente_bullseye,
       contactoLinkedinUrl: meeting.contacto_linkedin_url,
       baseConocimiento,
+      informeBullseye: informe ? informeParaPrompt(informe) || null : null,
+      comentarioSdr,
     }, { meetingId, clientId: meeting.client_id ?? null });
+
+    // Se guardan junto al brief para mostrarlos en su propia sección (solo el
+    // informe de esta misma reunión, no el de otra reunión con la empresa).
+    const briefOut: Record<string, unknown> =
+      brief && typeof brief === 'object' && !Array.isArray(brief) ? { ...(brief as Record<string, unknown>) } : {};
+    if (comentarioSdr) briefOut.comentario_sdr = comentarioSdr;
+    if (informe?.match === 'contacto') briefOut.informe_bullseye = informe.informe;
 
     await pool.query(
       `update meetings set pre_brief = $1, pre_brief_status = 'done', updated_at = now() where id = $2`,
-      [brief, meetingId]
+      [briefOut, meetingId]
     );
     console.log(`[pre-brief] reunión ${meetingId}: brief guardado`);
   } catch (error) {

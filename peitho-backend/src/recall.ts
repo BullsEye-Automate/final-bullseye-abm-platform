@@ -25,6 +25,7 @@ import fs from 'fs';
 import path from 'path';
 import { pool } from './db';
 import { resolveMeetingClientAndContact, getRealizadoForMatchId } from './metasSheet';
+import { clientTienePeitho } from './informeBullseye';
 
 // Imagen que muestra el bot como su "cámara" mientras graba (logo de Peitho,
 // 1280x720 JPEG generado a partir de logo-peitho-transparent.png en
@@ -600,6 +601,21 @@ async function scheduleRecallBotForMeetingInner(
         console.log(
           `[recall] reunión ${meetingId}: cliente en modo "extension" (captura por extensión de Chrome) — no se agenda bot de Recall`
         );
+        return;
+      }
+    }
+
+    // Solo clientes con Peitho contratado (18-12-2026, pedido de Ingri: "solo
+    // agendarle reuniones a Peitho de clientes que estén pagando por la
+    // plataforma o que por contrato lo tengamos"). Contratado = "Incluir
+    // Peitho" en Config. cliente del portal (ver informeBullseye.ts). Se
+    // enciende con PEITHO_SOLO_CLIENTES_CONTRATADOS=true. Si el portal no
+    // responde, el bot se agenda igual (mejor grabar de más que perder una
+    // reunión). Reuniones sin cliente resuelto (invitación manual) no cambian.
+    if (clientId && process.env.PEITHO_SOLO_CLIENTES_CONTRATADOS === 'true') {
+      const contratado = await clientTienePeitho(clientId);
+      if (contratado === false) {
+        console.log(`[recall] reunión ${meetingId}: el cliente no tiene Peitho contratado — no se agenda bot de Recall`);
         return;
       }
     }
