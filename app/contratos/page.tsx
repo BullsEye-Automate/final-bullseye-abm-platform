@@ -7,11 +7,12 @@
 // lib/contratos/compute.ts con la fecha de hoy en Chile.
 import Link from "next/link";
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { IconExternalLink, IconLoader2, IconPlus, IconRefresh, IconTable } from "@tabler/icons-react";
+import { IconBell, IconExternalLink, IconLoader2, IconPlus, IconRefresh, IconTable } from "@tabler/icons-react";
 import { calcular, facturacionPorMoneda, hoyChile, indicadores, UMBRALES, type Calculados, type Semaforo } from "@/lib/contratos/compute";
 import { fugaDe, type FugaCliente } from "@/lib/contratos/fuga";
 import { ESTADOS, fmtFecha, TIPOS_SERVICIO, type ContratoData } from "@/lib/contratos/schema";
 import { BetaBadge, type ContratoApi } from "./ui";
+import { CONTRATOS_CSS } from "./styles";
 
 type Row = { id: string; data: ContratoData; calc: Calculados; fuga?: FugaCliente | null };
 const s = (v: unknown) => (typeof v === "string" ? v : "");
@@ -99,54 +100,6 @@ function PlanillaBar({ planilla, url, onSynced }: { planilla: Planilla | null; u
   );
 }
 
-// Estilos de la propuesta de Ingri, acotados a .ct-root (no tocan el resto del portal)
-const CSS = `
-.ct-root{--bg:#F6F5FB;--s1:#FFFFFF;--s2:#F0EEF8;--bd:#E3E0F2;--tx:#140F3D;--tx2:#5E5A86;--cyan:#0E9F96;--purple:#7B3BA3;--mag:#C8325F;--amber:#B97A10;
-  background:var(--bg);color:var(--tx);font-size:15px;line-height:1.5;margin:-2rem;padding:28px 20px 60px;min-height:100%}
-.ct-wrap{max-width:1200px;margin:0 auto}
-.ct-root header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:24px;padding-bottom:18px;border-bottom:3px solid transparent;border-image:linear-gradient(90deg,#62E0D8,#9B4FC0,#E0457B) 1}
-.ct-root .brand{color:var(--purple);font-weight:600;letter-spacing:.12em;font-size:12px;text-transform:uppercase}
-.ct-root h1{margin:4px 0 6px;font-size:30px;font-weight:700;line-height:1.2}
-.ct-root .lead{color:var(--tx2);margin:0}.ct-root .lead b{color:var(--tx)}
-.ct-root .stamp{font-size:12px;color:var(--tx2);background:var(--s2);border:1px solid var(--bd);border-radius:999px;padding:6px 12px;white-space:nowrap}
-.ct-root .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:18px}
-.ct-root .ccard{background:var(--s1);border:1px solid var(--bd);border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(20,15,61,.05)}
-.ct-root .kpi .label{font-size:13px;color:var(--tx2)}.ct-root .kpi .num{font-size:36px;font-weight:600;margin-top:4px;line-height:1.2}
-.ct-root .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:18px}
-.ct-root section.ccard{margin-bottom:18px}
-.ct-root h2{font-size:18px;margin:0 0 4px;font-weight:600}
-.ct-root .sub{color:var(--tx2);font-size:13px;margin:0 0 14px}
-.ct-root .bar{display:grid;grid-template-columns:150px 1fr 34px;align-items:center;gap:10px;margin:8px 0}
-.ct-root .bar .l{font-size:13px;color:var(--tx2);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ct-root .bar .t{background:var(--s2);border-radius:6px;height:22px;overflow:hidden}
-.ct-root .bar .f{height:100%;border-radius:6px;background:linear-gradient(90deg,#9B4FC0,#62E0D8)}
-.ct-root .bar .v{font-weight:600;font-size:14px}
-.ct-root .tw{overflow-x:auto}
-.ct-root table{width:100%;border-collapse:collapse;font-size:14px}
-.ct-root th{text-align:left;color:var(--tx2);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:8px 10px;border-bottom:1px solid var(--bd);white-space:nowrap}
-.ct-root td{padding:9px 10px;border-bottom:1px solid var(--bd);vertical-align:top}
-.ct-root td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.ct-root .nw{white-space:nowrap}
-.ct-root .bad{color:var(--mag);font-weight:600}.ct-root .ok{color:var(--cyan)}.ct-root .warn{color:var(--amber);font-weight:600}
-.ct-root .pill{display:inline-block;font-size:12px;padding:2px 10px;border-radius:999px;white-space:nowrap;border:1px solid var(--bd);background:var(--s2)}
-.ct-root .p-Activo{background:#E2F8F6;border-color:#9EE3DE;color:#0B7D76}
-.ct-root .p-Por-renovar{background:#FDF1DC;border-color:#F2CF94;color:#94600A}
-.ct-root .p-En-negociación{background:#F2E8F8;border-color:#D6B8E8;color:#6A2F8F}
-.ct-root .p-Terminado,.ct-root .p-Pausado{color:var(--tx2)}
-.ct-root .p-fuga{background:#FCE4EC;border-color:#F3A9C0;color:#B5265A;margin-left:6px}
-.ct-root .tools{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
-.ct-root .tools input,.ct-root .tools select{background:var(--s1);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:8px 12px;font:inherit;font-size:14px}
-.ct-root .tools input{flex:1;min-width:180px}
-.ct-root tr.row{cursor:pointer}.ct-root tr.row:hover td{background:var(--s2)}
-.ct-root tr.det td{background:var(--s2);font-size:13px}
-.ct-root .dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 20px}
-.ct-root .dl div span{display:block;color:var(--tx2);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
-.ct-root a.lk{color:var(--cyan)}
-.ct-root .empty{color:var(--tx2);font-size:13px}
-.ct-root .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.ct-root footer{color:var(--tx2);font-size:12px;margin-top:24px}
-@media (max-width:600px){.ct-root h1{font-size:24px}.ct-root .bar{grid-template-columns:110px 1fr 30px}}
-`;
 
 const enFuga = (r: Row) => !!r.fuga?.fuga && r.data.estado !== "Terminado";
 const pill = (v: unknown) => { const t = s(v); return <span className={`pill${t ? " p-" + t.replace(/ /g, "-") : ""}`}>{t || "—"}</span>; };
@@ -228,8 +181,44 @@ function TodosLosClientes({ rows }: { rows: Row[] }) {
   );
 }
 
+// Indicadores de arriba: al tocarlos se despliega la lista de esos contratos
+type Kpi = { key: string; label: string; color: string; f: (r: Row) => boolean; extra: [string, (r: Row) => React.ReactNode] };
+const vigente = (r: Row) => r.data.estado !== "Terminado";
+const KPIS: Kpi[] = [
+  { key: "activos", label: "Contratos activos", color: "#62E0D8", f: (r) => r.data.estado === "Activo", extra: ["Servicios", (r) => s(r.data.servicios)] },
+  { key: "renovar", label: "Por renovar", color: "#F4B860", f: (r) => r.data.estado === "Por renovar", extra: ["Etapa", (r) => s(r.data.etapa)] },
+  { key: "vencen", label: `Vencen en ${UMBRALES.venceAmarillo} días o menos`, color: "#E0457B", f: (r) => vigente(r) && r.calc.diasParaVencer != null && r.calc.diasParaVencer <= UMBRALES.venceAmarillo, extra: ["Renovación automática", (r) => s(r.data.renovacionAutomatica)] },
+  { key: "upselling", label: "Upselling abierto", color: "#9B4FC0", f: (r) => ["Identificado", "En propuesta"].includes(s(r.data.upsellingEstado)), extra: ["Oportunidad", (r) => `${s(r.data.upsellingEstado)}${s(r.data.upsellingDetalle) ? ": " + s(r.data.upsellingDetalle) : ""}`] },
+  { key: "semaforo", label: "Renovaciones en rojo o amarillo", color: "#E0457B", f: (r) => r.calc.semaforo === "ROJO" || r.calc.semaforo === "AMARILLO", extra: ["Límite para avisar", (r) => fmtFecha(r.calc.fechaLimiteAviso)] },
+  { key: "respaldo", label: "Alertas de respaldo", color: "#F4B860", f: (r) => !!r.calc.alertaRespaldo, extra: ["Alerta", (r) => <span className="bad">{r.calc.alertaRespaldo}</span>] },
+];
+
+function KpiLista({ k, rows, onClose }: { k: Kpi; rows: Row[]; onClose: () => void }) {
+  const list = [...rows].sort((a, b) => (a.calc.diasParaVencer ?? 1e9) - (b.calc.diasParaVencer ?? 1e9) || s(a.data.cliente).localeCompare(s(b.data.cliente), "es"));
+  return (
+    <section className="ccard klist">
+      <div className="khead"><h2>{k.label} · {rows.length}</h2><button type="button" className="kclose" onClick={onClose}>Cerrar ✕</button></div>
+      <div className="tw"><table>
+        <thead><tr><th>Cliente</th><th>Estado</th><th>Fecha término</th><th>Días</th><th>Semáforo</th><th>{k.extra[0]}</th><th>Responsable</th></tr></thead>
+        <tbody>
+          {!list.length && <tr><td colSpan={7} className="empty">No hay contratos en este grupo.</td></tr>}
+          {list.map((r) => { const d = r.calc.diasParaVencer; return (
+            <tr key={r.id}>
+              <td><Link className="lk" href={`/contratos/${encodeURIComponent(r.id)}`}>{s(r.data.cliente) || r.id}</Link>{enFuga(r) && <span className="pill p-fuga">Riesgo de fuga</span>}</td>
+              <td>{pill(r.data.estado)}</td><td className="nw">{fmtFecha(r.calc.fechaTermino) || "—"}</td>
+              <td className={`n${d != null && d <= UMBRALES.venceRojo ? " bad" : d != null && d <= UMBRALES.venceAmarillo ? " warn" : ""}`}>{d == null ? "—" : fnum(d)}</td>
+              <td className={`nw ${semCls(r.calc.semaforo)}`}>{r.calc.semaforo ? SEM_CORTO[r.calc.semaforo] : ""}</td>
+              <td>{k.extra[1](r)}</td><td>{s(r.data.responsable) || s(r.data.kam)}</td>
+            </tr>); })}
+        </tbody>
+      </table></div>
+    </section>
+  );
+}
+
 function Vista({ rows, fuga }: { rows: Row[]; fuga: { allowed: boolean; clientes: FugaCliente[]; error?: string } | null }) {
-  const k = indicadores(rows);
+  const [sel, setSel] = useState<string | null>(null);
+  const selKpi = KPIS.find((x) => x.key === sel) ?? null;
   const venc = rows.filter((r) => r.data.estado !== "Terminado" && r.calc.fechaTermino).sort((a, b) => (a.calc.diasParaVencer ?? 0) - (b.calc.diasParaVencer ?? 0));
   const cuenta = (arr: Row[], get: (r: Row) => string) => { const m = new Map<string, number>(); for (const r of arr) m.set(get(r), (m.get(get(r)) ?? 0) + 1); return m; };
   const ce = cuenta(rows, (r) => s(r.data.estado) || "Sin estado");
@@ -242,10 +231,18 @@ function Vista({ rows, fuga }: { rows: Row[]; fuga: { allowed: boolean; clientes
   return (
     <>
       <div className="kpis">
-        {([["Contratos activos", k.activos, "#62E0D8"], ["Por renovar", k.porRenovar, "#F4B860"], [`Vencen en ${UMBRALES.venceAmarillo} días o menos`, k.vencen60, "#E0457B"],
-          ["Upselling abierto", k.upsellingAbierto, "#9B4FC0"], ["Renovaciones en rojo o amarillo", k.renovRojoAmarillo, "#E0457B"], ["Alertas de respaldo", k.alertasRespaldo, "#F4B860"]] as [string, number, string][])
-          .map(([l, v, c]) => <div key={l} className="ccard kpi" style={{ borderTop: `4px solid ${c}` }}><div className="label">{l}</div><div className="num">{v}</div></div>)}
+        {KPIS.map((x) => {
+          const n = rows.filter(x.f).length, on = sel === x.key;
+          return (
+            <button key={x.key} type="button" className={`ccard kpi kbtn${on ? " on" : ""}`} style={{ borderTop: `4px solid ${x.color}` }}
+              aria-expanded={on} onClick={() => setSel(on ? null : x.key)} title={on ? "Ocultar la lista" : "Ver cuáles son"}>
+              <div className="label">{x.label}</div><div className="num">{n}</div>
+              <div className="ver">{on ? "Ocultar ▲" : "Ver cuáles ▼"}</div>
+            </button>
+          );
+        })}
       </div>
+      {selKpi && <KpiLista k={selKpi} rows={rows.filter(selKpi.f)} onClose={() => setSel(null)} />}
 
       {fugas.length > 0 && (
         <section className="ccard">
@@ -313,7 +310,7 @@ function ContratosPage() {
   const k = rows ? indicadores(rows) : null;
   return (
     <div className="ct-root">
-      <style>{CSS}</style>
+      <style>{CONTRATOS_CSS}</style>
       <div className="ct-wrap">
         <header>
           <div>
@@ -323,6 +320,7 @@ function ContratosPage() {
           </div>
           <div className="actions">
             <span className="stamp">Datos al {fmtFecha(hoyChile())}</span>
+            <Link href="/contratos/alertas" className="btn btn-secondary inline-flex items-center gap-1"><IconBell size={16} /> Alertas por correo</Link>
             {canEdit && <Link href="/contratos/nuevo" className="btn btn-primary inline-flex items-center gap-1"><IconPlus size={16} /> Nuevo contrato</Link>}
           </div>
         </header>
