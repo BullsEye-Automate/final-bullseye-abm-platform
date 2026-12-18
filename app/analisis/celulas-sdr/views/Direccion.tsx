@@ -284,7 +284,7 @@ export function ViewLeaders() {
     const fl = makeFilter(M, { ...f, leader: l.key, sdr: "" });
     const a = agg(M, P, fl);
     const b = Pp ? agg(M, Pp, fl) : null;
-    const n = M.sdrs.filter((s) => s.leaderKey === l.key && !s.nodata).length;
+    const n = M.sdrs.filter((s) => s.leaderKey === l.key && !s.nodata && s.active !== false).length;
     const wk = lastWeeks(M, endOf(P), 8).map((w) => ({ w, x: agg(M, weekPeriod(M, w), fl) }));
     return { l, a, b, n, col: l.color, wk };
   }), [M, f, P, Pp]);
