@@ -30,6 +30,7 @@ import { IconUserPlus, IconGauge,
   IconRoad,
   IconCalendarPlus,
   IconReceipt,
+  IconContract,
   IconRobot,
   IconLock,
   IconPresentation,
@@ -44,8 +45,8 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 
 // gate: el ítem solo se muestra si /api/finanzas/reuniones?check=1 (finanzas)
 // o /api/sdr-ia?check=1 (laboratorio privado) lo permite
-type Gate = "finanzas" | "sdrIa" | "operaciones" | "misNumeros";
-type Item = { href: string; label: string; icon: any; disabled?: boolean; also?: string[]; gate?: Gate };
+type Gate = "finanzas" | "sdrIa" | "operaciones" | "misNumeros" | "contratos";
+type Item = { href: string; label: string; icon: any; disabled?: boolean; also?: string[]; gate?: Gate; beta?: boolean };
 type Section = { label: string; items: Item[] };
 
 const SECTIONS: Section[] = [
@@ -118,6 +119,8 @@ const SECTIONS: Section[] = [
       { href: "/admin/uso-ia",            label: "Uso de IA",        icon: IconChartBar },
       // Solo Colomba, Cote, Ingri, Robin y las líderes (lib/finanzas/access.ts)
       { href: "/admin/reuniones-facturacion", label: "Reuniones a facturar", icon: IconReceipt, gate: "finanzas" },
+      // Contratos (BETA): equipo interno con el módulo encendido (lib/contratos/access.ts)
+      { href: "/contratos", label: "Contratos", icon: IconContract, gate: "contratos", beta: true },
     ]
   },
   {
@@ -346,7 +349,7 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const { demoMode } = useClient();
   const sections = demoMode ? DEMO_SECTIONS : SECTIONS;
   const { isGenerating, genProgress, contacts } = useGeneration();
-  const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false, operaciones: false, misNumeros: false });
+  const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false, operaciones: false, misNumeros: false, contratos: false });
   useEffect(() => {
     const check = (gate: Gate, url: string, ok: (j: any) => boolean = (j) => !!j?.allowed) =>
       fetch(url).then((r) => (r.ok ? r.json() : null)).then((j) => setGates((g) => ({ ...g, [gate]: ok(j) }))).catch(() => {});
@@ -354,6 +357,7 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
     check("operaciones", "/api/operaciones?check=1");
     check("misNumeros", "/api/operaciones/sdr?check=1", (j) => !!j?.allowed && !j?.all);
     check("sdrIa", "/api/sdr-ia?check=1");
+    check("contratos", "/api/contratos?check=1");
   }, []);
   const visible = (item: Item) => !item.gate || gates[item.gate];
 
@@ -445,6 +449,7 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
       <Link key={key} href={item.href} className="sb-item group" data-active={isActive(item) || undefined}>
         <Icon size={16} stroke={1.5} className="shrink-0" />
         <span className="flex-1 min-w-0 truncate">{item.label}</span>
+        {item.beta && <span className="shrink-0 px-1.5 rounded text-[9px] font-semibold uppercase tracking-wide bg-[#9B4FC0]/30 text-white">Beta</span>}
         <button
           type="button"
           onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleFavorite(item.href); }}
