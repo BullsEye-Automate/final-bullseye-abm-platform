@@ -74,8 +74,10 @@ function frontendBaseUrl(): string {
   return process.env.PEITHO_FRONTEND_BASE_URL ?? 'https://app.peithob2b.com';
 }
 
+const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
 function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+  return s.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] ?? c);
 }
 
 async function enviarCorreoResearch(meetingId: string): Promise<void> {
