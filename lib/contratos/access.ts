@@ -9,10 +9,11 @@ import { readDoc } from "@/lib/centroProspeccion/store";
 // Editar: administración / gestión. El código no tiene roles: se usa una
 // lista de correos como en el resto de los módulos. CONTRATOS_EDITORES
 // (separados por coma) reemplaza la lista.
-// Pendiente: correos de Consuelo y José Antonio (pedirlos a Ingri).
 const DEFAULT_EDITORS = [
   "ihincapie@bullseye-abm.com",    // Ingri
   "cruizclavijo@bullseye-abm.com", // Colomba Ruiz (control de contratos)
+  "ccontador@bullseye-abm.com",    // Consuelo Contador
+  "jkarmy@bullseye-abm.com",       // José Antonio (Cote) Karmy
 ];
 
 export function contratosEditors(): string[] {
