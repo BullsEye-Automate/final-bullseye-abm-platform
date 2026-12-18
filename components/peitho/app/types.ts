@@ -171,6 +171,9 @@ export interface PreBrief {
   // Peitho los adjunta al brief cuando los encuentra en el portal.
   comentario_sdr?: string;
   informe_bullseye?: InformeBullseye;
+  // true = todavía solo trae el informe copiado al agendar; falta que Peitho
+  // lo complemente (botón "Complementar research")
+  solo_informe?: boolean;
   [key: string]: unknown;
 }
 
