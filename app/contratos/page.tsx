@@ -9,10 +9,11 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { IconExternalLink, IconLoader2, IconPlus, IconRefresh, IconTable } from "@tabler/icons-react";
 import { calcular, facturacionPorMoneda, hoyChile, indicadores, SEMAFORO_LABEL, UMBRALES, UPSELLING_ABIERTO, type Calculados } from "@/lib/contratos/compute";
+import { fugaDe, type FugaCliente } from "@/lib/contratos/fuga";
 import { ESTADOS, ETAPAS, fmtFecha, TIPOS_SERVICIO, type ContratoData } from "@/lib/contratos/schema";
 import { Bars, Dias, Header, money, Pill, SemaforoTag, Tabs, Txt, type ContratoApi } from "./ui";
 
-type Row = { id: string; data: ContratoData; calc: Calculados };
+type Row = { id: string; data: ContratoData; calc: Calculados; fuga?: FugaCliente | null };
 const s = (v: unknown) => (typeof v === "string" ? v : "");
 const norm = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
@@ -26,6 +27,12 @@ function useContratos() {
   const [planilla, setPlanilla] = useState<Planilla | null>(null);
   const [planillaUrl, setPlanillaUrl] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [fuga, setFuga] = useState<{ allowed: boolean; clientes: FugaCliente[]; error?: string } | null>(null);
+  // Alerta de fuga del Tablero de Operaciones: aparte, para no frenar la carga
+  useEffect(() => {
+    fetch("/api/contratos/fuga").then((r) => r.json()).then((j) => setFuga({ allowed: !!j.allowed, clientes: j.clientes ?? [], error: j.error }))
+      .catch(() => setFuga({ allowed: true, clientes: [], error: "No se pudo leer el Tablero de Operaciones" }));
+  }, []);
   useEffect(() => {
     fetch("/api/contratos").then(async (r) => {
       const j = await r.json().catch(() => ({}));
@@ -37,7 +44,9 @@ function useContratos() {
       setPlanilla(j.planilla ?? null); setPlanillaUrl(j.planillaUrl ?? null);
     }).catch((e) => setError(e.message));
   }, [tick]);
-  return { rows, canEdit, error, planilla, planillaUrl, reload: () => setTick((t) => t + 1) };
+  const withFuga = useMemo(() => rows && fuga?.allowed && fuga.clientes.length
+    ? rows.map((r) => ({ ...r, fuga: fugaDe(r.data, fuga.clientes) })) : rows, [rows, fuga]);
+  return { rows: withFuga, canEdit, error, planilla, planillaUrl, fuga, reload: () => setTick((t) => t + 1) };
 }
 
 const hace = (iso: string) => {
@@ -104,9 +113,32 @@ const Th = ({ children, onClick, dir }: { children: React.ReactNode; onClick?: (
     {children}{dir ? (dir === "asc" ? " ▲" : " ▼") : ""}
   </th>
 );
-const name = (r: Row) => <Link href={`/contratos/${encodeURIComponent(r.id)}`} className="font-medium text-brand hover:underline">{s(r.data.cliente) || "Sin dato"}</Link>;
+const enFuga = (r: Row) => !!r.fuga?.fuga && r.data.estado !== "Terminado";
+const FugaTag = () => <span className="ml-2 px-2 py-0.5 rounded-full text-[11px] bg-[#E0457B]/15 text-[#B5265A] whitespace-nowrap" title="Tablero de Operaciones: los dos meses cerrados anteriores bajo el 80% de la meta de reuniones">Riesgo de fuga</span>;
+const name = (r: Row) => <><Link href={`/contratos/${encodeURIComponent(r.id)}`} className="font-medium text-brand hover:underline">{s(r.data.cliente) || "Sin dato"}</Link>{enFuga(r) && <FugaTag />}</>;
+const pctTxt = (n: number | null | undefined) => (n == null ? "Sin dato" : `${Math.round(n * 100)}%`);
 
-function Panel({ rows }: { rows: Row[] }) {
+function FugaSection({ rows, fuga }: { rows: Row[]; fuga: { allowed: boolean; clientes: FugaCliente[]; error?: string } | null }) {
+  if (!fuga?.allowed) return null;
+  const list = rows.filter(enFuga);
+  return (
+    <section className="card p-4">
+      <h2 className="font-semibold text-[#140F3D]">En riesgo de fuga</h2>
+      <p className="text-xs text-ink-muted mb-2">Contratos no terminados de clientes con la alerta de fuga del Tablero de Operaciones: los dos meses cerrados anteriores bajo el 80% de la meta de reuniones.</p>
+      {!fuga.clientes.length && !fuga.error ? <p className="text-sm text-ink-muted flex items-center gap-2"><IconLoader2 size={14} className="animate-spin" /> Leyendo el Tablero de Operaciones…</p>
+        : fuga.error && !fuga.clientes.length ? <p className="text-sm text-danger-fg">{fuga.error}</p>
+        : !list.length ? <p className="text-sm text-ink-muted">Ningún cliente con contrato vigente tiene la alerta de fuga.</p>
+        : <table className="w-full text-sm"><thead className="text-ink-muted bg-canvas"><tr>
+            <th className="text-left px-3 py-2">Cliente</th><th className="text-left px-3 py-2">Estado del contrato</th><th className="text-left px-3 py-2">Cumplimiento mes anterior</th><th className="text-left px-3 py-2">Proyección del mes</th><th className="text-left px-3 py-2">Término</th>
+          </tr></thead><tbody>{list.map((r) => <tr key={r.id} className="border-t">
+            <td className="px-3 py-2">{name(r)}</td><td className="px-3 py-2"><Pill v={r.data.estado} /></td>
+            <td className="px-3 py-2">{pctTxt(r.fuga?.cumplAnterior)}</td><td className="px-3 py-2">{pctTxt(r.fuga?.pctProy)}</td>
+            <td className="px-3 py-2">{fmtFecha(r.calc.fechaTermino)}</td></tr>)}</tbody></table>}
+    </section>
+  );
+}
+
+function Panel({ rows, fuga }: { rows: Row[]; fuga: { allowed: boolean; clientes: FugaCliente[]; error?: string } | null }) {
   const k = indicadores(rows);
   const venc = rows.filter((r) => r.data.estado !== "Terminado" && r.calc.fechaTermino).sort((a, b) => (a.calc.diasParaVencer ?? 0) - (b.calc.diasParaVencer ?? 0));
   const porEstado = (["Activo", "Por renovar", "En negociación", "Pausado", "Terminado"] as string[])
@@ -134,6 +166,7 @@ function Panel({ rows }: { rows: Row[] }) {
         <Kpi label="Upselling abierto" value={k.upsellingAbierto} color="#9B4FC0" />
         <Kpi label="Etapa por confirmar" value={k.etapaPorConfirmar} color="#140F3D" />
       </div>
+      <FugaSection rows={rows} fuga={fuga} />
 
       <section className="card p-4">
         <h2 className="font-semibold text-[#140F3D]">Próximos vencimientos</h2>
@@ -281,7 +314,7 @@ function Listado({ rows }: { rows: Row[] }) {
 
 function ContratosPage() {
   const vista = useSearchParams().get("vista") === "listado" ? "listado" : "panel";
-  const { rows, canEdit, error, planilla, planillaUrl, reload } = useContratos();
+  const { rows, canEdit, error, planilla, planillaUrl, fuga, reload } = useContratos();
   return (
     <div className="space-y-4">
       <Header title="Contratos" subtitle={<>Contratos de los clientes: fechas, renovaciones, condiciones y upselling. Fechas calculadas con el día de hoy en Chile ({fmtFecha(hoyChile())}).</>}>
@@ -292,7 +325,7 @@ function ContratosPage() {
       {error ? <div className="card p-4 text-sm text-danger-fg">{error}</div>
         : !rows ? <div className="flex items-center gap-2 text-ink-muted"><IconLoader2 className="animate-spin" size={18} /> Cargando contratos…</div>
         : !rows.length ? <div className="card p-4 text-sm text-ink-muted">Aún no hay contratos cargados.</div>
-        : vista === "listado" ? <Listado rows={rows} /> : <Panel rows={rows} />}
+        : vista === "listado" ? <Listado rows={rows} /> : <Panel rows={rows} fuga={fuga} />}
       {rows && <p className="text-xs text-ink-subtle">Módulo en beta. {canEdit ? "Puedes crear y editar contratos." : "Solo lectura: editan administración y gestión."}</p>}
     </div>
   );

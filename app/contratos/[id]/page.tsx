@@ -2,6 +2,7 @@
 
 // Contratos (BETA): detalle de un contrato con todos sus campos agrupados,
 // los calculados, el historial de cambios y la acción «Registrar renovación».
+import { fugaDe, type FugaCliente } from "@/lib/contratos/fuga";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -31,6 +32,10 @@ export default function DetalleContrato({ params }: { params: { id: string } }) 
   const [c, setC] = useState<Contrato | null>(null);
   const [canEdit, setCanEdit] = useState(false);
   const [cliente, setCliente] = useState<{ id: string; nombre: string } | null>(null);
+  const [fugaCli, setFugaCli] = useState<FugaCliente[] | null>(null);
+  useEffect(() => {
+    fetch("/api/contratos/fuga").then((r) => r.json()).then((j) => setFugaCli(j.allowed ? j.clientes ?? [] : null)).catch(() => setFugaCli(null));
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -86,6 +91,7 @@ export default function DetalleContrato({ params }: { params: { id: string } }) 
         <span>Semáforo: <SemaforoTag s={calc.semaforo} /></span>
         {calc.alertaRespaldo && <span className="px-2 py-0.5 rounded-full text-xs bg-[#E0457B]/15 text-[#B5265A]">{calc.alertaRespaldo}</span>}
         <span className="text-ink-muted">Maestra: {typeof extra.clienteMaestra === "string" ? <b className="text-ink">{extra.clienteMaestra}</b> : "no está en la Maestra"}{typeof extra.clienteId === "string" ? <span className="text-ink-subtle"> · ID {extra.clienteId.slice(0, 8)}…</span> : typeof extra.clienteMaestra === "string" ? " · sin ID Cliente" : ""}</span>
+        {fugaCli && d.estado !== "Terminado" && fugaDe(d, fugaCli)?.fuga && <span className="px-2 py-0.5 rounded-full text-xs bg-[#E0457B]/15 text-[#B5265A]" title="Tablero de Operaciones: los dos meses cerrados anteriores bajo el 80% de la meta de reuniones">Riesgo de fuga</span>}
         {cliente && <Link href={`/clientes/${encodeURIComponent(cliente.id)}`} className="text-brand hover:underline">Cliente en la app: {cliente.nombre} →</Link>}
         {typeof extra.contratoAnterior === "string" && <Link href={`/contratos/${encodeURIComponent(extra.contratoAnterior)}`} className="text-brand hover:underline">Contrato anterior →</Link>}
         {typeof extra.contratoSiguiente === "string" && <Link href={`/contratos/${encodeURIComponent(extra.contratoSiguiente)}`} className="text-brand hover:underline">Renovación →</Link>}

@@ -288,7 +288,8 @@ Pedido de Ingri, sobre la propuesta de Cote («Seguimiento contratos BullsEye» 
 - **Apagar el módulo:** variable `CONTRATOS_BETA=off` o documento `config/modulos` del Centro con `contratosBeta: false` (la app solo lo lee). Apagado: no aparece en el menú y las APIs responden 404.
 - **Carga desde Excel (respaldo)** (`scripts/contratos/cargar.ts`, `npx tsx scripts/contratos/cargar.ts <archivo.xlsx|.csv|.json> [--aplicar | --verificar] [--hoja=…] [--esperado=…]`; lectura en `lib/contratos/importar.ts`): mismos encabezados que la planilla; por defecto exige la carga inicial (47: 12 Activo, 8 Por renovar, 8 En negociación, 19 Terminado); `--esperado=libre` para otras. Plantilla con desplegables: `docs/contratos/plantilla_contratos.xlsx`.
 - API con sesión: `GET /api/contratos` (`?check=1` para el menú, `?maestra=1` clientes de la Maestra), `POST` crear / sincronizar; `GET/PATCH /api/contratos/[id]`, `POST {action:"renovar"}`.
-- Idea anotada (pedido de Ingri): marcar «En riesgo de fuga» con la alerta de fuga del Tablero de Operaciones (2 meses bajo el 80% de la meta), cruzando por ID Cliente de la Maestra.
+- **En riesgo de fuga** (pedido de Ingri 18-dic-2026, `lib/contratos/fuga.ts`, `GET /api/contratos/fuga`): la alerta de fuga del Tablero de Operaciones del mes en curso (los dos meses cerrados anteriores bajo el 80% de la meta; `buildOperaciones`, su caché de 10 min) cruzada por nombre canónico (`canonClient`: primero «Cliente en la Maestra», si no el cliente). Etiqueta «Riesgo de fuga» en el Listado y el detalle y sección en el Panel, solo en contratos no terminados. Solo la ven quienes ven el Tablero (`canSeeOperaciones`) o editan contratos. Se pide aparte para no frenar la carga.
+- **Pendiente con Cote:** de dónde traer los documentos de los contratos (hoy en los proyectos de Claude de cada cliente, que el portal no puede leer) para completar los campos vacíos y el «Link contrato».
 
 ### Laboratorio privado (`/laboratorio/sdr-ia`, dic-2026)
 
