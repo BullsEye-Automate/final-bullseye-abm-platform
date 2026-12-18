@@ -166,7 +166,33 @@ export interface PreBrief {
   temas_recomendados?: string[];
   temas_evitar?: string[];
   casos_exito_sugeridos?: Array<{ caso?: string; por_que_aplica?: string }>;
+  // Informe de reunión (18-12-2026): lo que el SDR escribió en el formulario
+  // y el informe que BullsEye ya le mandó al cliente al agendar (con fuentes).
+  // Peitho los adjunta al brief cuando los encuentra en el portal.
+  comentario_sdr?: string;
+  informe_bullseye?: InformeBullseye;
+  // true = todavía solo trae el informe copiado al agendar; falta que Peitho
+  // lo complemente (botón "Complementar research")
+  solo_informe?: boolean;
   [key: string]: unknown;
+}
+
+export interface SourcedText {
+  texto?: string;
+  fuentes?: string[];
+}
+
+export interface InformeBullseye {
+  empresa?: string;
+  contacto?: string;
+  cargo?: string;
+  lo_que_conto?: string[];
+  sobre_empresa?: SourcedText;
+  contexto_titulo?: string;
+  contexto?: SourcedText[];
+  sobre_contacto?: SourcedText;
+  por_que_encaja?: string;
+  generado_el?: string;
 }
 
 export type PreBriefStatus = "none" | "running" | "done" | "failed";
