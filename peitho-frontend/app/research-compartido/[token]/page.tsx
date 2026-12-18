@@ -1,5 +1,6 @@
 import { fetchPublicResearch } from "@/lib/peithoBackend";
 import PreBriefView from "@/components/PreBriefView";
+import PedirResearchButton from "@/components/PedirResearchButton";
 
 // Página pública (10-09-2026, pedido explícito del usuario) — el link que se
 // comparte con el cliente externo (ShareResearchButton) resuelve acá. Sin
@@ -67,6 +68,8 @@ export default async function SharedResearchPage({ params }: { params: { token: 
         </div>
 
         <PreBriefView preBrief={research.pre_brief} />
+
+        {research.pre_brief?.solo_informe && <PedirResearchButton token={params.token} />}
 
         <p className="text-xs text-gray-400 text-center pt-2">
           Preparado con Peitho, de BullsEye. Este link solo muestra la investigación de esta reunión.
