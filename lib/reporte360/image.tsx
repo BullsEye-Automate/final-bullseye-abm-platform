@@ -49,18 +49,33 @@ function alertH(a: { text: string; action: string; owner: string }) {
   return 18 + linesOf(a.text, 23, INNER - 40) * 31 + linesOf(`» ${a.action} Responsable: ${a.owner}`, 20, INNER - 40) * 27;
 }
 
-export function report360Height(r: Report360Data): number {
-  let h = PAD + 190 + GAP + 2 * 150 + 18;
-  h += GAP + CARD_PAD + TITLE + r.alerts.reduce((s, a) => s + alertH(a), 0) + 56;
-  if (r.todayMeetings.length) h += GAP + CARD_PAD + TITLE + NOTE + Math.min(r.todayMeetings.length, MAX_TODAY) * 46 + (r.todayMeetings.length > MAX_TODAY ? 40 : 0);
-  h += GAP + CARD_PAD + TITLE + NOTE + 36 + r.clients.length * ROW + (r.covered.length ? 16 + linesOf(`Meta cubierta: ${r.covered.join(", ")}`, 21, INNER) * 30 : 0);
-  const low = r.stock.filter((s) => s.level === "bad" || s.level === "mid");
-  const ok = r.stock.filter((s) => s.level === "ok"), none = r.stock.filter((s) => s.level === "none");
-  if (r.stock.length) h += GAP + CARD_PAD + TITLE + NOTE + (low.length ? 36 + low.length * 46 : 0) + (ok.length ? 14 + linesOf(ok.map((s) => s.client).join(", ") + " Suficiente (10+ días):", 21, INNER) * 30 : 0) + (none.length ? 10 + linesOf(none.map((s) => s.client).join(", ") + " Sin dato:", 21, INNER) * 30 : 0);
-  h += GAP + CARD_PAD + TITLE + NOTE + 36 + r.cells.reduce((s, c) => s + 54 + c.rows.length * 48, 0);
-  const q = qualityLines(r);
-  if (q.length) h += GAP + CARD_PAD + TITLE + q.reduce((s, t) => s + 14 + linesOf(t, 21, INNER) * 30, 0);
-  return h + GAP + 30 + PAD;
+// Páginas del PDF: 1 = resumen, alertas y reuniones de hoy; 2 = clientes y
+// stock; 3 = SDR por célula y calidad del dato. Sin página = imagen completa.
+export type Part = 1 | 2 | 3;
+export const PARTS: Part[] = [1, 2, 3];
+const SMALL_HEAD = 110;
+
+export function report360Height(r: Report360Data, part?: Part): number {
+  const on = (p: Part) => !part || part === p;
+  let h = PAD + (!part || part === 1 ? 190 : SMALL_HEAD);
+  if (on(1)) {
+    h += GAP + 2 * 150 + 18;
+    h += GAP + CARD_PAD + TITLE + r.alerts.reduce((s, a) => s + alertH(a), 0) + 56;
+    if (r.todayMeetings.length) h += GAP + CARD_PAD + TITLE + NOTE + Math.min(r.todayMeetings.length, MAX_TODAY) * 46 + (r.todayMeetings.length > MAX_TODAY ? 40 : 0);
+  }
+  if (on(2)) {
+    h += GAP + CARD_PAD + TITLE + NOTE + 36 + r.clients.length * ROW + (r.covered.length ? 16 + linesOf(`Meta cubierta: ${r.covered.join(", ")}`, 21, INNER) * 30 : 0);
+    const low = r.stock.filter((s) => s.level === "bad" || s.level === "mid");
+    const ok = r.stock.filter((s) => s.level === "ok"), none = r.stock.filter((s) => s.level === "none");
+    if (r.stock.length) h += GAP + CARD_PAD + TITLE + NOTE + (low.length ? 36 + low.length * 46 : 0) + (ok.length ? 14 + linesOf(ok.map((s) => s.client).join(", ") + " Suficiente (10+ días):", 21, INNER) * 30 : 0) + (none.length ? 10 + linesOf(none.map((s) => s.client).join(", ") + " Sin dato:", 21, INNER) * 30 : 0);
+  }
+  if (on(3)) {
+    h += GAP + CARD_PAD + TITLE + NOTE + 36 + r.cells.reduce((s, c) => s + 54 + c.rows.length * 48, 0);
+    const q = qualityLines(r);
+    if (q.length) h += GAP + CARD_PAD + TITLE + q.reduce((s, t) => s + 14 + linesOf(t, 21, INNER) * 30, 0);
+    h += GAP + 30;
+  }
+  return h + PAD;
 }
 
 function qualityLines(r: Report360Data): string[] {
@@ -70,8 +85,9 @@ function qualityLines(r: Report360Data): string[] {
   return out;
 }
 
-export async function renderReport360Png(r: Report360Data): Promise<Buffer> {
-  const H = report360Height(r);
+export async function renderReport360Png(r: Report360Data, part?: Part): Promise<Buffer> {
+  const H = report360Height(r, part);
+  const on = (p: Part) => !part || part === p;
   const T = r.totals;
   const card = { display: "flex", flexDirection: "column" as const, background: C.white, borderRadius: 28, padding: "34px 36px", marginTop: GAP };
   const title = (t: string) => <div style={{ display: "flex", height: TITLE, fontSize: 30, fontWeight: 700, color: C.ink }}>{t}</div>;
@@ -105,12 +121,21 @@ export async function renderReport360Png(r: Report360Data): Promise<Buffer> {
 
   const el = (
     <div style={{ display: "flex", flexDirection: "column", width: W, height: H, background: C.bg, padding: PAD, fontFamily: "Outfit" }}>
+      {!part || part === 1 ? (
       <div style={{ display: "flex", flexDirection: "column", height: 190, borderRadius: 28, padding: "34px 44px", background: C.navy }}>
         <div style={{ display: "flex", fontSize: 22, fontWeight: 700, letterSpacing: 2, color: C.mint }}>BULLSEYE · REPORTE SDR 360</div>
         <div style={{ display: "flex", fontSize: 50, fontWeight: 800, color: C.white, marginTop: 6 }}>{`Meta de reuniones de ${monthName(r.month)}`}</div>
         <div style={{ display: "flex", fontSize: 24, color: "#c9c4e6", marginTop: 6 }}>{`${dayLabel(r.day)} · corte 8:30 hrs · llamadas del ${dayLabel(r.prevDay).toLowerCase()}`}</div>
       </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", height: SMALL_HEAD, borderRadius: 24, padding: "22px 36px", background: C.navy }}>
+          <div style={{ display: "flex", fontSize: 20, fontWeight: 700, letterSpacing: 2, color: C.mint }}>{`BULLSEYE · REPORTE SDR 360 · ${part} DE 3`}</div>
+          <div style={{ display: "flex", fontSize: 30, fontWeight: 800, color: C.white, marginTop: 6 }}>{`${dayLabel(r.day)} · ${part === 2 ? "Clientes y stock" : "SDR por célula"}`}</div>
+        </div>
+      )}
 
+      {on(1) ? (
+        <div style={{ display: "flex", flexDirection: "column" }}>
       <div style={{ display: "flex", justifyContent: "space-between", marginTop: GAP }}>
         {kpi(n(T.held), `/ ${n(T.goal)}`, `Reuniones realizadas (${pct(T.held, T.goal)} de la meta)`)}
         {kpi(`~${n(T.projected)}`, "", `Proyección al cierre (${pct(T.projected, T.goal)} de la meta)`, "teal")}
@@ -157,7 +182,11 @@ export async function renderReport360Png(r: Report360Data): Promise<Buffer> {
           {r.todayMeetings.length > MAX_TODAY ? <div style={{ display: "flex", height: 40, alignItems: "center", fontSize: 20, color: C.mute }}>{`y ${r.todayMeetings.length - MAX_TODAY} más`}</div> : null}
         </div>
       ) : null}
+        </div>
+      ) : null}
 
+      {on(2) ? (
+        <div style={{ display: "flex", flexDirection: "column" }}>
       <div style={card}>
         {title("Clientes con meta pendiente")}
         {note("Faltan = realizadas que faltan, descontando la asistencia esperada de lo ya agendado. Mín. = llamadas por día")}
@@ -215,7 +244,11 @@ export async function renderReport360Png(r: Report360Data): Promise<Buffer> {
           ) : null}
         </div>
       ) : null}
+        </div>
+      ) : null}
 
+      {on(3) ? (
+        <div style={{ display: "flex", flexDirection: "column" }}>
       <div style={card}>
         {title("SDR: llamadas de ayer vs mínimo diario")}
         {note(`Mínimo con tope de 100 por SDR${r.deficit > 0 ? ` (déficit a redistribuir: ${n(r.deficit)})` : ""}. Foco = clientes con mayor brecha (ayer / mín.)`)}
@@ -256,6 +289,8 @@ export async function renderReport360Png(r: Report360Data): Promise<Buffer> {
       <div style={{ display: "flex", justifyContent: "center", marginTop: GAP, fontSize: 18, color: C.mute2 }}>
         Fuentes: Allo, planilla de metas y reuniones, Centro de prospección · portal.bullseye-abm.com
       </div>
+        </div>
+      ) : null}
     </div>
   );
 

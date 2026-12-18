@@ -33,7 +33,7 @@ export default function EnviarReporte360() {
         rel="noreferrer"
         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm border hover:bg-black/5 transition"
       >
-        <IconEye size={15} /> Ver imagen de hoy
+        <IconEye size={15} /> Ver PDF de hoy
       </a>
       <button
         onClick={send}
