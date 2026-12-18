@@ -37,8 +37,24 @@ const RESEND_API_URL = 'https://api.resend.com/emails';
 
 const ultimaRevision = new Map<string, number>();
 
+// Las columnas de la migración 042, aseguradas acá también porque en Railway
+// `npm run migrate` no corre solo con el deploy (idempotente: add column if
+// not exists). Así el research automático funciona apenas se enciende.
+let columnasListas = false;
+async function asegurarColumnas(): Promise<void> {
+  if (columnasListas) return;
+  await pool.query(`alter table meetings add column if not exists research_auto boolean not null default false`);
+  await pool.query(`alter table meetings add column if not exists research_email_sent_at timestamptz`);
+  await pool.query(`alter table meetings add column if not exists research_email_mode text`);
+  columnasListas = true;
+}
+
 export async function runAutoResearch(): Promise<void> {
-  if (process.env.PEITHO_AUTO_RESEARCH === 'true') await copiarInformes();
+  const auto = process.env.PEITHO_AUTO_RESEARCH === 'true';
+  const mode = process.env.PEITHO_RESEARCH_EMAIL_MODE ?? 'off';
+  if (!auto && mode !== 'test' && mode !== 'activo') return;
+  await asegurarColumnas();
+  if (auto) await copiarInformes();
   await enviarAvisos();
 }
 
