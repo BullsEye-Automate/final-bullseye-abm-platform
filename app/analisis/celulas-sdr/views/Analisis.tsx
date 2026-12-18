@@ -274,7 +274,7 @@ export function ViewFicha() {
     const s = M.SD[key];
     const fl = sdrFilter(M, f, key);
     const a = agg(M, P, fl), b = Pp ? agg(M, Pp, fl) : null;
-    const all = M.sdrs.filter((x) => !x.nodata).map((x) => ({ s: x, a: agg(M, P, sdrFilter(M, { ...f, leader: "" }, x.key)) })).sort((x, y) => (y.a.compl ?? -1) - (x.a.compl ?? -1));
+    const all = M.sdrs.filter((x) => !x.nodata && x.active !== false).map((x) => ({ s: x, a: agg(M, P, sdrFilter(M, { ...f, leader: "" }, x.key)) })).sort((x, y) => (y.a.compl ?? -1) - (x.a.compl ?? -1));
     const rank = all.findIndex((x) => x.s.key === key) + 1;
     const tm = all.filter((x) => (s.group === "cell" ? x.s.leaderKey === s.leaderKey : x.s.group === s.group));
     const rankT = tm.findIndex((x) => x.s.key === key) + 1;
