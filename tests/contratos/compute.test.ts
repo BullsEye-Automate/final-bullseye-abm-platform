@@ -105,11 +105,11 @@ describe("valor total, indicadores y facturación", () => {
     expect(f).toEqual([{ moneda: "UF", total: 28, contratos: 1 }, { moneda: "USD", total: 4780, contratos: 2 }]);
   });
   it("indicadores", () => {
-    const rows = [
+    const rows = ([
       { estado: "Activo", fechaInicio: "2026-11-01", duracionMeses: 2, diasAviso: 15, upsellingEstado: "Identificado" },
       { estado: "Por renovar", fechaInicio: "2026-01-01", duracionMeses: 12, etapa: "Por confirmar" },
       { estado: "Terminado", fechaInicio: "2026-01-01", duracionMeses: 1, upsellingEstado: "Ganado" },
-    ].map((data: ContratoData) => ({ data, calc: calcular(data, HOY) }));
+    ] as ContratoData[]).map((data) => ({ data, calc: calcular(data, HOY) }));
     expect(indicadores(rows)).toEqual({ activos: 1, porRenovar: 1, enNegociacion: 0, vencen60: 2, renovRojoAmarillo: 2, alertasRespaldo: 1, upsellingAbierto: 1, etapaPorConfirmar: 1 });
   });
 });

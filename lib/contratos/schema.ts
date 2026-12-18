@@ -70,7 +70,7 @@ export const FIELDS: FieldDef[] = [
 ];
 
 export const FIELD_BY_KEY: Record<string, FieldDef> = Object.fromEntries(FIELDS.map((f) => [f.key, f]));
-// clienteId enlaza con la colección "clientes" (ficha del Centro); no se edita en el formulario
+// clienteId = «ID Cliente» de la Maestra (pestaña Maestra IA = id del cliente en la app); se elige en el formulario
 export const EDITABLE_KEYS = FIELDS.map((f) => f.key);
 
 export type ContratoData = Record<string, string | number | null> & { cliente?: string | null; clienteId?: string | null };

@@ -11,8 +11,9 @@ import { FIELDS, FIELD_BY_KEY } from "./schema";
 export const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 const ALIASES: Record<string, string[]> = {
-  id: ["id", "idcontrato", "idcontratos"],
-  clienteId: ["clienteid", "idcliente", "idficha", "idfichacentro"],
+  id: ["id", "idcontrato", "idcontratos", "iddelcontrato"],
+  clienteId: ["clienteid", "idcliente", "idclientemaestra"],
+  clienteMaestra: ["clienteenlamaestra", "clientemaestra"],
   cliente: ["cliente"],
   tipoServicio: ["tipodeservicio", "tiposervicio", "servicio"],
   servicios: ["servicioscontratados", "servicios"],
@@ -34,7 +35,8 @@ const ALIASES: Record<string, string[]> = {
   cerroVendedor: ["cerrovendedor", "cerro"],
   kam: ["kamdelacuenta", "kam"],
 };
-// Columnas calculadas que pueden venir en el Excel: se ignoran (no se guardan)
+// Columnas calculadas o informativas que pueden venir en el Excel / la
+// planilla: se ignoran (no se guardan).
 export const CALCULADAS = new Set(["fechatermino", "diasparavencer", "estadorenovacion", "semaforo", "alertaderespaldo",
   "valortotalcontrato", "valortotal", "fechalimiteaviso", "fechalimitedeaviso", "fecha1aalerta", "diasparalimite", "responsablerenovacion"]);
 
@@ -78,7 +80,7 @@ export function normValue(key: string, v: unknown): unknown {
   return String(v).trim();
 }
 
-export type FilaImportada = { fila: number; id: string; clienteId: string | null; input: Record<string, unknown> };
+export type FilaImportada = { fila: number; id: string; clienteId: string | null; clienteMaestra: string | null; input: Record<string, unknown> };
 
 // Convierte filas {encabezado: valor} → entradas para validateContrato.
 // Devuelve además los encabezados que no se reconocieron y los calculados ignorados.
@@ -91,7 +93,7 @@ export function filasAContratos(rows: Record<string, unknown>[]): {
   rows.forEach((r, i) => {
     const input: Record<string, unknown> = {};
     for (const f of FIELDS) input[f.key] = null;
-    let id = "", clienteId: string | null = null;
+    let id = "", clienteId: string | null = null, clienteMaestra: string | null = null;
     let vacia = true;
     for (const [h, v] of Object.entries(r)) {
       const k = hm.get(fold(h));
@@ -99,10 +101,11 @@ export function filasAContratos(rows: Record<string, unknown>[]): {
       if (!k) { (CALCULADAS.has(fold(h)) ? ignorados : desconocidos).add(h); continue; }
       if (k === "id") id = v == null ? "" : String(v).trim();
       else if (k === "clienteId") clienteId = v == null || String(v).trim() === "" ? null : String(v).trim();
+      else if (k === "clienteMaestra") clienteMaestra = v == null || String(v).trim() === "" ? null : String(v).trim();
       else input[k] = normValue(k, v);
     }
     if (vacia) return; // filas vacías del Excel
-    filas.push({ fila: i + 2, id, clienteId, input }); // +2: encabezado en la fila 1
+    filas.push({ fila: i + 2, id, clienteId, clienteMaestra, input }); // +2: encabezado en la fila 1
   });
   return { filas, desconocidos: [...desconocidos], ignorados: [...ignorados] };
 }

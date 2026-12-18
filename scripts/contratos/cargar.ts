@@ -1,11 +1,13 @@
-// Contratos (BETA): carga desde el Excel de contratos (o un JSON / CSV).
+// Contratos (BETA): carga desde un Excel de contratos (o un JSON / CSV).
+// Uso de respaldo: lo normal es que el portal lea la planilla de Google
+// «Contratos BullsEye (portal)» sola (lib/contratos/sheet.ts).
 //
 // Uso (desde la raíz del repo):
 //   npx tsx scripts/contratos/cargar.ts <archivo.xlsx|.csv|.json>              → solo revisa (no escribe)
 //   npx tsx scripts/contratos/cargar.ts <archivo> --aplicar                    → escribe y verifica la base
 //   npx tsx scripts/contratos/cargar.ts <archivo> --verificar                  → solo verifica la base
 // Opciones: --hoja="Contratos" (Excel; por defecto la hoja «Contratos» o la primera)
-//           --esperado="38;Activo=12;Por renovar=7;Terminado=19" (por defecto, la carga inicial)
+//           --esperado="47;Activo=12;Por renovar=8;En negociación=8;Terminado=19" (por defecto, la carga inicial)
 //           --esperado=libre (cargas posteriores: no exige conteos)
 // Para --aplicar / --verificar: SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY del
 // ambiente (prueba primero). Requiere la migración supabase/20261218_contratos_migration.sql.
@@ -15,7 +17,7 @@
 //   conteos no calzan con --esperado, hay ids repetidos o vacíos o valores
 //   fuera de las listas, NO se escribe nada.
 // - Columna «ID» obligatoria = id del documento. Si existe se actualiza (se
-//   puede volver a correr sin duplicar). «ID cliente» (opcional) = ficha del Centro.
+//   puede volver a correr sin duplicar). «ID Cliente» (opcional) = ID Cliente de la Maestra.
 // - Encabezados en español (los del formulario o los de la planilla de Cote;
 //   ver lib/contratos/importar.ts). Celda vacía = vacío; no se rellena nada.
 //   Las columnas calculadas (término, días, semáforo…) se ignoran.
@@ -32,7 +34,7 @@ const BY = "carga-inicial";
 
 type Doc = { id: string; data: Record<string, unknown> };
 type Esperado = { total: number; porEstado: Record<string, number> } | null;
-let ESPERADO: Esperado = { total: 38, porEstado: { "Activo": 12, "Por renovar": 7, "Terminado": 19 } };
+let ESPERADO: Esperado = { total: 47, porEstado: { "Activo": 12, "Por renovar": 8, "En negociación": 8, "Terminado": 19 } };
 
 function parseEsperado(v: string): Esperado {
   if (v === "libre") return null;
@@ -67,7 +69,7 @@ function revisarArchivo(path: string, hoja?: string): Doc[] {
     ids.add(f.id);
     const { data, errors } = validateContrato(f.input);
     for (const [k, e] of Object.entries(errors)) errores.push(`${tag}: ${k} = ${JSON.stringify(f.input[k])} → ${e}`);
-    docs.push({ id: f.id, data: { ...data, clienteId: f.clienteId } });
+    docs.push({ id: f.id, data: { ...data, clienteId: f.clienteId, clienteMaestra: f.clienteMaestra } });
   }
 
   const porEstado: Record<string, number> = {};

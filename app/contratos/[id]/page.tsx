@@ -30,7 +30,7 @@ export default function DetalleContrato({ params }: { params: { id: string } }) 
   const router = useRouter();
   const [c, setC] = useState<Contrato | null>(null);
   const [canEdit, setCanEdit] = useState(false);
-  const [ficha, setFicha] = useState<{ id: string; nombre: string | null } | null>(null);
+  const [cliente, setCliente] = useState<{ id: string; nombre: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -38,7 +38,7 @@ export default function DetalleContrato({ params }: { params: { id: string } }) 
     fetch(`/api/contratos/${encodeURIComponent(params.id)}`).then(async (r) => {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error ?? "No encontrado");
-      setC(j.contrato); setCanEdit(!!j.canEdit); setFicha(j.ficha);
+      setC(j.contrato); setCanEdit(!!j.canEdit); setCliente(j.cliente ?? null);
     }).catch((e) => setError(e.message));
   }, [params.id]);
 
@@ -85,7 +85,8 @@ export default function DetalleContrato({ params }: { params: { id: string } }) 
         <Pill v={d.estado} />
         <span>Semáforo: <SemaforoTag s={calc.semaforo} /></span>
         {calc.alertaRespaldo && <span className="px-2 py-0.5 rounded-full text-xs bg-[#E0457B]/15 text-[#B5265A]">{calc.alertaRespaldo}</span>}
-        {ficha && <Link href="/centro-prospeccion#clientes" className="text-brand hover:underline">Ficha del cliente{ficha.nombre ? `: ${ficha.nombre}` : ""} →</Link>}
+        <span className="text-ink-muted">Maestra: {typeof extra.clienteMaestra === "string" ? <b className="text-ink">{extra.clienteMaestra}</b> : "no está en la Maestra"}{typeof extra.clienteId === "string" ? <span className="text-ink-subtle"> · ID {extra.clienteId.slice(0, 8)}…</span> : typeof extra.clienteMaestra === "string" ? " · sin ID Cliente" : ""}</span>
+        {cliente && <Link href={`/clientes/${encodeURIComponent(cliente.id)}`} className="text-brand hover:underline">Cliente en la app: {cliente.nombre} →</Link>}
         {typeof extra.contratoAnterior === "string" && <Link href={`/contratos/${encodeURIComponent(extra.contratoAnterior)}`} className="text-brand hover:underline">Contrato anterior →</Link>}
         {typeof extra.contratoSiguiente === "string" && <Link href={`/contratos/${encodeURIComponent(extra.contratoSiguiente)}`} className="text-brand hover:underline">Renovación →</Link>}
       </div>

@@ -11,7 +11,7 @@ export const COLLECTION = "contratos";
 const HIST_MAX = 300;
 
 export type Cambio = { campo: string; antes: unknown; despues: unknown };
-export type HistEntry = { at: string; by: string; accion: "crear" | "editar" | "carga" | "renovar"; cambios: Cambio[] };
+export type HistEntry = { at: string; by: string; accion: "crear" | "editar" | "carga" | "renovar" | "planilla"; cambios: Cambio[] };
 
 type Row = { doc_id: string; data: Record<string, unknown>; version: number; updated_at: string };
 const toContrato = (r: Row): Contrato => ({ id: r.doc_id, version: r.version, updatedAt: r.updated_at, data: r.data as ContratoData });
@@ -39,7 +39,7 @@ export async function getContrato(id: string): Promise<Contrato | null> {
 // Campos que cambian entre el documento actual y los nuevos valores
 export function diffCampos(prev: Record<string, unknown>, next: Record<string, unknown>): Cambio[] {
   const out: Cambio[] = [];
-  for (const f of [...FIELDS.map((x) => x.key), "clienteId"]) {
+  for (const f of [...FIELDS.map((x) => x.key), "clienteId", "clienteMaestra"]) {
     if (!(f in next)) continue;
     const a = prev[f] ?? null, b = next[f] ?? null;
     if (JSON.stringify(a) !== JSON.stringify(b)) out.push({ campo: f, antes: a, despues: b });
@@ -65,6 +65,13 @@ export async function writeContrato(p: {
   return data as WriteStatus;
 }
 
+// Id correlativo como los de la planilla (CTR-001…): el siguiente al mayor
+export function nextContratoId(existentes: string[]): string {
+  let max = 0;
+  for (const id of existentes) { const m = /^CTR-(\d+)$/.exec(id); if (m) max = Math.max(max, Number(m[1])); }
+  return `CTR-${String(max + 1).padStart(3, "0")}`;
+}
+
 export function newContratoId(): string {
   const a = "abcdefghijklmnopqrstuvwxyz0123456789";
   let s = "ctr-";
@@ -72,17 +79,14 @@ export function newContratoId(): string {
   return s;
 }
 
-// Nombre y link de la ficha del Centro (colección "clientes") de cada clienteId
-export async function fichaNames(ids: string[]): Promise<Record<string, string>> {
-  const uniq = [...new Set(ids.filter(Boolean))];
+// Nombre del cliente en la app (tabla clients) de cada clienteId. El
+// clienteId es el «ID Cliente» de la Maestra (= id del cliente en la app).
+export async function clientNames(ids: string[]): Promise<Record<string, string>> {
+  const uniq = [...new Set(ids.filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
   if (!uniq.length) return {};
-  const { data, error } = await supabaseAdmin().from("centro_docs").select("doc_id, data")
-    .eq("collection", "clientes").in("doc_id", uniq);
+  const { data, error } = await supabaseAdmin().from("clients").select("id, name").in("id", uniq);
   if (error) return {};
   const out: Record<string, string> = {};
-  for (const r of data ?? []) {
-    const d = r.data as Record<string, unknown>;
-    out[r.doc_id as string] = String(d.nombre ?? d.name ?? d.cliente ?? r.doc_id);
-  }
+  for (const r of data ?? []) out[r.id as string] = String(r.name ?? r.id);
   return out;
 }

@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { IconLoader2, IconPlus } from "@tabler/icons-react";
+import { IconExternalLink, IconLoader2, IconPlus, IconRefresh, IconTable } from "@tabler/icons-react";
 import { calcular, facturacionPorMoneda, hoyChile, indicadores, SEMAFORO_LABEL, UMBRALES, UPSELLING_ABIERTO, type Calculados } from "@/lib/contratos/compute";
 import { ESTADOS, ETAPAS, fmtFecha, TIPOS_SERVICIO, type ContratoData } from "@/lib/contratos/schema";
 import { Bars, Dias, Header, money, Pill, SemaforoTag, Tabs, Txt, type ContratoApi } from "./ui";
@@ -16,10 +16,16 @@ type Row = { id: string; data: ContratoData; calc: Calculados };
 const s = (v: unknown) => (typeof v === "string" ? v : "");
 const norm = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
+type FilaError = { fila: number; id: string | null; cliente: string | null; mensajes: string[] };
+type Planilla = { at: string; ok: boolean; error?: string; filas: number; creados: number; actualizados: number; errores: FilaError[]; soloEnPortal: { id: string; cliente: string | null }[] };
+
 function useContratos() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [canEdit, setCanEdit] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [planilla, setPlanilla] = useState<Planilla | null>(null);
+  const [planillaUrl, setPlanillaUrl] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     fetch("/api/contratos").then(async (r) => {
       const j = await r.json().catch(() => ({}));
@@ -28,9 +34,60 @@ function useContratos() {
       const hoy = hoyChile();
       setRows((j.contratos as ContratoApi[]).map((c) => ({ id: c.id, data: c.data, calc: calcular(c.data, hoy) })));
       setCanEdit(!!j.canEdit);
+      setPlanilla(j.planilla ?? null); setPlanillaUrl(j.planillaUrl ?? null);
     }).catch((e) => setError(e.message));
-  }, []);
-  return { rows, canEdit, error };
+  }, [tick]);
+  return { rows, canEdit, error, planilla, planillaUrl, reload: () => setTick((t) => t + 1) };
+}
+
+const hace = (iso: string) => {
+  const min = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+  return min < 1 ? "recién" : min < 60 ? `hace ${min} min` : `el ${new Date(iso).toLocaleString("es-CL", { timeZone: "America/Santiago", dateStyle: "short", timeStyle: "short" })}`;
+};
+
+// Franja de la planilla de Google que alimenta el módulo (lib/contratos/sheet.ts)
+function PlanillaBar({ planilla, url, onSynced }: { planilla: Planilla | null; url: string | null; onSynced: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  if (!url) return null;
+  const sync = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await fetch("/api/contratos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "sincronizar" }) });
+      const j = await r.json().catch(() => ({}));
+      const p = j.planilla as Planilla | undefined;
+      setMsg(p?.ok ? `Listo: ${p.creados} nuevos y ${p.actualizados} actualizados.` : p?.error ?? j.error ?? "No se pudo leer la planilla");
+      onSynced();
+    } finally { setBusy(false); }
+  };
+  const errs = planilla?.errores ?? [], solo = planilla?.soloEnPortal ?? [];
+  return (
+    <div className="card p-3 text-sm space-y-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="inline-flex items-center gap-1 text-ink-muted"><IconTable size={16} /> La planilla <b className="text-ink">Contratos BullsEye (portal)</b> manda; lo que se edita aquí también se guarda allá.</span>
+        {planilla && <span className={planilla.ok ? "text-ink-muted" : "text-danger-fg"}>{planilla.ok ? `Leída ${hace(planilla.at)} · ${planilla.filas} filas` : `No se pudo leer ${hace(planilla.at)}: ${planilla.error}`}</span>}
+        <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand hover:underline"><IconExternalLink size={14} /> Abrir planilla</a>
+        <button type="button" className="btn btn-secondary inline-flex items-center gap-1 !py-1" disabled={busy} onClick={sync}>
+          {busy ? <IconLoader2 size={14} className="animate-spin" /> : <IconRefresh size={14} />} Sincronizar ahora
+        </button>
+        {msg && <span className="text-ink-muted">{msg}</span>}
+      </div>
+      {errs.length > 0 && (
+        <details className="rounded-md bg-[#E0457B]/10 px-3 py-2">
+          <summary className="cursor-pointer text-[#B5265A]">{errs.length} fila{errs.length === 1 ? "" : "s"} de la planilla con errores: no se copiaron (el portal muestra su versión anterior)</summary>
+          <ul className="mt-2 space-y-1 text-xs">
+            {errs.map((e) => <li key={e.fila}><b>Fila {e.fila}</b>{e.cliente ? ` (${e.cliente})` : ""}: {e.mensajes.join(" · ")}</li>)}
+          </ul>
+        </details>
+      )}
+      {solo.length > 0 && (
+        <details className="rounded-md bg-[#F5B83D]/15 px-3 py-2">
+          <summary className="cursor-pointer text-[#8A5A00]">{solo.length} contrato{solo.length === 1 ? "" : "s"} del portal ya no está{solo.length === 1 ? "" : "n"} en la planilla (no se borraron)</summary>
+          <ul className="mt-2 space-y-1 text-xs">{solo.map((c) => <li key={c.id}><Link className="text-brand hover:underline" href={`/contratos/${encodeURIComponent(c.id)}`}>{c.id}</Link>{c.cliente ? ` · ${c.cliente}` : ""}</li>)}</ul>
+        </details>
+      )}
+    </div>
+  );
 }
 
 function Kpi({ label, value, color }: { label: string; value: number; color: string }) {
@@ -224,13 +281,14 @@ function Listado({ rows }: { rows: Row[] }) {
 
 function ContratosPage() {
   const vista = useSearchParams().get("vista") === "listado" ? "listado" : "panel";
-  const { rows, canEdit, error } = useContratos();
+  const { rows, canEdit, error, planilla, planillaUrl, reload } = useContratos();
   return (
     <div className="space-y-4">
       <Header title="Contratos" subtitle={<>Contratos de los clientes: fechas, renovaciones, condiciones y upselling. Fechas calculadas con el día de hoy en Chile ({fmtFecha(hoyChile())}).</>}>
         {canEdit && <Link href="/contratos/nuevo" className="btn btn-primary inline-flex items-center gap-1"><IconPlus size={16} /> Nuevo contrato</Link>}
       </Header>
       <Tabs active={vista} />
+      <PlanillaBar planilla={planilla} url={planillaUrl} onSynced={reload} />
       {error ? <div className="card p-4 text-sm text-danger-fg">{error}</div>
         : !rows ? <div className="flex items-center gap-2 text-ink-muted"><IconLoader2 className="animate-spin" size={18} /> Cargando contratos…</div>
         : !rows.length ? <div className="card p-4 text-sm text-ink-muted">Aún no hay contratos cargados.</div>
