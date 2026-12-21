@@ -69,7 +69,7 @@ export default async function SharedResearchPage({ params }: { params: { token: 
 
         <PreBriefView preBrief={research.pre_brief} />
 
-        {research.pre_brief?.solo_informe && <PedirResearchButton token={params.token} />}
+        {research.pre_brief?.solo_informe && research.puede_pedir_research && <PedirResearchButton token={params.token} />}
 
         <p className="text-xs text-gray-400 text-center pt-2">
           Preparado con Peitho, de BullsEye. Este link solo muestra la investigación de esta reunión.

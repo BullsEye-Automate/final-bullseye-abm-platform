@@ -30,7 +30,12 @@ publicResearchRouter.get('/public/research/:token', async (req, res) => {
       return;
     }
 
-    res.json(meeting);
+    // El botón "Pedir research completo" solo se muestra si hay a dónde
+    // mandar la solicitud (si no, el ejecutivo apretaría y vería un error).
+    const puedePedir = Boolean(
+      (process.env.PEITHO_RESEARCH_REQUEST_TO ?? process.env.PEITHO_RESEARCH_EMAIL_TEST_TO) && process.env.RESEND_API_KEY
+    );
+    res.json({ ...meeting, puede_pedir_research: puedePedir });
   } catch (error) {
     console.error('Error en GET /public/research/:token', error);
     res.status(500).json({ error: 'Error consultando el research' });
