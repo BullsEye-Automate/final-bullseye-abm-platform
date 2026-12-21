@@ -50,7 +50,8 @@ async function asegurarColumnas(): Promise<void> {
 }
 
 export async function runAutoResearch(): Promise<void> {
-  const auto = process.env.PEITHO_AUTO_RESEARCH === 'true';
+  // Encendido por defecto desde el 21-12-2026 (sin acceso a Railway); se apaga con PEITHO_AUTO_RESEARCH=false.
+  const auto = process.env.PEITHO_AUTO_RESEARCH !== 'false';
   const mode = process.env.PEITHO_RESEARCH_EMAIL_MODE ?? 'off';
   if (!auto && mode !== 'test' && mode !== 'activo') return;
   await asegurarColumnas();

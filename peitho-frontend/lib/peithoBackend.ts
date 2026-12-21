@@ -507,6 +507,7 @@ export interface PublicResearch {
   start_time: string | null;
   pre_brief: PreBrief;
   cliente_bullseye: string | null;
+  puede_pedir_research?: boolean;
 }
 
 // Sin backendFetch (esta página no tiene sesión de Supabase — es pública a

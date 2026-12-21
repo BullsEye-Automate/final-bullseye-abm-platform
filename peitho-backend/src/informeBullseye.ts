@@ -46,10 +46,25 @@ export interface InformeEncontrado {
 
 const PORTAL_TIMEOUT_MS = 10_000;
 
+// 21-12-2026: el portal tiene una sola URL de producción, así que va por
+// defecto — Ingri no tiene acceso a Railway para cargar la variable. Con
+// BULLSEYE_PORTAL_URL=off se apaga todo.
+const PORTAL_URL_DEFAULT = 'https://portal.bullseye-abm.com';
+let avisoSinClave = false;
+
 function portalConfig(): { base: string; key: string } | null {
-  const base = process.env.BULLSEYE_PORTAL_URL?.replace(/\/+$/, '');
+  const raw = process.env.BULLSEYE_PORTAL_URL ?? PORTAL_URL_DEFAULT;
+  if (raw === 'off') return null;
+  const base = raw.replace(/\/+$/, '');
   const key = process.env.PEITHO_INTEGRATION_KEY;
-  return base && key ? { base, key } : null;
+  if (!key) {
+    if (!avisoSinClave) {
+      console.error('[informe-bullseye] falta PEITHO_INTEGRATION_KEY — Peitho no puede leer los informes del portal');
+      avisoSinClave = true;
+    }
+    return null;
+  }
+  return { base, key };
 }
 
 async function portalGet(path: string, params: Record<string, string>): Promise<any | null> {
