@@ -283,11 +283,12 @@ export async function runUnifiedSearch(
     lenient?: boolean;
     clientId?: string | null; // solo para registrar el costo de IA por cliente
   }
-): Promise<{ cards: CompanyCard[]; next: SearchCursor; needsFilters: boolean }> {
+): Promise<{ cards: CompanyCard[]; next: SearchCursor; needsFilters: boolean; sourceError?: string }> {
   const props = await listPoolProperties(db);
   let cursor = { ...opts.cursor };
   const cards: CompanyCard[] = [];
   let needsFilters = false;
+  let sourceError: string | undefined;
 
   if (cursor.phase === "hubspot") {
     const pool = await toPoolFilters(db, opts.filters, opts.catalog, props, opts.lenient, opts.clientId);
@@ -324,13 +325,15 @@ export async function runUnifiedSearch(
         const exhausted = r.data.companies.length < opts.pageSize || (r.data.total != null && cursor.lemPage * opts.pageSize >= r.data.total);
         cursor = exhausted ? { ...cursor, phase: "done" } : { ...cursor, lemPage: cursor.lemPage + 1 };
       } else {
+        // Una falla de Lemlist no es «se acabaron las empresas»: el cursor queda
+        // donde estaba para reintentar (antes se marcaba la búsqueda como agotada)
         console.error("Lemlist search:", r.status, r.error);
-        cursor = { ...cursor, phase: "done" };
+        sourceError = `Lemlist no respondió (${r.status || "sin conexión"})`;
       }
     }
   }
 
-  return { cards, next: cursor, needsFilters };
+  return { cards, next: cursor, needsFilters, ...(sourceError ? { sourceError } : {}) };
 }
 
 export function parseCursor(raw: unknown): SearchCursor {

@@ -6,7 +6,7 @@ import {
   buildFilterCatalog, FIRST_CURSOR, parseCursor, runUnifiedSearch, sanitizeUnifiedFilters,
 } from "@/lib/unifiedSearch";
 import type { UnifiedFilters } from "@/lib/unifiedFilterDefs";
-import { auditCompany, loadAuditContext } from "@/lib/centroProspeccion/recoAudit";
+import { auditCompany, loadAuditContext, prefetchLive } from "@/lib/centroProspeccion/recoAudit";
 import { companyMinFit } from "@/lib/centroProspeccion/prioritarios";
 
 // Búsqueda estructurada de empresas para las Solicitudes de investigación
@@ -67,12 +67,14 @@ export async function buscarEmpresas(db: SupabaseClient, clientId: string, opts:
   const minFit = await companyMinFit(db, clientId, BUSCAR_MIN_FIT);
   const found: FoundCompany[] = [];
   let scanned = 0, blocked = 0, lowFit = 0, existing = 0;
+  let errorFuente: string | null = null;
   while (found.length < want && state.c.phase !== "done" && Date.now() < opts.deadline - 25_000) {
     const r = await runUnifiedSearch(db, {
       filters: state.f, cursor: state.c, pageSize: PAGE, exclusions, lemlistKey, clientId,
       catalog: { industryTaxonomy: lemlistKey ? "lemlist" : "hubspot" }, lenient: true,
     });
     state = { f: state.f, c: r.next };
+    await prefetchLive(audit, r.cards.map((c) => c.domain));
     const cand = [];
     for (const c of r.cards) {
       const v = auditCompany(audit, c.name, c.domain);
@@ -100,6 +102,7 @@ export async function buscarEmpresas(db: SupabaseClient, clientId: string, opts:
         ...(note ? { revisar: note } : {}),
       });
     }
+    if (r.sourceError) { errorFuente = r.sourceError; break; }
     if (!r.cards.length && r.next.phase === "done") break;
   }
   const agotado = state.c.phase === "done";
@@ -107,6 +110,7 @@ export async function buscarEmpresas(db: SupabaseClient, clientId: string, opts:
     empresas: found.sort((a, b) => b.fit - a.fit).slice(0, want),
     revisadas: scanned, ocultas_ya_trabajadas: blocked, bajo_calce: lowFit, ya_clientes: existing,
     agotado,
+    ...(errorFuente ? { error_fuente: errorFuente } : {}),
     cursor: agotado ? null : enc(state),
     filtros_usados: state.f,
   };

@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { requireWishlistActor } from "@/lib/portalAuth";
 import { normalizeDomain } from "@/lib/hubspotPool";
 import { loadClientLots } from "@/lib/wishlistLotesServer";
-import { auditCompany, coreName, fullDomain, loadAuditContext } from "@/lib/centroProspeccion/recoAudit";
+import { auditCompany, coreName, fullDomain, loadAuditContext, prefetchLive } from "@/lib/centroProspeccion/recoAudit";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -46,6 +46,7 @@ export async function POST(req: NextRequest) {
     loadAuditContext(db, user.clientId, { pending: true }),
     db.from("client_wishlist").select("id, company_name, domain, status").eq("client_id", user.clientId).limit(20_000),
   ]);
+  await prefetchLive(ctx, raw.map((r) => (typeof r.website === "string" ? r.website : null)));
   const lotName = new Map(lots.map((l) => [l.id, l.name]));
   const byDom = new Map<string, { id: string; status: string }>();
   const byCore = new Map<string, { id: string; status: string }>();

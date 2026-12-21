@@ -6,7 +6,7 @@ import {
 import { signedAssetUrl } from "@/lib/centroProspeccion/assets";
 import { isValidMcpSecret } from "@/lib/centroProspeccion/mcpSecret";
 import { loadClientLinks } from "@/lib/centroProspeccion/portalLink";
-import { auditCompany, loadAuditContext } from "@/lib/centroProspeccion/recoAudit";
+import { auditCompany, loadAuditContext, prefetchLive } from "@/lib/centroProspeccion/recoAudit";
 import { buscarEmpresas } from "@/lib/centroProspeccion/buscarEmpresas";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getPortalIcp, IcpPortalError, setPortalIcp, ICP_FIELD_KEYS } from "@/lib/centroProspeccion/icpPortal";
@@ -288,6 +288,7 @@ async function callTool(name: string, a: Record<string, unknown>): Promise<unkno
           empresas: ctx.refs.slice(0, 6000).map((r) => [r.name, r.dom ?? "", r.src]),
         };
       }
+      await prefetchLive(ctx, list.map((e) => (typeof e?.web === "string" ? e.web : null)));
       const out = list.map((e) => {
         const nombre = String(e?.nombre ?? "").trim();
         const web = typeof e?.web === "string" && e.web.trim() && !/no encontrado/i.test(e.web) ? e.web.trim() : null;

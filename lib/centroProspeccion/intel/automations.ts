@@ -2,7 +2,9 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { readMaster } from "@/lib/celulasSdr/sheets";
 import { leaderEmail } from "@/lib/celulasSdr/server/alertsMail";
 import { kamFor, readMasterPeople, resolveSdr } from "@/lib/respuestasLemlist/directory";
-import { RecoInputError, runRecommendationRound } from "@/lib/wishlistRecommendations";
+import { getClientIcpText } from "@/lib/wishlist";
+import { icpHash } from "@/lib/wishlistFit";
+import { RecoInputError, runRecommendationRound, visibleRecommendations } from "@/lib/wishlistRecommendations";
 import { loadClientLinks } from "../portalLink";
 import { readDocs } from "../store";
 import { loadProspectoraCalendar } from "./prospectoraDays";
@@ -100,8 +102,9 @@ export async function runClientRecommendations(clientId: string): Promise<RecoRu
   const planMeta = week.rows.filter((r) => fichaIds.has(r.fichaId)).reduce((a, r) => a + r.meta, 0);
   const base = planMeta > 0 ? planMeta : Number.isFinite(sugeridas) ? sugeridas : RECO_DEFAULT;
   const objetivo = Math.min(RECO_CAP, Math.max(RECO_MIN, base));
-  const { count } = await db.from("client_recommendations").select("id", { count: "exact", head: true }).eq("client_id", clientId).eq("status", "pending");
-  const pendientes = count ?? 0;
+  // Solo las que la prospectora realmente va a ver: ICP vigente y no trabajadas después
+  const icpText = await getClientIcpText(db, clientId);
+  const pendientes = icpText.trim() ? (await visibleRecommendations(db, clientId, icpHash(icpText))).rows.length : 0;
   const need = Math.max(0, objetivo - pendientes);
   // Corrida anterior de la misma semana: se acumula (el correo del lunes muestra el total)
   const prev = await getFlag<RecoRun>(recoKey(semana, clientId));
@@ -117,11 +120,14 @@ export async function runClientRecommendations(clientId: string): Promise<RecoRu
   try {
     while (need && added < need && rounds < maxRounds && empty < 4 && Date.now() - started < CLIENT_BUDGET_MS) {
       const r = await runRecommendationRound(db, clientId);
-      rounds++;
+      // Las tandas de empresas ya conocidas no gastan el tope (manda el tiempo)
+      if (r.evaluated || r.cards.length) rounds++;
       out.tandas++;
       added += r.cards.length;
       out.nuevas += r.cards.length;
-      empty = r.cards.length ? 0 : empty + 1;
+      if (r.cards.length) empty = 0;
+      else if (r.evaluated) empty++;
+      if ("source_error" in r && r.source_error) { out.estado = `error: ${r.source_error}`; break; }
       if (r.exhausted) { out.estado = "se agotaron las empresas con los filtros del ICP"; break; }
     }
     if (need && added < need && out.estado === "ok" && (empty >= 4 || rounds >= maxRounds)) out.estado = "no hubo más empresas con fit suficiente";

@@ -73,10 +73,11 @@ export async function getClientExclusions(
   // antiguos no traen dominio: si vienen del HubSpot de BullsEye se busca
   // por id en el pool (mismo HubSpot)
   const [{ data: snap }, { data: radarCl }] = await Promise.all([
-    db.from("radar_abm_snapshots").select("companies:dataset->client->companies").eq("client_id", clientId).maybeSingle(),
+    db.from("radar_abm_snapshots").select("companies:dataset->client->companies, others:dataset->client->others").eq("client_id", clientId).maybeSingle(),
     db.from("radar_abm_clients").select("hubspot_source").eq("client_id", clientId).maybeSingle(),
   ]);
-  const worked = (Array.isArray((snap as any)?.companies) ? (snap as any).companies : []) as { id: string | number; n?: string; dom?: string }[];
+  const list = (x: unknown) => (Array.isArray(x) ? x : []);
+  const worked = [...list((snap as any)?.companies), ...list((snap as any)?.others)] as { id: string | number; n?: string; dom?: string }[];
   const noDomain: string[] = [];
   for (const c of worked) {
     add(c.n, c.dom);

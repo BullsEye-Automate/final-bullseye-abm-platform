@@ -146,7 +146,7 @@ export function deriveClientData(input: {
     const prio = pts >= 4 ? "Alta" : pts >= 2 ? "Media" : pts === 1 ? "Baja" : "";
 
     return {
-      id: c.id, n: c.n, ind: c.ind, pais: c.pais, size: sizeFromEmployees(c.employees, cfg.sizeTiers), icp: c.icp, sdr: c.sdr,
+      id: c.id, n: c.n, ...(c.dom ? { dom: c.dom } : {}), ind: c.ind, pais: c.pais, size: sizeFromEmployees(c.employees, cfg.sizeTiers), icp: c.icp, sdr: c.sdr,
       asg: c.asg, st: c.st, ...(c.wl ? { wl: c.wl } : {}), ...(c.tramo ? { tramo: c.tramo } : {}), ...(c.next ? { next: c.next } : {}),
       nct: K.length, nmg: K.filter((k) => !PEND.has(k.st) && k.st !== PAUSA).length, neff: eff.length, areas,
       msch: M.length, mheld: held.length, fu: K.some((k) => k.st === "Hacer Seguimiento"), opp, depth, prio, why: why.join(", "),

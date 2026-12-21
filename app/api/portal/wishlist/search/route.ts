@@ -42,6 +42,7 @@ export async function POST(req: NextRequest) {
       lemlistKey,
       catalog: { industryTaxonomy: lemlistKey ? "lemlist" : "hubspot" },
     });
+    if (result.sourceError && !result.cards.length) throw new Error(result.sourceError);
     // Fit ya calculado antes (recomendaciones, "Ver fit"): se muestra sin volver a cobrar IA
     const cached = await cachedFits(db, user.clientId, result.cards);
     return NextResponse.json({
