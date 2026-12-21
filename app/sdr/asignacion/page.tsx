@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IconAlertTriangle, IconExternalLink, IconLoader2, IconRefresh, IconSearch, IconUserPlus } from "@tabler/icons-react";
 import type { KamAccount, KamCompany, KamUniverse } from "@/lib/dashboardSdr/kam";
+import AlloHsCallsCard from "./AlloHsCallsCard";
 
 type Universe = KamUniverse & { canAssign: boolean; log: { at: string; by: string; sdr: string; ids: string[] }[] };
 type View = "free" | "assigned" | "all";
@@ -131,6 +132,7 @@ export default function AsignacionPage() {
       {!account && accounts && <div className="card text-sm text-ink-muted">Elige un cliente para ver su universo de empresas.</div>}
       {loading && !data && <div className="flex items-center gap-2 text-sm text-ink-muted py-10 justify-center"><IconLoader2 size={16} className="animate-spin" /> Leyendo las empresas del cliente en HubSpot…</div>}
       {account && !account.writable && <div className="text-sm p-3 rounded-lg bg-warning-bg text-warning-fg">{account.reason}</div>}
+      {account?.own && <AlloHsCallsCard clientId={account.id} />}
 
       {data && (
         <>
