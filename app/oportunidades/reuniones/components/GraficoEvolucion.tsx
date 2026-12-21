@@ -77,7 +77,12 @@ export default function GraficoEvolucion({
         Reagendar: counts.Reagendar || 0,
         total: Object.values(counts).reduce((a, b) => a + b, 0),
       }))
-      .sort((a, b) => a.periodo.localeCompare(b.periodo));
+      // Orden cronológico (el periodo es MM/AAAA: ordenar por AAAA-MM, si no enero del año siguiente sale primero)
+      .sort((a, b) => {
+        const ka = a.periodo.split("/").reverse().join("-");
+        const kb = b.periodo.split("/").reverse().join("-");
+        return ka.localeCompare(kb);
+      });
 
     return data;
   }, [meetings]);
