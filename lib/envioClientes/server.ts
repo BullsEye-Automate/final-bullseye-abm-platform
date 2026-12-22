@@ -10,9 +10,10 @@ import { findMeetingReport } from "@/lib/formularioReunion/reportStore";
 import { generateMeetingSummary, type SummaryAi } from "@/lib/formularioReunion/summary";
 import { enviarConGmail, gmailConectado, NoSalio } from "./gmail";
 import {
-  armarMensaje, destinoDe, informeLimpio, leerFila, mismoContenido, queToca, revisar, rutValido,
+  armarMensaje, destinoDe, leerFila, mismoContenido, queToca, revisar, rutValido,
   type Cuando, type Destino, type Mensaje, type Reunion, type Revision, type Sociedad, type Toca,
 } from "./rules";
+import { neutralizar, type Quitado } from "./tono";
 
 // Envío de reuniones agendadas a los clientes. Reglas en ./rules.ts.
 // La fuente es la planilla de reuniones en vivo; el informe con IA es el que ya
@@ -48,6 +49,7 @@ type Estado = {
   hist: Envio[];
   visto?: { contenido: string; desde: string };
   omitir?: string[];
+  conservar?: string[]; // frases que se habían sacado y Ingri quiere dejar
   nota?: string;   // ej. la dirección de una reunión presencial
   ai?: SummaryAi;
   intentosAi?: number;
@@ -124,7 +126,7 @@ export type Item = {
   falta: string[]; duda: string[]; asunto: string; huella: string; visto: string | null;
   incierto: string | null; yaEstaba: boolean; intentosAi: number;
 };
-type Caso = { m: Reunion; destino: Destino; toca: NonNullable<Toca>; estado: Estado; ai: SummaryAi | null; sociedad: Sociedad | null; rev: Revision; msg: Mensaje; item: Item };
+type Caso = { m: Reunion; destino: Destino; toca: NonNullable<Toca>; estado: Estado; ai: SummaryAi | null; quitado: Quitado[]; sociedad: Sociedad | null; rev: Revision; msg: Mensaje; item: Item };
 type Foto = { config: Config; hoy: string; casos: Caso[]; enviadas: { m: Reunion; destino: Destino; envio: Envio }[]; sinConfig: Record<string, number>; avisos: string[] };
 
 const ultimo = (e: Estado, base: Base | null) => [...e.hist].reverse().find((h) => !base || h.at > base.at) ?? null;
@@ -161,14 +163,14 @@ async function evaluar(): Promise<Foto> {
       // Por empresa puede ser de otro contacto: ese informe no sirve
       if (r && (r.match === "contacto" || compactName(r.report.contacto) === compactName(m.contacto))) crudo = r.report.informe;
     }
-    const { ai, interno } = informeLimpio(crudo, estado.omitir);
+    const { ai, quitado } = neutralizar(crudo, estado.omitir, estado.conservar);
     const sociedad = ruts?.[compactName(m.empresa)] ?? null;
-    const rev = revisar({ m, destino, toca, ai, interno, sociedad, nota: estado.nota, hoy, otras: futuras });
+    const rev = revisar({ m, destino, toca, ai, quitado, sociedad, nota: estado.nota, hoy, otras: futuras });
     if (descartada) rev.duda.push("Antes decidiste no enviarla y ahora cambió la fecha");
     const msg = armarMensaje({ m, destino, toca, ai, sociedad, nota: estado.nota, firma: FIRMA });
     const huella = createHash("sha256").update(JSON.stringify([msg, m.id, toca.tipo])).digest("hex").slice(0, 16);
     casos.push({
-      m, destino, toca, estado, ai, sociedad, rev, msg,
+      m, destino, toca, estado, ai, quitado, sociedad, rev, msg,
       item: {
         id: m.id, destino: destino.nombre, canal: destino.canal, cliente: m.cliente, empresa: ai?.empresa || m.empresa, empresaPlanilla: m.empresa, contacto: m.contacto, sdr: m.sdr,
         fecha: m.fecha, hora: m.hora ?? "", agendada: m.agendada, tipo: toca.tipo, antes: toca.antes, ...rev, asunto: msg.asunto, huella,
@@ -192,6 +194,8 @@ async function despachar(remitente: Remitente, msg: Mensaje): Promise<{ id: stri
     throw /^Resend 4\d\d/.test((e as Error).message) ? new NoSalio((e as Error).message) : e;
   }
 }
+// Lo que se sacó del informe, siempre a la vista de Ingri
+const seSaco = (c: Caso) => (c.quitado.length ? `<br><br><b>Se sacó del mensaje original:</b><ul style="margin:4px 0;padding-left:20px">${c.quitado.map((q) => `<li>«${esc(q.texto)}» (${esc(q.motivo)})</li>`).join("")}</ul>` : "");
 async function mandarPrueba(c: Caso): Promise<void> {
   const linea = c.destino.canal === "whatsapp" ? "Prueba: este mensaje iría por WhatsApp al grupo de " + c.destino.nombre + "."
     : `Prueba: en el envío real iría a ${c.msg.para.join(", ")}${c.msg.copia.length ? ` con copia a ${c.msg.copia.join(", ")}` : ""}.`;
@@ -199,7 +203,7 @@ async function mandarPrueba(c: Caso): Promise<void> {
   const cuerpo = c.destino.canal === "whatsapp" ? `<pre style="font-family:Arial,sans-serif;white-space:pre-wrap">${esc(c.msg.texto)}</pre>` : c.msg.html;
   await sendMail({
     from: alertas(), fromName: "Envío a clientes · BullsEye", to: [TEST_RECIPIENT], subject: `[Prueba] ${c.msg.asunto}`,
-    html: `<div style="background:#FAEEDA;border:1px solid #E8C98F;padding:8px 10px;border-radius:6px;font-size:13px;margin-bottom:14px">${esc(linea)}${nota ? `<br><b>Por revisar:</b> ${esc(nota)}` : ""}</div>${cuerpo}`,
+    html: `<div style="background:#FAEEDA;border:1px solid #E8C98F;padding:8px 10px;border-radius:6px;font-size:13px;margin-bottom:14px">${esc(linea)}${nota ? `<br><b>Por revisar:</b> ${esc(nota)}` : ""}${seSaco(c)}</div>${cuerpo}`,
   });
 }
 
@@ -270,7 +274,7 @@ export async function correr(): Promise<Corrida> {
         } else {
           await enviar(c, "automático", config.remitente);
           // Con la casilla de alertas ya va en copia; desde su Gmail se le avisa aparte
-          if (config.remitente === "gmail") await sendMail({ from: alertas(), fromName: "Envío a clientes · BullsEye", to: [TEST_RECIPIENT], subject: `Enviado al cliente: ${rotulo(c)}`, html: `<p>Salió desde tu Gmail a ${esc([...c.msg.para, ...c.msg.copia].join(", "))}.</p>${c.msg.html}` }).catch((e) => console.error("Envío a clientes: no se pudo avisar:", (e as Error).message));
+          if (config.remitente === "gmail") await sendMail({ from: alertas(), fromName: "Envío a clientes · BullsEye", to: [TEST_RECIPIENT], subject: `Enviado al cliente: ${rotulo(c)}`, html: `<p>Salió desde tu Gmail a ${esc([...c.msg.para, ...c.msg.copia].join(", "))}.${seSaco(c)}</p>${c.msg.html}` }).catch((e) => console.error("Envío a clientes: no se pudo avisar:", (e as Error).message));
         }
         res.enviados.push(rotulo(c));
       } catch (e) {
@@ -320,7 +324,7 @@ async function avisar(casos: Caso[], errores: Corrida["errores"], frenado: boole
     const que = !listo ? "Falta un dato antes de enviarlo" : wsp ? "El mensaje de WhatsApp está listo para enviar" : "El correo está listo para enviar";
     await sendMail({
       ...base, subject: `${listo ? "Por enviar" : "Falta un dato"}: ${rotulo(c)}${c.toca.tipo === "reagendada" ? " (reagendada)" : ""}`,
-      html: `<div style="font-family:Arial,sans-serif;font-size:14px;background:#FAEEDA;border:1px solid #E8C98F;padding:10px 12px;border-radius:6px;margin-bottom:14px"><b>${que}.</b>${motivo ? `<br>${esc(motivo)}` : ""}${wsp ? "" : `<br>Para: ${esc(c.msg.para.join(", "))}${c.msg.copia.length ? `<br>Copia: ${esc(c.msg.copia.join(", "))}` : ""}<br>Asunto: ${esc(c.msg.asunto)}`}<br><br><a href="${PANEL}?id=${encodeURIComponent(c.m.id)}">Revisar y enviar</a></div>${wsp ? `<pre style="font-family:Arial,sans-serif;white-space:pre-wrap">${esc(c.msg.texto)}</pre>` : c.msg.html}`,
+      html: `<div style="font-family:Arial,sans-serif;font-size:14px;background:#FAEEDA;border:1px solid #E8C98F;padding:10px 12px;border-radius:6px;margin-bottom:14px"><b>${que}.</b>${motivo ? `<br>${esc(motivo)}` : ""}${wsp ? "" : `<br>Para: ${esc(c.msg.para.join(", "))}${c.msg.copia.length ? `<br>Copia: ${esc(c.msg.copia.join(", "))}` : ""}<br>Asunto: ${esc(c.msg.asunto)}`}${seSaco(c)}<br><br><a href="${PANEL}?id=${encodeURIComponent(c.m.id)}">Revisar y enviar</a></div>${wsp ? `<pre style="font-family:Arial,sans-serif;white-space:pre-wrap">${esc(c.msg.texto)}</pre>` : c.msg.html}`,
     });
     await marcar(c, firma);
   }
@@ -353,7 +357,7 @@ async function caso(id: string): Promise<{ c: Caso; config: Config }> {
 }
 export async function detalle(id: string) {
   const { c } = await caso(id);
-  return { item: c.item, mensaje: c.msg, sociedad: c.sociedad, omitir: c.estado.omitir ?? [], nota: c.estado.nota ?? "", pideRut: !!c.destino.pideRut };
+  return { item: c.item, mensaje: c.msg, quitado: c.quitado, conservar: c.estado.conservar ?? [], sociedad: c.sociedad, omitir: c.estado.omitir ?? [], nota: c.estado.nota ?? "", pideRut: !!c.destino.pideRut };
 }
 
 export async function cambiarModo(modo: Modo, by: string): Promise<void> {
@@ -387,6 +391,10 @@ export async function descartar(id: string, by: string): Promise<void> {
 export async function omitir(id: string, secciones: string[]): Promise<void> {
   const { c } = await caso(id), validas = ["lo_que_conto", "sobre_empresa", "contexto", "sobre_contacto", "por_que_encaja"];
   await guardarEstado(id, { ...c.estado, omitir: secciones.filter((s) => validas.includes(s)) });
+}
+export async function conservarFrases(id: string, frases: string[]): Promise<void> {
+  const { c } = await caso(id);
+  await guardarEstado(id, { ...c.estado, conservar: frases.map((f) => f.slice(0, 1000)).slice(0, 40) });
 }
 export async function guardarNota(id: string, nota: string): Promise<void> {
   const { c } = await caso(id);

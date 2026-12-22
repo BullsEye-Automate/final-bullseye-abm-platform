@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { armarMensaje, DESTINOS, destinoDe, fechaIso, horaHM, informeLimpio, leerFila, queToca, revisar, rutValido, telefonoReal, type Reunion } from "@/lib/envioClientes/rules";
+import { armarMensaje, DESTINOS, destinoDe, fechaIso, horaHM, leerFila, queToca, revisar, rutValido, telefonoReal, type Reunion } from "@/lib/envioClientes/rules";
 import type { SummaryAi } from "@/lib/formularioReunion/summary";
 
 // Personas y empresas inventadas; destinatarios reales de lib/envioClientes/rules.ts
@@ -73,7 +73,7 @@ describe("qué se informa", () => {
 });
 
 describe("revisión", () => {
-  const ver = (r: Reunion, o: Partial<Parameters<typeof revisar>[0]> = {}) => revisar({ m: r, destino: destinoDe(r.cliente)!, toca: nueva, ai, interno: [], sociedad: { razon: "UNO S.A.", rut: "76.123.456-0" }, hoy: HOY, otras: [], ...o });
+  const ver = (r: Reunion, o: Partial<Parameters<typeof revisar>[0]> = {}) => revisar({ m: r, destino: destinoDe(r.cliente)!, toca: nueva, ai, quitado: [], sociedad: { razon: "UNO S.A.", rut: "76.123.456-0" }, hoy: HOY, otras: [], ...o });
   it("completa: sale sola", () => expect(ver(m())).toEqual({ falta: [], duda: [] }));
   it("lo que falta bloquea", () => {
     expect(ver(m({ Hora: "", Cargo: "" })).falta).toEqual(["Falta el cargo", "Falta la hora"]);
@@ -115,11 +115,7 @@ describe("mensaje", () => {
     expect(b.html).toContain("10:00 AM (hora de Colombia)");
     expect(a.html).not.toContain("Nueva reunión");
   });
-  it("saca notas internas y escapa lo que viene de la planilla", () => {
-    const l = informeLimpio({ ...ai, lo_que_conto: ["El SDR no dejó información de la conversación.", "Usa SAP."], por_que_encaja: "El SDR no registró detalles." });
-    expect(l.ai?.lo_que_conto).toEqual(["Usa SAP."]);
-    expect(l.interno).toHaveLength(1);
-    expect(informeLimpio({ ...ai, por_que_encaja: "El SDR no registró detalles." }, ["por_que_encaja"]).interno).toEqual([]);
+  it("escapa lo que viene de la planilla", () => {
     expect(armar(m({ Contacto: "<img src=x>" }), { ai: { ...ai, contacto: "" } }).html).not.toContain("<img");
   });
   it("valida el dígito del RUT", () => {

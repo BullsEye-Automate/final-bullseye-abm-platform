@@ -1,6 +1,7 @@
 import { compactName } from "@/lib/academiaSdr/catalog";
 import { emailHtml, emailSubject, dateLabel, horaLabel, linkedinUrl, whatsappText, type MeetingData } from "@/lib/formularioReunion/compose";
 import type { SummaryAi } from "@/lib/formularioReunion/summary";
+import type { Quitado } from "./tono";
 
 // Envío de reuniones agendadas a los clientes (22-dic-2026, pedido de Ingri:
 // Robin las mandaba a mano y sale de vacaciones). Reglas puras, sin red.
@@ -162,31 +163,11 @@ export function rutValido(v: string): string | null {
   return dv === s.slice(-1) ? `${n.replace(/\B(?=(\d{3})+$)/g, ".")}-${dv}` : null;
 }
 
-// ---------- informe ----------
-// El informe puede traer notas internas («El SDR no dejó información de la
-// conversación»): esa viñeta se quita, y si está en otro párrafo se revisa.
-const INTERNO = /\b(sdr|bullseye)\b|no (dej|registr|entreg|detall)\w* (informaci|comentario|detalle)|sin informaci[oó]n (de|del|sobre) (la conversaci|el contacto|contacto)/i;
-export function informeLimpio(ai: SummaryAi | null, omitir: string[] = []): { ai: SummaryAi | null; interno: string[] } {
-  if (!ai) return { ai: null, interno: [] };
-  const vacio = { texto: "", fuentes: [] };
-  const out: SummaryAi = {
-    ...ai,
-    lo_que_conto: omitir.includes("lo_que_conto") ? [] : (ai.lo_que_conto ?? []).filter((t) => !INTERNO.test(t)),
-    sobre_empresa: omitir.includes("sobre_empresa") ? vacio : ai.sobre_empresa,
-    contexto: omitir.includes("contexto") ? [] : ai.contexto ?? [],
-    sobre_contacto: omitir.includes("sobre_contacto") ? vacio : ai.sobre_contacto,
-    por_que_encaja: omitir.includes("por_que_encaja") ? "" : ai.por_que_encaja,
-  };
-  const interno = [out.sobre_empresa?.texto, ...out.contexto.map((c) => c.texto), out.sobre_contacto?.texto, out.por_que_encaja]
-    .filter((t): t is string => !!t && INTERNO.test(t));
-  return { ai: out, interno };
-}
-
 // ---------- revisión ----------
 // falta = no se puede enviar hasta corregirlo · duda = se puede, si Ingri lo aprueba
 export type Revision = { falta: string[]; duda: string[] };
 export function revisar(o: {
-  m: Reunion; destino: Destino; toca: NonNullable<Toca>; ai: SummaryAi | null; interno: string[];
+  m: Reunion; destino: Destino; toca: NonNullable<Toca>; ai: SummaryAi | null; quitado: Quitado[];
   sociedad: Sociedad | null; nota?: string; hoy: string; otras: Reunion[];
 }): Revision {
   const { m, destino, toca } = o, falta: string[] = [], duda: string[] = [];
@@ -197,7 +178,8 @@ export function revisar(o: {
   if (m.fecha === o.hoy) duda.push("La reunión es hoy");
   if (!m.correo && !m.telefono) duda.push("No hay correo ni teléfono del contacto");
   else if (!m.correo) duda.push("No hay correo del contacto");
-  if (o.interno.length) duda.push("El informe trae un comentario interno");
+  // Lo que se saca de la investigación no cambia nada; lo que contó el contacto lo decide Ingri
+  if (o.quitado.some((q) => q.delSdr)) duda.push("Saqué una frase de lo que contó el contacto: decide si va");
   // Robin agregaba la dirección a mano en las presenciales
   if (/presencial/i.test(m.comentario) && !o.nota) duda.push("Es presencial: agrega la dirección");
   if (toca.dudaHora) duda.push("La planilla no tenía la hora antes: confirma si es un cambio");

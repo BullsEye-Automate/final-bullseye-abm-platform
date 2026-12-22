@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { IconBrandWhatsapp, IconCopy, IconLoader2, IconMail, IconMailForward, IconRefresh, IconSend } from "@tabler/icons-react";
 import type { Item, Modo, Remitente } from "@/lib/envioClientes/server";
 import type { Mensaje, Sociedad } from "@/lib/envioClientes/rules";
+import type { Quitado } from "@/lib/envioClientes/tono";
 
 const API = "/api/oportunidades/envio-clientes";
 type Panel = {
@@ -15,7 +16,7 @@ type Panel = {
   enviadas: { id: string; destino: string; empresa: string; contacto: string; fecha: string; hora: string; at: string; by: string; via: string }[];
   puede: { aprobar: boolean; modo: boolean };
 };
-type Detalle = { item: Item; mensaje: Mensaje; sociedad: Sociedad | null; omitir: string[]; nota: string; pideRut: boolean };
+type Detalle = { item: Item; mensaje: Mensaje; quitado: Quitado[]; conservar: string[]; sociedad: Sociedad | null; omitir: string[]; nota: string; pideRut: boolean };
 
 const MODO: Record<Modo, { nombre: string; que: string }> = {
   apagado: { nombre: "Apagado", que: "No sale nada." },
@@ -110,6 +111,16 @@ export default function EnvioClientesPage() {
           </dl>
         )}
         {wsp ? <pre className="whitespace-pre-wrap text-sm font-sans">{m.texto}</pre> : <iframe title={`Mensaje para ${i.destino}`} sandbox="" srcDoc={m.html} className="w-full h-[420px] rounded border bg-white" />}
+
+        {(d.quitado.length > 0 || d.conservar.length > 0) && (
+          <div className="text-xs space-y-1">
+            <p className="font-medium">Se sacó del mensaje original ({d.quitado.length})</p>
+            <ul className="space-y-1">
+              {d.quitado.map((q) => <li key={q.texto}>«{q.texto}» <span className="text-ink-muted">({q.motivo})</span>{puede.aprobar && <button className="ml-1 underline" disabled={!!busy} onClick={() => void hacer("conservar", { id: i.id, frases: [...d.conservar, q.texto] }, "La frase volvió al mensaje.", true)}>Dejarla</button>}</li>)}
+              {d.conservar.map((t) => <li key={t}>«{t}» <span className="text-ink-muted">(la dejaste)</span>{puede.aprobar && <button className="ml-1 underline" disabled={!!busy} onClick={() => void hacer("conservar", { id: i.id, frases: d.conservar.filter((x) => x !== t) }, "La frase salió del mensaje.", true)}>Sacarla</button>}</li>)}
+            </ul>
+          </div>
+        )}
 
         {puede.aprobar && (
           <>
