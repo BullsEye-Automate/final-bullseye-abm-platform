@@ -2,7 +2,8 @@
 // ejecutivo que tome la reunión tenga el análisis de Peitho en su mail").
 // Cada 10 min: toda reunión de un cliente con Peitho contratado que quedó
 // analizada (status = 'analyzed') en los últimos 3 días le manda al
-// EJECUTIVO ASIGNADO (meetings.client_executive_id → client_executives.email,
+// EJECUTIVO ASIGNADO y a los ADICIONALES (meetings.client_executive_id y
+// meeting_extra_executives → client_executives.email,
 // se carga en Base de conocimiento > Ejecutivos) un resumen del análisis y
 // el link público /analisis-compartido/<token> (el mismo de "Compartir
 // análisis"), una vez por reunión. No se usa el organizador de la
@@ -22,6 +23,7 @@ import { pool } from './db';
 import { clientTienePeitho } from './informeBullseye';
 import { INTERNAL_DOMAIN } from './routes/meetings';
 import { asegurarEmailEjecutivos } from './routes/clients';
+import { asegurarEjecutivosExtra } from './meetingExecutives';
 
 const ANALISIS_MODO_POR_DEFECTO = 'off';
 const DIAS_ATRAS = 3;
@@ -61,6 +63,7 @@ export async function runAnalisisCorreo(): Promise<void> {
   }
   await asegurarColumnas();
   await asegurarEmailEjecutivos();
+  await asegurarEjecutivosExtra();
 
   let cupoTest = Infinity;
   if (mode === 'test') {
@@ -73,13 +76,19 @@ export async function runAnalisisCorreo(): Promise<void> {
 
   const { rows } = await pool.query(
     `select m.id, m.client_id, m.start_time, m.analysis_share_token, m.analysis,
-            ce.email as ejecutivo_email, ce.name as ejecutivo_nombre,
+            ejec.destinatarios,
             coalesce(m.empresa_nombre, m.empresa_contraparte) as empresa,
             coalesce(m.contacto_nombre, m.contraparte) as contacto
      from meetings m
-     join client_executives ce on ce.id = m.client_executive_id
+     cross join lateral (
+       select json_agg(json_build_object('email', ce.email, 'name', ce.name) order by ce.name) as destinatarios
+       from client_executives ce
+       where ce.email is not null
+         and (ce.id = m.client_executive_id
+              or ce.id in (select x.client_executive_id from meeting_extra_executives x where x.meeting_id = m.id))
+     ) ejec
      where m.status = 'analyzed'
-       and ce.email is not null
+       and ejec.destinatarios is not null
        and m.analysis is not null
        and m.client_id is not null
        and m.updated_at > now() - ($1 || ' days')::interval
@@ -91,14 +100,17 @@ export async function runAnalisisCorreo(): Promise<void> {
 
   for (const m of rows) {
     if (cupoTest <= 0) break;
-    const destinatario = String(m.ejecutivo_email ?? '').trim().toLowerCase();
-    if (!destinatario || destinatario.endsWith(`@${INTERNAL_DOMAIN}`)) continue;
+    const ejecutivos = ((m.destinatarios ?? []) as Array<{ email: string; name: string }>)
+      .map((d) => ({ email: String(d.email ?? '').trim().toLowerCase(), name: String(d.name ?? '') }))
+      .filter((d) => d.email && !d.email.endsWith(`@${INTERNAL_DOMAIN}`));
+    if (!ejecutivos.length) continue;
+    const destinatario = ejecutivos.map((d) => d.email).join(', ');
     if ((await clientTienePeitho(m.client_id)) !== true) continue;
 
     const to =
       mode === 'test'
         ? (process.env.PEITHO_RESEARCH_EMAIL_TEST_TO ?? '').split(',').map((s) => s.trim()).filter(Boolean)
-        : [destinatario];
+        : ejecutivos.map((d) => d.email);
     if (!to.length) {
       console.error('[analisis-correo] modo test sin PEITHO_RESEARCH_EMAIL_TEST_TO — no se manda el análisis');
       return;
@@ -126,13 +138,14 @@ export async function runAnalisisCorreo(): Promise<void> {
     const recomendaciones: string[] = Array.isArray(a?.recomendaciones_proximos_pasos)
       ? a.recomendaciones_proximos_pasos.map((r: any) => [r?.titulo, r?.detalle].filter(Boolean).join(': '))
       : [];
-    const saludo = m.ejecutivo_nombre ? `Hola ${esc(String(m.ejecutivo_nombre).split(' ')[0])},` : 'Hola,';
+    const nombres = ejecutivos.map((d) => d.name.split(' ')[0]).filter(Boolean);
+    const saludo = nombres.length ? `Hola ${esc(nombres.join(' y '))},` : 'Hola,';
 
     const subject = `Análisis de tu reunión con ${empresa}`;
     const html = `
       ${mode === 'test' ? `<p style="color:#B4740E"><b>Prueba:</b> en modo activo este correo iría a ${esc(destinatario)}.</p>` : ''}
       <p>${saludo}</p>
-      <p>Ya está el análisis de tu reunión con <b>${esc(empresa)}</b>${m.contacto ? ` (${esc(m.contacto)})` : ''}${fecha ? `, del ${esc(fecha)}` : ''}.</p>
+      <p>Ya está el análisis de la reunión con <b>${esc(empresa)}</b>${m.contacto ? ` (${esc(m.contacto)})` : ''}${fecha ? `, del ${esc(fecha)}` : ''}.</p>
       ${resumen ? `<p>${esc(resumen)}</p>` : ''}
       ${prediccion ? `<p><b>Probabilidad de avanzar:</b> ${prediccion}</p>` : ''}
       ${acuerdos.length ? `<p style="margin-bottom:0"><b>Acuerdos y próximos pasos</b></p>${lista(acuerdos)}` : ''}

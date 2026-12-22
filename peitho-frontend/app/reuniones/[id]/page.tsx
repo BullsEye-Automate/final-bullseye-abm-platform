@@ -239,6 +239,7 @@ export default async function MeetingDetailPage({ params }: { params: { id: stri
             meetingId={meeting.id}
             executives={executives}
             initialExecutiveId={meeting.client_executive_id}
+            initialExtraIds={meeting.extra_executive_ids ?? []}
           />
         )}
         {isAdmin && <LinkedinUrlForm meetingId={meeting.id} initialUrl={meeting.contacto_linkedin_url} />}
