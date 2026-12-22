@@ -264,14 +264,18 @@ export function renderMail(snap: Snapshot, g: SdrPending, test: boolean): { subj
   };
 }
 const from = () => process.env.CELULAS_ALERTS_FROM || "onboarding@resend.dev";
-const FROM_NAME = "BullsEye · Tus compromisos";
+// Sale a nombre de Ingri y las respuestas le llegan a su correo (pedido suyo,
+// 22-dic-2026). La dirección sigue siendo la verificada en Resend: su casilla
+// @bullseye-abm.com no se puede usar de remitente sin verificar ese dominio.
+const FROM_NAME = "Ingri Hincapié · BullsEye";
+const REPLY_TO = [TEST_RECIPIENT];
 
 export async function sendTest(sdrKey: string): Promise<{ to: string; subject: string }> {
   const snap = await getSnapshot();
   const g = await mailContent(snap, sdrKey);
   if (!g) throw new Error("Este SDR no tiene reuniones por confirmar ni compromisos pendientes hoy: no habría correo.");
   const m = renderMail(snap, g, true);
-  await sendMail({ from: from(), fromName: FROM_NAME, to: [TEST_RECIPIENT], subject: m.subject, html: m.html });
+  await sendMail({ from: from(), fromName: FROM_NAME, replyTo: REPLY_TO, to: [TEST_RECIPIENT], subject: m.subject, html: m.html });
   return { to: TEST_RECIPIENT, subject: m.subject };
 }
 
@@ -335,7 +339,7 @@ export async function sendDaily(manual = false): Promise<DailyResult> {
     for (const r of rows.filter((x) => x.send)) {
       const m = renderMail(snap, content.get(r.email)!, false);
       try {
-        await sendMail({ from: from(), fromName: FROM_NAME, to: [r.email], subject: m.subject, html: m.html });
+        await sendMail({ from: from(), fromName: FROM_NAME, replyTo: REPLY_TO, to: [r.email], subject: m.subject, html: m.html });
         log.to.push(r.email); res.sent.push(r.email);
         await cacheSet(sentKey(today), log, 14); // tras cada envío: un reintento no repite correos
       } catch (e) {
