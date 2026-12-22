@@ -41,6 +41,13 @@ export default function Compromisos({ sdr, name }: { sdr: string; name: string }
     load(false, () => on);
     return () => { on = false; };
   }, [load, demoMode]);
+  // El botón del correo llega con #compromisos: baja hasta aquí y muestra la lista completa
+  const loaded = !!d;
+  useEffect(() => {
+    if (!loaded || window.location.hash !== "#compromisos") return;
+    setAll(true);
+    document.getElementById("compromisos")?.scrollIntoView({ block: "start" });
+  }, [loaded]);
   if (demoMode) return null;
 
   const post = async (key: string, body: Record<string, unknown>, ok: (j: any) => void) => {
@@ -61,7 +68,7 @@ export default function Compromisos({ sdr, name }: { sdr: string; name: string }
   const p = d?.pending;
   const groups: [string, Item[], string][] = p ? [["Hoy", p.today, "text-success-fg"], ["Vencidos, sin una llamada posterior", p.late, "text-danger-fg"], ["Sin fecha exacta", p.undated, "text-ink-muted"], ["Próximos", p.next, "text-ink-muted"]] : [];
   return (
-    <section className="card space-y-2">
+    <section id="compromisos" className="card space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="text-base font-semibold flex items-center gap-2"><IconPhoneCall size={18} className="text-brand" /> Compromisos de tus llamadas</h2>
         <button type="button" onClick={() => load(true)} disabled={!!busy} className={`${BTN} flex items-center gap-1`}>{busy === "load" ? <IconLoader2 size={12} className="animate-spin" /> : <IconRefresh size={12} />} Releer Allo</button>

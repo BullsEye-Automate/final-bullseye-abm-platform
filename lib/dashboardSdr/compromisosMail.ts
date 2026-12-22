@@ -236,7 +236,7 @@ const testBanner = (to: string) => `<div style="background:#FAEEDA;border:1px so
 export function renderMail(snap: Snapshot, g: SdrPending, test: boolean): { subject: string; html: string } {
   return {
     subject: `${test ? "[Prueba] " : ""}${mailSubject(g)}`,
-    html: mailHtml(g, snap.today, { link: `${APP_URL}/sdr/dashboard?vista=dia`, clientOf: (l) => snap.lines[l] || null, banner: test ? testBanner(g.email ?? "(SDR sin correo)") : undefined }),
+    html: mailHtml(g, snap.today, { link: `${APP_URL}/sdr/dashboard?vista=dia#compromisos`, logo: `${APP_URL}/brand/bullseye-logo-correo.png`, clientOf: (l) => snap.lines[l] || null, banner: test ? testBanner(g.email ?? "(SDR sin correo)") : undefined }),
   };
 }
 const from = () => process.env.CELULAS_ALERTS_FROM || "onboarding@resend.dev";

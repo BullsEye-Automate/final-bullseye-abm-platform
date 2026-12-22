@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractCommitments, kindOf, mailHtml, mailSubject, meetingsToConfirm, nameKey, parseWhen, pendingBySdr, phoneKey, worthSending, type CommitCall, type HsActivity } from "@/lib/dashboardSdr/compromisos";
+import { extractCommitments, kindOf, mailBody, mailHtml, mailSubject, meetingsToConfirm, nameKey, parseWhen, pendingBySdr, phoneKey, worthSending, type CommitCall, type HsActivity } from "@/lib/dashboardSdr/compromisos";
 
 // Textos con el formato real de Allo; personas y empresas inventadas.
 const steps = (...items: [string, string, string, string][]) => `# Llamada\n\n## Resultado de la llamada\nCallback acordado.\n\n## Próximos pasos\n${items.map(([a, r, f, c]) => `- **ACCIÓN:** ${a}\n- **RESPONSABLE:** ${r}\n- **FECHA / HORA:** ${f}\n- **CANAL:** ${c}`).join("\n")}\n\n## Score del desempeño del SDR\nPUNTAJE TOTAL: 80/100`;
@@ -98,6 +98,7 @@ describe("qué sigue pendiente", () => {
     expect(mailSubject(g)).toMatch(/^Hoy: llamar a .* a las 9:00$/);
     const html = mailHtml(g, TODAY, { link: "https://x.cl", clientOf: () => "Cliente" });
     expect(html).toContain(">9:00<");
+    expect(html).toContain(">Llamar<");
     expect(html).not.toContain("<b>Pérez");
     expect(html).not.toMatch(/11112222/);
     const u = run([due("No definida")]);
@@ -124,8 +125,25 @@ describe("reuniones de hoy por confirmar", () => {
     expect(worthSending(p, "2026-12-21")).toBe(true);
     expect(mailSubject(p)).toBe("Hoy: 1 reunión por confirmar");
     const html = mailHtml(p, TODAY, { link: "https://x.cl" });
-    expect(html).toContain("11:00 (hora de Perú)");
-    expect(html).toContain("Hoy tienes 1 reunión por confirmar.");
+    expect(html).toContain("hora de Perú");
+    expect(html).toContain("Hoy tienes 1 reunión por confirmar<");
     expect(html).not.toMatch(/ana@uno|11112222/);
+  });
+  it("junta reuniones y llamadas de hoy en orden, y resume lo sin fecha", () => {
+    const g = pendingBySdr([
+      call({ date: "2026-12-17T15:00:00Z", contact: "Uno Llamada", summary: steps(["Volver a llamar a Uno.", "Tú.", "2026-12-22 a las 12:30", "Llamada"]) }),
+      call({ date: "2026-12-17T15:10:00Z", contact: "Dos Info", phone: "+56944445555", summary: steps(["Enviar la propuesta.", "Tú.", "2026-12-22", "Correo"]) }),
+      call({ date: "2026-12-21T15:10:00Z", contact: "Tres Nada", phone: "+56966667777", summary: steps(["Llamar a Tres.", "Tú.", "No definida", "Llamada"]) }),
+    ], TODAY)[0];
+    // 11:00 en Perú son las 13:00 en Chile: va después de las 12:30
+    const p = { ...g, meetings: meetingsToConfirm([row({ "País": "Perú" }), row({ Contacto: "Leo Mora", Hora: "9:30" })], TODAY) };
+    expect(mailSubject(p)).toBe("Hoy: 2 reuniones por confirmar, 1 llamada y 1 pendiente");
+    const html = mailBody(p, TODAY, { link: "https://x.cl" });
+    const pos = ["Leo Mora", "Uno Llamada", "Ana Soto", "Dos Info"].map((x) => html.indexOf(x));
+    expect(pos.every((x) => x > 0)).toBe(true);
+    expect([...pos].sort((a, b) => a - b)).toEqual(pos);
+    expect(html).toContain("Enviar la propuesta");
+    expect(html).not.toContain("Tres Nada");
+    expect(html).toContain("compromiso quedó sin fecha exacta");
   });
 });

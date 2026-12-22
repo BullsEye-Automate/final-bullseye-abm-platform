@@ -248,16 +248,19 @@ export const shortDay = (d: string) => `${DN[dow(d)]} ${+d.slice(8)} ${MN[+d.sli
 const esc = (s: string) => (s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
 const hhmm = (t: string) => t.replace(/^0/, "");
-export const MAIL_UNDATED = 5;
+export const MAIL_LATE = 5;      // vencidos en el correo; el resto, en Mi día
 
 const list = (x: string[]) => (x.length > 1 ? `${x.slice(0, -1).join(", ")} y ${x[x.length - 1]}` : x[0] ?? "");
+// «1 reunión por confirmar», «2 llamadas», «1 pendiente»
+const todayParts = (p: SdrPending): string[] => {
+  const m = p.meetings?.length ?? 0, calls = p.today.filter((x) => x.kind === "llamar").length, rest = p.today.length - calls;
+  return [...(m ? [n(m, "reunión por confirmar", "reuniones por confirmar")] : []), ...(calls ? [n(calls, "llamada", "llamadas")] : []), ...(rest ? [n(rest, "pendiente", "pendientes")] : [])];
+};
+const lateText = (k: number) => n(k, "vencido", "vencidos");
 export function mailSubject(p: SdrPending): string {
-  const first = p.today.find((x) => x.time), m = p.meetings?.length ?? 0, one = p.today.length === 1 ? p.today[0] : null;
-  const parts: string[] = [];
-  if (m) parts.push(n(m, "reunión por confirmar", "reuniones por confirmar"));
-  if (one?.contact) parts.push(`${one.kind === "llamar" ? "llamar a" : "pendiente con"} ${one.contact}${first ? ` a las ${hhmm(first.time!)}` : ""}`);
-  else if (p.today.length) parts.push(`${n(p.today.length, "compromiso", "compromisos")}${first ? ` (el primero a las ${hhmm(first.time!)})` : ""}`);
-  if (parts.length) return `Hoy: ${list([...parts, ...(p.late.length ? [n(p.late.length, "vencido", "vencidos")] : [])])}`;
+  const one = p.today.length === 1 && !p.meetings?.length ? p.today[0] : null;
+  const parts = one?.contact ? [`${one.kind === "llamar" ? "llamar a" : "pendiente con"} ${one.contact}${one.time ? ` a las ${hhmm(one.time)}` : ""}`] : todayParts(p);
+  if (parts.length) return `Hoy: ${list([...parts, ...(p.late.length ? [lateText(p.late.length)] : [])])}`;
   if (p.late.length) return `Tienes ${n(p.late.length, "compromiso vencido", "compromisos vencidos")} de tus llamadas`;
   return `Quedaron ${n(p.undated.length, "compromiso", "compromisos")} sin fecha en tus llamadas`;
 }
@@ -267,41 +270,75 @@ export function worthSending(p: SdrPending, prevBusinessDay: string): boolean {
   return (p.meetings?.length ?? 0) + p.today.length + p.late.length > 0 || p.undated.some((x) => x.callDay >= prevBusinessDay);
 }
 
-const itemHtml = (p: Pending, tag: string, color: string, clientOf?: (line: string) => string | null) => {
-  const client = clientOf?.(p.line);
-  const said = p.said && !(p.day && p.time) && !/^(no definida|sin definir|sin fecha( ni hora)?( definidas?)?|no especificada)$/i.test(p.said) ? p.said : null;
-  return `<tr><td style="padding:12px 0;border-top:1px solid #ececf2">
-<div style="font-size:13px;font-weight:700;color:${color}">${esc(tag)}</div>
-<div style="font-size:17px;font-weight:700;color:#1d1836;margin-top:2px">${esc(p.contact ?? "Contacto sin nombre")}</div>
-<div style="font-size:14px;color:#5b5870">${esc([p.company, client].filter(Boolean).join(" · "))}</div>
-<div style="font-size:15px;color:#1d1836;margin-top:4px;line-height:1.4">${esc(p.action)}</div>
-<div style="font-size:13px;color:#5b5870;margin-top:3px;line-height:1.4">Llamada del ${shortDay(p.callDay)}${said ? ` · La nota dice: «${esc(said)}»` : ""}${p.note ? ` · ${esc(p.note)}` : ""}${p.otherAt ? ` · En HubSpot hay actividad posterior (${shortDay(chileDayKey(p.otherAt))})` : ""}</div>
-</td></tr>`;
+// Para ordenar el día: la hora de la planilla es la del país de la reunión. Solo
+// ordena; en el correo la hora va tal como está, con su país al lado.
+const ZONES: Record<string, string> = { peru: "America/Lima", colombia: "America/Bogota", ecuador: "America/Guayaquil", panama: "America/Panama", mexico: "America/Mexico_City", argentina: "America/Argentina/Buenos_Aires", bolivia: "America/La_Paz", "costa rica": "America/Costa_Rica", guatemala: "America/Guatemala", "el salvador": "America/El_Salvador", "republica dominicana": "America/Santo_Domingo" };
+const zoneMin = (day: string, tz: string) => {
+  const at = new Date(`${day}T15:00:00Z`), f = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+  return +f.slice(0, 2) * 60 + +f.slice(3, 5);
+};
+const chileMin = (time: string | null, country: string | null, day: string): number => {
+  const m = parseHour(time), tz = ZONES[norm(country ?? "").trim()];
+  return m === null ? 1e6 : tz ? m + zoneMin(day, "America/Santiago") - zoneMin(day, tz) : m;
 };
 
-const meetingHtml = (m: DayMeeting) => {
-  const abroad = m.time && m.country && norm(m.country) !== "chile" ? ` (hora de ${m.country})` : "";
-  return `<tr><td style="padding:12px 0;border-top:1px solid #ececf2">
-<div style="font-size:13px;font-weight:700;color:#185FA5">${esc(m.time ? `${hhmm(m.time)}${abroad}` : "Sin hora en la planilla")}</div>
-<div style="font-size:17px;font-weight:700;color:#1d1836;margin-top:2px">${esc(m.contact ?? "Contacto sin nombre")}</div>
-<div style="font-size:14px;color:#5b5870">${esc([m.title, m.company, m.client].filter(Boolean).join(" · "))}</div>${m.pilot ? `
-<div style="font-size:13px;color:#5b5870;margin-top:3px;line-height:1.4">Al confirmarla, márcala en el Registro de reuniones.</div>` : ""}
-</td></tr>`;
+// «Llamar a Ana» no agrega nada a «Llamar»; «Llamar para confirmar el correo» sí
+const plainCall = (a: string) => /^([a-z]+ )?(volver a |volvera a |re)?llamar(le)?( a [a-z]+( [a-z]+){0,3})?$/.test(norm(a)) && !/ para | por | con | cuando | si /.test(norm(a));
+
+// Colores del portal (tailwind.config.ts). Los fondos oscuros van también como
+// degradado: Gmail en modo oscuro invierte los colores planos, no las imágenes.
+const C = { deep: "#251762", accent: "#62E0D8", canvas: "#F4F2FB", ink: "#1A1733", muted: "#6B6884", line: "#E5E2F0", brand: "#3D2878", tint: "#EEEDFE", ok: "#0F6E56", okBg: "#E1F5EE", bad: "#993C1D", badBg: "#FAECE7" };
+const solid = (c: string) => `background-color:${c};background-image:linear-gradient(${c},${c})`;
+// Allo a veces deja el nombre en minúsculas: «Blanca jaramillo» → «Blanca Jaramillo»
+const nameCase = (s: string | null) => (s ? s.split(" ").map((w) => (/^(de|del|la|las|los|y|e|da|do|dos|van|von)$/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(" ") : "Contacto sin nombre");
+type Row = { big: string; small?: string; name: string; org: string; todo: string; extra?: string; fg: string; bg: string; cls: string };
+const rowHtml = (r: Row) => `<tr><td width="76" valign="top" style="padding:10px 0;width:76px;vertical-align:top"><table role="presentation" width="76" cellpadding="0" cellspacing="0" style="width:76px;border-collapse:separate;border-spacing:0"><tr><td class="${r.cls}" align="center" bgcolor="${r.bg}" style="background:${r.bg};color:${r.fg};border-radius:8px;padding:9px 4px;text-align:center;font-size:${r.big.length > 6 ? 14 : 18}px;line-height:1.2;font-weight:700">${esc(r.big)}${r.small ? `<div style="font-size:12px;font-weight:400;line-height:1.25;padding-top:2px">${esc(r.small)}</div>` : ""}</td></tr></table></td>
+<td valign="top" style="padding:10px 0 10px 14px;line-height:1.35;vertical-align:top"><div class="k" style="font-size:16px;font-weight:700;color:${C.ink}">${esc(r.name)}</div>${r.org ? `<div class="m" style="font-size:14px;color:${C.muted}">${esc(r.org)}</div>` : ""}<div class="t-${r.cls}" style="font-size:14px;font-weight:700;color:${r.fg};padding-top:2px">${esc(r.todo)}</div>${r.extra ? `<div class="m" style="font-size:13px;color:${C.muted}">${esc(r.extra)}</div>` : ""}</td></tr>`;
+
+const meetingRow = (m: DayMeeting): Row => ({
+  big: m.time ? hhmm(m.time) : "Sin hora", small: m.time && m.country && norm(m.country) !== "chile" ? `hora de ${m.country}` : undefined,
+  name: nameCase(m.contact), org: [m.company, m.client].filter(Boolean).join(" · "),
+  todo: m.pilot ? "Confirmar reunión y marcarla en el Registro" : "Confirmar reunión", fg: C.ok, bg: C.okBg, cls: "ok",
+});
+const commitRow = (p: Pending, late: boolean, clientOf?: (line: string) => string | null): Row => {
+  const call = p.kind === "llamar" && plainCall(p.action), d = p.day!, abroad = p.time && /^\+?\d/.test(p.phone) && !/^\+?56/.test(p.phone);
+  return {
+    big: late ? `${+d.slice(8)} ${MN[+d.slice(5, 7) - 1]}` : p.time ? hhmm(p.time) : "Hoy",
+    small: late ? DN[dow(d)] : p.time ? (abroad ? "según la nota" : undefined) : "sin hora",
+    name: nameCase(p.contact), org: [p.company, clientOf?.(p.line)].filter(Boolean).join(" · "),
+    todo: call ? "Llamar" : p.action, extra: p.otherAt ? "Hay actividad posterior en HubSpot: revisa si ya quedó" : undefined,
+    fg: late ? C.bad : C.brand, bg: late ? C.badBg : C.tint, cls: late ? "bad" : "call",
+  };
 };
 
-export function mailHtml(p: SdrPending, today: string, opts: { link: string; clientOf?: (line: string) => string | null; banner?: string }): string {
-  const sec = (title: string, color: string, rows: string[], foot = "") => (rows.length ? `<h2 style="font-size:16px;color:${color};margin:24px 0 6px">${title}</h2><table role="presentation" width="100%" style="border-collapse:collapse">${rows.join("")}</table>${foot}` : "");
-  const more = p.undated.length - MAIL_UNDATED;
-  const mt = p.meetings ?? [];
-  const lead = mt.length || p.today.length ? `Hoy tienes ${list([...(mt.length ? [n(mt.length, "reunión por confirmar", "reuniones por confirmar")] : []), ...(p.today.length ? [n(p.today.length, "compromiso", "compromisos")] : []), ...(p.late.length ? [n(p.late.length, p.today.length ? "vencido" : "compromiso vencido", p.today.length ? "vencidos" : "compromisos vencidos")] : [])])}.` : p.late.length ? `Hoy no tienes compromisos con fecha. ${p.late.length === 1 ? "Queda 1 vencido" : `Quedan ${p.late.length} vencidos`}.` : "Hoy no tienes compromisos con fecha.";
-  return `<div style="font-family:Arial,Helvetica,sans-serif;color:#1d1836;max-width:560px;margin:0 auto;padding:4px">
-${opts.banner ?? ""}<p style="font-size:15px;margin:0 0 4px;color:#5b5870">Hola ${esc(p.sdr.split(" ")[0])}, ${shortDay(today)}</p>
-<h1 style="font-size:20px;line-height:1.3;color:#251762;margin:0">${esc(lead)}</h1>
-${sec("Reuniones de hoy por confirmar", "#185FA5", mt.map(meetingHtml), mt.some((m) => !m.pilot) ? `<p style="font-size:13px;color:#5b5870;margin:8px 0 0;line-height:1.4">Son las que siguen en «Pendiente» en la planilla de reuniones. Si ya la confirmaste, no tienes que hacer nada: la planilla no guarda ese dato${mt.some((m) => m.pilot) ? ", salvo en las que dicen márcala" : ""}.</p>` : "")}
-${sec(mt.length ? "Compromisos de hoy" : "Hoy", "#0f766e", p.today.map((x) => itemHtml(x, x.time ? hhmm(x.time) : "Sin hora fija", "#0f766e", opts.clientOf)))}
-${sec("Vencidos, sin una llamada posterior", "#b42318", p.late.map((x) => itemHtml(x, `Era el ${shortDay(x.day!)}${x.time ? ` a las ${hhmm(x.time)}` : ""}`, "#b42318", opts.clientOf)))}
-${sec(`Sin fecha exacta (${p.undated.length})`, "#5b5870", p.undated.slice(0, MAIL_UNDATED).map((x) => itemHtml(x, "Ponle fecha", "#5b5870", opts.clientOf)), more > 0 ? `<p style="font-size:14px;color:#5b5870;margin:8px 0 0">Y ${more} más en tu Dashboard.</p>` : "")}
-<p style="margin:24px 0"><a href="${opts.link}" style="display:inline-block;background:#251762;color:#fff;text-decoration:none;padding:13px 20px;border-radius:8px;font-size:15px;font-weight:700">Ver en Mi día</a></p>
-<p style="font-size:12px;color:#77748a;line-height:1.5">${mt.length ? "Los compromisos salen" : "Sale"} de los «Próximos pasos» que Allo anota en tus llamadas, así que puede tener errores: ante la duda, revisa la llamada. Un compromiso sale de la lista cuando vuelves a llamar, agendas la reunión o completas o reprogramas su tarea en HubSpot. Las horas van como quedaron en la nota; en llamadas a otro país, confirma si es hora local.</p>
-</div>`;
+export type MailOpts = { link: string; logo?: string; clientOf?: (line: string) => string | null; banner?: string };
+export function mailBody(p: SdrPending, today: string, opts: MailOpts): string {
+  const mt = p.meetings ?? [], parts = todayParts(p), late = p.late.slice(0, MAIL_LATE), more = p.late.length - late.length, u = p.undated.length;
+  const rows = [
+    ...mt.map((m) => ({ at: chileMin(m.time, m.country, today), r: meetingRow(m) })),
+    ...p.today.map((x) => ({ at: x.time ? parseHour(x.time)! : 1e6, r: commitRow(x, false, opts.clientOf) })),
+  ].sort((a, b) => a.at - b.at).map((x) => x.r);
+  const title = parts.length ? `Hoy tienes ${list(parts)}` : p.late.length ? `Tienes ${n(p.late.length, "compromiso vencido", "compromisos vencidos")}` : `Tienes ${n(u, "compromiso", "compromisos")} sin fecha`;
+  const sec = (label: string, rs: Row[], foot = "") => (rs.length ? `<tr><td style="padding:18px 20px 0"><div class="k" style="font-size:15px;font-weight:700;color:${C.ink};border-bottom:1px solid ${C.line};padding-bottom:6px">${label}</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-spacing:0">${rs.map(rowHtml).join("")}</table>${foot}</td></tr>` : "");
+  const btn = `<a href="${opts.link}" style="display:inline-block;${solid(C.deep)};color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-size:15px;font-weight:700">${u > 1 ? `Ver los ${u} en Mi día` : "Ver en Mi día"}</a>`;
+  const foot = [
+    mt.some((m) => !m.pilot) ? `Las reuniones por confirmar son las que siguen en «Pendiente» en la planilla, que no indica si ya se confirmaron${mt.some((m) => m.pilot) ? " (salvo Simplex)" : ""}.` : "",
+    p.today.length + p.late.length + u ? "Los compromisos salen de las notas de Allo y pueden tener errores: ante la duda, revisa la llamada." : "",
+  ].filter(Boolean).join(" ");
+  return `<div style="max-width:560px;margin:0 auto"><table role="presentation" class="card" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="width:100%;border-spacing:0;background:#ffffff;border-radius:12px;font-family:Outfit,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<tr><td bgcolor="${C.deep}" style="${solid(C.deep)};padding:8px 20px;border-bottom:4px solid ${C.accent};border-radius:12px 12px 0 0"><img src="${opts.logo ?? ""}" width="130" height="39" alt="BullsEye" style="display:block;width:130px;height:39px;border:0;color:#ffffff;font-size:20px;font-weight:700"></td></tr>
+<tr><td style="padding:20px 20px 0">${opts.banner ?? ""}<div class="m" style="font-size:14px;color:${C.muted}">Hola ${esc(p.sdr.split(" ")[0])}, ${shortDay(today)}</div><div class="k" role="heading" aria-level="1" style="font-size:22px;line-height:1.25;font-weight:700;color:${C.deep};padding-top:2px">${esc(title)}</div></td></tr>
+${sec("Hoy", rows)}${sec("Vencidos", late.map((x) => commitRow(x, true, opts.clientOf)), more > 0 ? `<div class="m" style="font-size:14px;color:${C.muted}">Y ${more} más en Mi día.</div>` : "")}
+<tr><td style="padding:16px 20px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-spacing:0"><tr><td class="box" bgcolor="${C.canvas}" style="background:${C.canvas};border-radius:10px;padding:16px">${u ? `<div class="k" style="font-size:15px;color:${C.ink};padding-bottom:12px"><b>${u}</b> ${u === 1 ? "compromiso quedó" : "compromisos quedaron"} sin fecha exacta.</div>` : ""}${btn}</td></tr></table></td></tr>
+<tr><td class="m" style="padding:14px 20px 20px;font-size:12px;line-height:1.45;color:${C.muted}">${foot}</td></tr>
+</table></div>`;
+}
+
+// Documento completo. Gmail aplica su propio modo oscuro; el <style> es para
+// los que respetan el del correo (Apple Mail, Outlook en Mac).
+export const MAIL_DARK = `body,.bg{background:#14102B!important}.card{background:#1E1839!important}.k{color:#F4F2FB!important;border-color:#3A3260!important}.m{color:#B9B4CC!important}.box{background:#2A2350!important}.ok{background:#123F36!important;color:#A5EBD6!important}.t-ok{color:#8FE3CB!important}.call{background:#372C6B!important;color:#DAD6FF!important}.t-call{color:#C9C3FF!important}.bad{background:#4C2418!important;color:#FFC9B5!important}.t-bad{color:#FFB59B!important}`;
+export function mailHtml(p: SdrPending, today: string, opts: MailOpts): string {
+  const peek = [...(p.meetings ?? []).map((m) => m.contact), ...p.today.map((x) => x.contact), ...p.late.map((x) => x.contact)].filter((x): x is string => !!x).slice(0, 4).join(", ");
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(mailSubject(p))}</title><style>@media (prefers-color-scheme:dark){${MAIL_DARK}}</style></head>
+<body style="margin:0;padding:0;background:${C.canvas}"><div style="display:none;max-height:0;overflow:hidden">${esc(peek)}</div><table role="presentation" class="bg" width="100%" cellpadding="0" cellspacing="0" bgcolor="${C.canvas}" style="width:100%;background:${C.canvas}"><tr><td align="center" style="padding:16px 8px;text-align:left">${mailBody(p, today, opts)}</td></tr></table></body></html>`;
 }
