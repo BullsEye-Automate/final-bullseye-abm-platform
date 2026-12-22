@@ -417,8 +417,8 @@ export function ViewFicha() {
 export { leaderColor, leaderLabel };
 
 // ─── Distribución por cuenta (Ficha individual) ─────────────────────────────
-// Pedido de las líderes (Vanessa, Nicolle; reunión Líderes SDR 18-dic-2026,
-// decisión "SDR enfocados en Simplex: 70% Simplex y 30% otra cuenta"): en qué
+// Pedido de las líderes de célula (dic-2026). Regla general, para cualquier
+// SDR y cualquier combinación de cuentas: en qué
 // cuentas trabaja el SDR y en qué proporción, frente a su meta y a lo
 // acordado. Gestión = llamadas de Allo por cliente (el único canal con
 // cliente para todos). Referencia = % acordado (config.sdrMix) o, si no hay,
