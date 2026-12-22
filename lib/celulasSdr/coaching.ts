@@ -49,6 +49,7 @@ export type Review = {
   prospect: string | null;     // nombre del prospecto (nunca teléfono ni correo)
   prospectJob: string | null;
   prospectCompany: string | null;
+  prospectTried?: boolean;     // ya se consultó a Allo (aunque no trajera nombre)
   alloScore: number | null;    // 0-100
   alloCrit: (number | null)[]; // pauta de Allo, /5
   alloStrength: string | null;
@@ -105,8 +106,11 @@ export type CoachAlert = { lvl: "r" | "y"; sdr: string | null; text: string; hin
 // - llamada marcada hace 7+ días sin revisar;
 // - revisión evaluada hace 5+ días sin feedback entregado;
 // - SDR con revisiones y sin sesión hace 15+ días (ni agendada a futuro).
-export function coachingAlerts(reviews: Review[], sessions: Session[], today: string): CoachAlert[] {
+// `only` = SDR que se alertan (activos en una célula): el historial trae SDR
+// que ya no están y no deben generar avisos.
+export function coachingAlerts(reviews: Review[], sessions: Session[], today: string, only?: Set<string>): CoachAlert[] {
   const out: CoachAlert[] = [];
+  if (only) reviews = reviews.filter((r) => only.has(r.sdr));
   for (const r of reviews) {
     for (const a of r.agreements) {
       if (isOverdue(a, today)) {
