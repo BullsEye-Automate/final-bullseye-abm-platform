@@ -13,8 +13,8 @@ import { getSheetRows } from "@/lib/googleSheets";
 import { isPilotClient } from "@/lib/reconfirmacion/rules";
 import { personKey } from "./prevMeetings";
 import {
-  mailHtml, mailSubject, meetingsToConfirm, nameKey, notStarted, pendingBySdr, phoneKey, worthSending,
-  type CommitCall, type Commitment, type DayMeeting, type HsActivity, type SdrPending,
+  mailHtml, mailSubject, meetingsToConfirm, nameKey, notStarted, pendingBySdr, phoneKey, receiptRows, worthSending,
+  type ReceiptRow, type CommitCall, type Commitment, type DayMeeting, type HsActivity, type SdrPending,
 } from "./compromisos";
 
 // Correo diario de compromisos a cada SDR (pedido de Ingri, 22-dic-2026: que
@@ -260,7 +260,7 @@ const testBanner = (to: string) => `<div style="background:#FAEEDA;border:1px so
 export function renderMail(snap: Snapshot, g: SdrPending, test: boolean): { subject: string; html: string } {
   return {
     subject: `${test ? "[Prueba] " : ""}${mailSubject(g)}`,
-    html: mailHtml(g, snap.today, { link: `${APP_URL}/sdr/dashboard?vista=dia#compromisos`, logo: `${APP_URL}/brand/bullseye-logo-correo.png`, clientOf: (l) => snap.lines[l] || null, full: alsoSend(g.sdr), banner: test ? testBanner(g.email ?? "(SDR sin correo)") : undefined }),
+    html: mailHtml(g, snap.today, { receipt: `${APP_URL}/sdr/dashboard?vista=dia&recibido=1`, link: `${APP_URL}/sdr/dashboard?vista=dia#compromisos`, logo: `${APP_URL}/brand/bullseye-logo-correo.png`, clientOf: (l) => snap.lines[l] || null, full: alsoSend(g.sdr), banner: test ? testBanner(g.email ?? "(SDR sin correo)") : undefined }),
   };
 }
 const from = () => process.env.CELULAS_ALERTS_FROM || "onboarding@resend.dev";
@@ -277,6 +277,44 @@ export async function sendTest(sdrKey: string): Promise<{ to: string; subject: s
   const m = renderMail(snap, g, true);
   await sendMail({ from: from(), fromName: FROM_NAME, replyTo: REPLY_TO, to: [TEST_RECIPIENT], subject: m.subject, html: m.html });
   return { to: TEST_RECIPIENT, subject: m.subject };
+}
+
+// ---------- «Recibido» ----------
+// El botón del correo solo abre Mi día: se confirma ahí con un clic (los filtros de
+// correo abren los enlaces solos). Vale el usuario de la sesión, no lo que diga la
+// URL, y solo si hoy se le envió. Una fila por persona y día: queda la primera hora.
+const receiptPrefix = (day: string) => `compromisos_sdr_recibido:${day}:`;
+async function readReceipts(day: string): Promise<{ sent: string[]; got: Map<string, string> }> {
+  const pre = receiptPrefix(day), db = supabaseAdmin();
+  const [log, rows] = await Promise.all([
+    db.from("allo_response_cache").select("response").eq("cache_key", sentKey(day)).maybeSingle(),
+    db.from("allo_response_cache").select("cache_key, response").like("cache_key", `${pre}%`),
+  ]);
+  const error = log.error ?? rows.error;
+  if (error) throw new Error(`No se pudo leer quién confirmó: ${error.message}`);
+  const sent = ((log.data?.response ?? {}) as { to?: string[] }).to ?? [];
+  const got = new Map<string, string>();
+  for (const r of (rows.data ?? []) as { cache_key: string; response: { at?: string } }[]) {
+    if (r.cache_key.startsWith(pre) && r.response.at) got.set(r.cache_key.slice(pre.length), r.response.at);
+  }
+  return { sent, got };
+}
+export type Receipts = { mine: { day: string; email: string; sent: boolean; at: string | null }; list: ReceiptRow[] | null };
+export async function getReceipts(email: string): Promise<Receipts> {
+  const day = chileToday(), { sent, got } = await readReceipts(day);
+  const people = canManageMail(email) ? await readMasterPeople().catch(() => []) : null;
+  return {
+    mine: { day, email, sent: sent.includes(email), at: got.get(email) ?? null },
+    list: people && receiptRows(sent, got, (e) => people.find((p) => p.email === e)?.name ?? null),
+  };
+}
+export async function confirmReceipt(email: string): Promise<Receipts> {
+  const now = await getReceipts(email);
+  if (!now.mine.sent) throw new Error("Hoy no hay un correo de compromisos enviado a tu usuario.");
+  if (now.mine.at) return now;
+  const { error } = await supabaseAdmin().from("allo_response_cache").insert({ cache_key: receiptPrefix(now.mine.day) + email, response: { at: new Date().toISOString() }, expires_at: new Date(Date.now() + 90 * 86_400_000).toISOString() });
+  if (error && error.code !== "23505") throw new Error(`No se pudo registrar: ${error.message}`); // 23505 = ya estaba
+  return getReceipts(email);
 }
 
 // ---------- envío de la mañana ----------

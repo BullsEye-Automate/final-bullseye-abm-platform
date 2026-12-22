@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractCommitments, kindOf, mailBody, mailHtml, mailSubject, meetingsToConfirm, nameKey, notStarted, parseWhen, pendingBySdr, phoneKey, worthSending, type CommitCall, type HsActivity } from "@/lib/dashboardSdr/compromisos";
+import { extractCommitments, kindOf, mailBody, mailHtml, mailSubject, meetingsToConfirm, nameKey, notStarted, parseWhen, pendingBySdr, phoneKey, receiptRows, worthSending, type CommitCall, type HsActivity } from "@/lib/dashboardSdr/compromisos";
 
 // Textos con el formato real de Allo; personas y empresas inventadas.
 const steps = (...items: [string, string, string, string][]) => `# Llamada\n\n## Resultado de la llamada\nCallback acordado.\n\n## Próximos pasos\n${items.map(([a, r, f, c]) => `- **ACCIÓN:** ${a}\n- **RESPONSABLE:** ${r}\n- **FECHA / HORA:** ${f}\n- **CANAL:** ${c}`).join("\n")}\n\n## Score del desempeño del SDR\nPUNTAJE TOTAL: 80/100`;
@@ -155,6 +155,14 @@ describe("reuniones de hoy por confirmar", () => {
     expect(html).toContain("Tres Nada");
     expect(html).toContain("La nota dice: «Primera semana de enero»");
     expect(html).not.toMatch(/Mi día|https:\/\/x\.cl|66667777/);
+  });
+  it("el botón Recibido solo abre el portal, y la lista parte por quienes faltan", () => {
+    const p = { sdr: "Marta Ruiz", email: "marta@x.cl", today: [], late: [], undated: [], next: [], meetings: meetingsToConfirm([row()], TODAY) };
+    expect(mailBody(p, TODAY, { link: "https://x.cl" })).not.toContain(">Recibido<");
+    expect(mailBody(p, TODAY, { link: "https://x.cl", receipt: "https://x.cl/r" })).toContain('href="https://x.cl/r"');
+    const names: Record<string, string> = { "a@x.cl": "Ana", "b@x.cl": "Beto", "c@x.cl": "Carla" };
+    const rows = receiptRows(["a@x.cl", "b@x.cl", "c@x.cl", "z@x.cl", "a@x.cl"], new Map([["a@x.cl", "2026-12-23T12:10:00Z"], ["b@x.cl", "2026-12-23T11:40:00Z"], ["otra@x.cl", "2026-12-23T11:00:00Z"]]), (e) => names[e] ?? null);
+    expect(rows.map((r) => r.name)).toEqual(["Carla", "z@x.cl", "Beto", "Ana"]);
   });
   it("una reunión que ya empezó no se pide confirmar", () => {
     const [cl, pe, sin] = [row(), row({ "País": "Perú" }), row({ Hora: "" })].map((r) => meetingsToConfirm([r], TODAY)[0]);

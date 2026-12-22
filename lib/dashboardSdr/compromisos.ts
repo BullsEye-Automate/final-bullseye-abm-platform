@@ -318,7 +318,15 @@ const commitRow = (p: Pending, late: boolean, clientOf?: (line: string) => strin
   };
 };
 
-export type MailOpts = { link: string; logo?: string; clientOf?: (line: string) => string | null; banner?: string; full?: boolean }; // full = quien no tiene Mi día: todo en el correo, sin botón
+// Quién confirmó el correo del día: primero quienes faltan (por nombre), luego
+// quienes confirmaron, por hora.
+export type ReceiptRow = { name: string; email: string; at: string | null };
+export function receiptRows(sent: string[], got: Map<string, string>, nameOf: (email: string) => string | null): ReceiptRow[] {
+  return [...new Set(sent)].map((email) => ({ email, name: nameOf(email) ?? email, at: got.get(email) ?? null }))
+    .sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : Number(!!a.at) - Number(!!b.at)) || a.name.localeCompare(b.name, "es"));
+}
+
+export type MailOpts = { receipt?: string; link: string; logo?: string; clientOf?: (line: string) => string | null; banner?: string; full?: boolean }; // full = quien no tiene Mi día: todo en el correo, sin botón
 export function mailBody(p: SdrPending, today: string, opts: MailOpts): string {
   const mt = p.meetings ?? [], parts = todayParts(p), late = opts.full ? p.late : p.late.slice(0, MAIL_LATE), more = p.late.length - late.length, u = p.undated.length;
   const rows = [
@@ -337,6 +345,7 @@ export function mailBody(p: SdrPending, today: string, opts: MailOpts): string {
 <tr><td style="padding:20px 20px 0">${opts.banner ?? ""}<div class="m" style="font-size:14px;color:${C.muted}">Hola ${esc(p.sdr.split(" ")[0])}, ${shortDay(today)}</div><div class="k" role="heading" aria-level="1" style="font-size:22px;line-height:1.25;font-weight:700;color:${C.deep};padding-top:2px">${esc(title)}</div></td></tr>
 ${sec("Hoy", rows)}${sec("Vencidos", late.map((x) => commitRow(x, true, opts.clientOf)), more > 0 ? `<div class="m" style="font-size:14px;color:${C.muted}">Y ${more} más en Mi día.</div>` : "")}
 ${opts.full ? sec("Sin fecha exacta", p.undated.map((x) => undatedRow(x, opts.clientOf))) : `<tr><td style="padding:16px 20px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-spacing:0"><tr><td class="box" bgcolor="${C.canvas}" style="background:${C.canvas};border-radius:10px;padding:16px">${u ? `<div class="k" style="font-size:15px;color:${C.ink};padding-bottom:12px"><b>${u}</b> ${u === 1 ? "compromiso quedó" : "compromisos quedaron"} sin fecha exacta.</div>` : ""}${btn}</td></tr></table></td></tr>`}
+${opts.receipt ? `<tr><td style="padding:16px 20px 0"><a href="${opts.receipt}" style="display:inline-block;${solid(C.accent)};color:${C.deep};text-decoration:none;padding:12px 22px;border-radius:8px;font-size:15px;font-weight:700">Recibido</a><div class="m" style="font-size:13px;color:${C.muted};padding-top:6px">Se abre el portal y confirmas ahí con un clic.</div></td></tr>` : ""}
 <tr><td class="m" style="padding:14px 20px 20px;font-size:12px;line-height:1.45;color:${C.muted}">${foot}</td></tr>
 </table></div>`;
 }

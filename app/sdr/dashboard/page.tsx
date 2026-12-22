@@ -18,6 +18,7 @@ import { STALE_BUSINESS_DAYS } from "@/lib/dashboardSdr/stale";
 import FichaDrawer from "./Ficha";
 import { ALLO_LINKS_HELP, callNow } from "./callNow";
 import Compromisos from "./Compromisos";
+import Recibido from "./Recibido";
 import type { DayTask, DayTasks } from "@/lib/dashboardSdr/miDia";
 import { IconCalendarEvent, IconCheck, IconChecklist, IconPhone } from "@tabler/icons-react";
 import { sdrFetch } from "@/lib/demoMode/sdrFetch";
@@ -241,6 +242,9 @@ export default function DashboardSdrPage() {
           </button>
         </div>
       </header>
+
+      {/* Fuera de la vista del SDR: carga aparte y también sirve a quien no tiene cartera */}
+      {view === "dia" && <Recibido />}
 
       {error && (
         <div className="flex items-center gap-2 text-danger-fg text-sm p-3 rounded-lg bg-danger-bg border border-danger-bg">
