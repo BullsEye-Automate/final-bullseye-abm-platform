@@ -75,7 +75,7 @@ export function ViewAct() {
           <div className="cs-ksub">Datos pendientes de conexión</div>
         </div>
       </div>
-      <div className="cs-g21 cs-mt">
+      <div className="cs-mt">
         <div className="cs-card">
           <CardH t="Tendencia diaria de actividad" p="Barras apiladas por canal. Las líneas marcan la actividad esperada y la meta de llamadas" />
           <div className="cs-cw l">
@@ -94,22 +94,6 @@ export function ViewAct() {
                 <Line dataKey="callGoal" name="Meta de llamadas" stroke={COLORS.magenta} strokeDasharray="2 3" dot={false} strokeWidth={1.5} />
               </ComposedChart>
             </ResponsiveContainer>
-          </div>
-        </div>
-        <div className="cs-card">
-          <CardH t="Mezcla de canales" p="Distribución de la actividad del período" />
-          <div className="cs-cw l">
-            {mix.length ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={mix} dataKey="value" nameKey="name" innerRadius="58%" outerRadius="85%" paddingAngle={2} stroke="none">
-                    {mix.map((m) => <Cell key={m.name} fill={m.col} />)}
-                  </Pie>
-                  <Tooltip formatter={(v: any) => fmt(Number(v))} />
-                  {legend}
-                </PieChart>
-              </ResponsiveContainer>
-            ) : <Pending>Sin actividad en el período</Pending>}
           </div>
         </div>
       </div>
@@ -466,7 +450,7 @@ export function ViewQual() {
   return (
     <>
       <KGrid cards={cards} k6 />
-      <div className="cs-g2 cs-mt">
+      <div className="cs-mt">
         <div className="cs-card">
           <CardH t="Puntaje por SDR" p={`Promedio de las llamadas evaluadas. La línea marca la meta de ${cfg.qTarget} pts`} />
           <div className="cs-cw l" style={{ height: Math.max(240, srt.length * 30 + 50) }}>
@@ -485,125 +469,7 @@ export function ViewQual() {
             </ResponsiveContainer>
           </div>
         </div>
-        <div className="cs-card">
-          <CardH t="Calificación de las llamadas" p={`Distribución por SDR: buena ≥ ${cfg.qGood}, regular ≥ ${cfg.qReg}, deficiente < ${cfg.qReg}`} />
-          <div className="cs-cw l" style={{ height: Math.max(240, dist.length * 30 + 60) }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={dist} layout="vertical" margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
-                <CartesianGrid horizontal={false} stroke={COLORS.border} />
-                <XAxis type="number" domain={[0, 1]} tickFormatter={pctTick} {...axis} />
-                <YAxis type="category" dataKey="l" width={100} {...axis} />
-                <Tooltip formatter={(v: any) => pct(Number(v))} />
-                {legend}
-                <Bar dataKey="g" name="Buena" stackId="q" fill={COLORS.g} maxBarSize={22} />
-                <Bar dataKey="y" name="Regular" stackId="q" fill={COLORS.y} maxBarSize={22} />
-                <Bar dataKey="r" name="Deficiente" stackId="q" fill={COLORS.r} maxBarSize={22} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
       </div>
-      <Sec t="Puntaje por criterio" p="Promedio de cada ítem de la pauta de Allo (escala 1 a 5). Haz clic en un SDR para abrir su ficha" />
-      <div className="cs-card">
-        <div className="cs-tw">
-          <table className="qm">
-            <thead><tr><th className="l">SDR</th><th className="l">Líder</th><th>Evaluadas</th>{QCRIT.map((c) => <th key={c.n} title={c.n}>{c.s}</th>)}<th>Puntaje</th><th className="l">Calificación</th><th>Var.</th><th className="l">A trabajar</th></tr></thead>
-            <tbody>
-              {rows.map((r) => {
-                const A = r.a;
-                const wi = A.qCrit.map((v, i) => ({ v, i })).filter((x) => ok(x.v)).sort((x, y) => x.v! - y.v!)[0];
-                const dv = ok(r.q) && ok(r.qp) ? r.q - r.qp : null;
-                return (
-                  <tr key={r.s.key} className="click" onClick={() => openSdr(r.s.key)}>
-                    <td className="l"><Who s={r.s} /></td>
-                    <td className="l"><span className="cs-tag" style={{ color: leaderColor(M, r.s) }}>{leaderLabel(M, r.s)}</span></td>
-                    <td>{fmt(A.qN)}</td>
-                    {A.qCrit.map((v, i) => <td key={i}><Crit5 v={v} /></td>)}
-                    <td><QNum v={r.q} /></td><td className="l"><QChip v={r.q} /></td>
-                    <td className={!ok(dv) ? "" : dv >= 0 ? "cs-gt" : "cs-rt"}>{ok(dv) ? sgn(dv, 1) : "—"}</td>
-                    <td className="l cs-muted">{wi ? QCRIT[wi.i].s : "—"}</td>
-                  </tr>
-                );
-              })}
-              <tr className="tot">
-                <td className="l"><b>Equipo</b></td><td /><td><b>{fmt(a.qN)}</b></td>
-                {a.qCrit.map((v, i) => <td key={i}><Crit5 v={v} /></td>)}
-                <td><QNum v={a.qScore} /></td><td className="l"><QChip v={a.qScore} /></td>
-                <td className={b && ok(b.qScore) && ok(a.qScore) ? (a.qScore >= b.qScore ? "cs-gt" : "cs-rt") : ""}>{b && ok(b.qScore) && ok(a.qScore) ? sgn(a.qScore - b.qScore, 1) : "—"}</td><td />
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <div className="cs-g2 cs-mt">
-        <div className="cs-card">
-          <CardH t="Tendencia del puntaje" p="Promedio semanal de las llamadas evaluadas" />
-          <div className="cs-cw l">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={trend} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-                <CartesianGrid vertical={false} stroke={COLORS.border} />
-                <XAxis dataKey="l" {...axis} />
-                <YAxis domain={[0, 100]} {...axis} />
-                <Tooltip formatter={(v: any) => fmt(Number(v), 1)} />
-                {legend}
-                <Area dataKey="team" name="Equipo" stroke={COLORS.primary} fill={COLORS.primary} fillOpacity={0.12} strokeWidth={3} type="monotone" connectNulls />
-                {cellSer.map((c) => <Line key={c.l.key} dataKey={c.l.key} name={`Equipo ${c.l.short}`} stroke={c.l.color} strokeDasharray="4 3" strokeWidth={2} type="monotone" connectNulls />)}
-                <ReferenceLine y={cfg.qTarget} stroke={COLORS.text} strokeDasharray="5 4" label={{ value: "Meta", fontSize: 11, position: "insideTopRight" }} />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-        <div className="cs-card">
-          <CardH t="Calidad vs resultado" p="Puntaje de llamadas vs reuniones agendadas por cada 100 llamadas. Tamaño según reuniones realizadas" />
-          <div className="cs-cw l">
-            <ResponsiveContainer width="100%" height="100%">
-              <ScatterChart margin={{ top: 18, right: 16, left: 0, bottom: 14 }}>
-                <CartesianGrid stroke={COLORS.border} />
-                <XAxis type="number" dataKey="x" name="Puntaje" domain={["dataMin - 5", "dataMax + 5"]} {...axis} label={{ value: "Puntaje promedio de llamadas", position: "insideBottom", offset: -8, fontSize: 11 }} />
-                <YAxis type="number" dataKey="y" name="Reuniones/100" {...axis} />
-                <ZAxis type="number" dataKey="z" range={[60, 420]} />
-                <ReferenceLine x={mx} stroke={COLORS.n} strokeDasharray="5 5" />
-                <ReferenceLine y={my} stroke={COLORS.n} strokeDasharray="5 5" />
-                <Tooltip formatter={(v: any, n: any) => [fmt(Number(v), 2), n]} labelFormatter={() => ""} />
-                <Scatter data={pts.map((r) => ({ x: r.q, y: r.a.mp100, z: r.a.held + 1, name: r.s.short, key: r.s.key, col: r.s.color }))} onClick={(x: any) => openSdr(x.key)} cursor="pointer">
-                  {pts.map((r) => <Cell key={r.s.key} fill={r.s.color} fillOpacity={0.7} />)}
-                  <LabelList dataKey="name" position="top" style={{ fontSize: 11 }} />
-                </Scatter>
-              </ScatterChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-      <Sec t="Últimas llamadas evaluadas" p="Detalle de la calificación de cada llamada, con la oportunidad de mejora y la fortaleza que identificó Allo" />
-      <div className="cs-card">
-        <CardH t="Registro de evaluaciones" p={log.length ? `Mostrando las ${log.length} más recientes` : "Sin evaluaciones con este filtro"} right={<Seg value={S.qBand} opts={[["all", "Todas"], ["g", "Buenas"], ["y", "Regulares"], ["r", "Deficientes"]]} onChange={(v) => setS({ qBand: v })} />} />
-        <div className="cs-tw">
-          <table>
-            <thead><tr><th className="l">Fecha</th><th className="l">SDR</th><th className="l">Cliente</th><th>Duración</th><th>Puntaje</th><th className="l">Calificación</th><th className="l">Retroalimentación</th><th className="l">Evaluó</th></tr></thead>
-            <tbody>
-              {log.map((e) => {
-                const s = M.SD[e.s];
-                const wi = e.crit.map((v, i) => ({ v, i })).filter((x) => ok(x.v)).sort((x, y) => x.v! - y.v!)[0];
-                return (
-                  <tr key={e.id}>
-                    <td className="l">{dayShort(e.d)} {dayMonthShort(e.d).split(" ")[1]}</td>
-                    <td className="l">{s ? <Who s={s} /> : e.s}</td>
-                    <td className="l">{e.c && M.CL[e.c] ? M.CL[e.c].name : "—"}</td>
-                    <td>{fmt(e.dur / 60, 1)} min</td>
-                    <td><QNum v={e.score} /></td><td className="l"><QChip v={e.score} /></td>
-                    <td className="l fb">
-                      {wi ? <b>{QCRIT[wi.i].s} ({fmt(wi.v, 1)}/5): </b> : null}{e.improve ?? "—"}
-                      {e.strength ? <><br /><span className="cs-muted">Fortaleza: {e.strength}</span></> : null}
-                    </td>
-                    <td className="l cs-muted">IA de Allo</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <p className="cs-note">Pauta de Allo: {QCRIT.map((c) => c.n).join(", ")}, cada ítem de 1 a 5. El puntaje total (0 a 100) lo calcula la IA de Allo en el &quot;Score de Desempeño SDR&quot;. Solo se consideran llamadas conectadas con ese análisis. La meta y los rangos se ajustan en Configurar (colores igual que en el resto de la app).</p>
     </>
   );
 }
@@ -621,9 +487,9 @@ export function ViewMtg() {
   const { a, b, nb, ws } = d;
   const cfg = M.cfg;
   const nsAvg = a.nsRate;
-  const st: [string, number, string][] = [["Llamadas", a.calls, COLORS.primary], ["Contactados", a.contacted, COLORS.sky], ["Reuniones agendadas", a.sched, COLORS.violet], ["Reuniones realizadas", a.held, COLORS.teal], ["Oportunidades", a.opps, COLORS.magenta]];
-  const cvk: (keyof Agg)[] = ["conn", "c2m", "concr", "m2o"];
-  const cv = ["Llamada → contacto", "Contacto → reunión", "Agendada → realizada", "Realizada → oportunidad"];
+  const st: [string, number, string][] = [["Llamadas", a.calls, COLORS.primary], ["Contactados", a.contacted, COLORS.sky], ["Reuniones agendadas", a.sched, COLORS.violet], ["Reuniones realizadas", a.held, COLORS.teal]];
+  const cvk: (keyof Agg)[] = ["conn", "c2m", "concr"];
+  const cv = ["Llamada → contacto", "Contacto → reunión", "Agendada → realizada"];
   const mx = Math.log10(a.calls + 1) || Math.log10(a.sched + 1) || 1;
   const dims: [string, string][] = [["sdr", "SDR"], ["client", "Cliente"], ["leader", "Líder"], ["week", "Semana"], ["month", "Mes"]];
   const flag = nb.filter((x) => ok(x.a.nsRate) && ok(nsAvg) && x.a.nsRate > nsAvg && x.a.held + x.a.noshow >= 3).sort((x, y) => (y.a.nsRate ?? 0) - (x.a.nsRate ?? 0));
@@ -640,32 +506,15 @@ export function ViewMtg() {
   const weekData = ws.map(({ w, x }) => ({ l: `Sem ${w.short}`, held: x.held, noshow: x.noshow, resch: x.resch, opps: x.opps, m2o: x.m2o }));
   return (
     <>
-      <div className="cs-g21">
+      <div>
         <div className="cs-card">
-          <CardH t="Embudo comercial" p="Llamadas → contactados → agendadas → realizadas → oportunidades" />
+          <CardH t="Embudo comercial" p="Llamadas → contactados → agendadas → realizadas" />
           <Funnel stages={st} convs={cvk.map((k) => a[k] as number | null)} labels={cv} mx={mx} extra={(i) => (b ? dPP(ptype, a[cvk[i]] as number | null, b[cvk[i]] as number | null) : null)} />
-        </div>
-        <div className="cs-card cs-m2o">
-          <CardH t="Reunión realizada → oportunidad" p="La métrica que conecta la actividad SDR con el negocio" />
-          <div className="bigv">{pct(a.m2o)}</div>
-          <div className="cs-muted">{fmt(a.opps)} oportunidades de {fmt(a.held)} reuniones realizadas. Objetivo {pct(cfg.oppTarget)}</div>
-          <div>{b ? dPP(ptype, a.m2o, b.m2o) : null}</div>
-          <div style={{ height: 110, marginTop: 8 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={weekData}>
-                <YAxis hide domain={[0, "auto"]} />
-                <Tooltip formatter={(v: any) => pct(Number(v))} labelStyle={{ color: COLORS.text }} />
-                <Area dataKey="m2o" stroke="#fff" fill="#fff" fillOpacity={0.12} strokeWidth={2} type="monotone" connectNulls />
-                <ReferenceLine y={cfg.oppTarget} stroke="rgba(255,255,255,.45)" strokeDasharray="4 4" />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="cs-muted" style={{ fontSize: 12 }}>Últimas 8 semanas. La línea punteada es el objetivo</div>
         </div>
       </div>
       <Sec t="No-show" p="Reuniones perdidas y asistencia. Realizado: Si = realizada, No = no-show, Reagendar = rescate a gestionar" />
       <KGrid cards={cards} />
-      <div className="cs-g21 cs-mt">
+      <div className="cs-mt">
         <div className="cs-card">
           <CardH t="Tasa de no-show" p={`Rojo: sobre el límite. Amarillo: sobre el promedio (${pct(nsAvg, 1)})`} right={<Seg value={S.nsDim} opts={dims} onChange={(v) => setS({ nsDim: v })} />} />
           <div className="cs-cw l">
@@ -684,34 +533,8 @@ export function ViewMtg() {
             </ResponsiveContainer>
           </div>
         </div>
-        <div className="cs-card">
-          <CardH t="Sobre el promedio" p="Identificados automáticamente" />
-          <div className="cs-att">
-            {flag.length ? flag.map((x, i) => (
-              <AlertItem key={i} a={{ lvl: (x.a.nsRate ?? 0) > cfg.noshowMax ? "r" : "y", score: 0, cat: `${x.a.noshow} no-show de ${x.a.held + x.a.noshow} reuniones`, sdr: x.sdr, client: x.client, text: `**${x.full || label(x.l)}**: ${pct(x.a.nsRate, 1)} de no-show`, hint: `${sgn(((x.a.nsRate ?? 0) - (nsAvg ?? 0)) * 100, 1)} pp sobre el promedio` }} />
-            )) : <p className="cs-muted">Nadie supera el promedio con volumen suficiente.</p>}
-          </div>
-        </div>
       </div>
-      <div className="cs-card cs-mt">
-        <CardH t="Resultado de reuniones por semana" p="Realizadas, no-show y reprogramadas según la fecha de la reunión" />
-        <div className="cs-cw l">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={weekData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke={COLORS.border} />
-              <XAxis dataKey="l" {...axis} />
-              <YAxis {...axis} allowDecimals={false} />
-              <Tooltip />
-              {legend}
-              <Bar dataKey="held" name="Realizadas" stackId="m" fill={COLORS.teal} maxBarSize={40} />
-              <Bar dataKey="noshow" name="No-show" stackId="m" fill={COLORS.r} maxBarSize={40} />
-              <Bar dataKey="resch" name="Reprogramadas" stackId="m" fill={COLORS.y} maxBarSize={40} radius={[4, 4, 0, 0]} />
-              <Line dataKey="opps" name="Oportunidades" stroke={COLORS.magenta} strokeWidth={2.5} dot={{ r: 3 }} type="monotone" />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-      <p className="cs-note">Agendadas cuentan por fecha de agendamiento; realizadas, no-show y reprogramadas por fecha de la reunión. Se cuentan todas las reuniones, sin importar el origen, atribuidas al &quot;Responsable de la reunión&quot;. Oportunidad = reunión realizada con Propuesta/Oportunidad en: {cfg.oppValues.join(", ") || "—"}.</p>
+      <p className="cs-note">Agendadas cuentan por fecha de agendamiento; realizadas, no-show y reprogramadas por fecha de la reunión. Se cuentan todas las reuniones, sin importar el origen, atribuidas al &quot;Responsable de la reunión&quot;.</p>
     </>
   );
 }
@@ -769,26 +592,6 @@ export function ViewClients() {
           </table>
         </div>
         <p className="cs-note">Haz clic en un cliente para filtrar todo el dashboard por esa cuenta. País del cliente: el más frecuente en sus reuniones (columna País). La actividad por cliente se mide en llamadas de Allo (HubSpot no separa emails/WhatsApp/LinkedIn por cliente).</p>
-      </div>
-      <div className="cs-card cs-mt">
-        <CardH t="Actividad vs resultado por cliente" p="El tamaño de cada burbuja es el peso del cliente. Líneas: llamadas promedio y umbral verde" />
-        <div className="cs-cw" style={{ height: 380 }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <ScatterChart margin={{ top: 18, right: 16, left: 0, bottom: 14 }}>
-              <CartesianGrid stroke={COLORS.border} />
-              <XAxis type="number" dataKey="x" name="Llamadas" {...axis} label={{ value: "Llamadas en el período", position: "insideBottom", offset: -8, fontSize: 11 }} />
-              <YAxis type="number" dataKey="y" name="Cumplimiento" tickFormatter={pctTick} {...axis} />
-              <ZAxis type="number" dataKey="z" range={[60, 900]} />
-              {ok(avgCalls) ? <ReferenceLine x={avgCalls} stroke={COLORS.n} strokeDasharray="5 5" /> : null}
-              <ReferenceLine y={cfg.green} stroke={COLORS.n} strokeDasharray="5 5" />
-              <Tooltip formatter={(v: any, n: any) => [n === "Cumplimiento" ? pct(Number(v)) : fmt(Number(v)), n]} labelFormatter={() => ""} />
-              <Scatter data={pts.map((r) => ({ x: r.a.calls, y: r.a.compl || 0, z: r.c.weight + 1, name: r.c.name, id: r.c.id, st: r.status }))} onClick={(x: any) => openClient(x.id)} cursor="pointer">
-                {pts.map((r) => <Cell key={r.c.id} fill={r.status === "none" ? COLORS.r : r.status === "n" ? COLORS.n : COLORS[r.status]} fillOpacity={0.55} />)}
-                <LabelList dataKey="name" position="top" style={{ fontSize: 11 }} />
-              </Scatter>
-            </ScatterChart>
-          </ResponsiveContainer>
-        </div>
       </div>
     </>
   );

@@ -158,29 +158,6 @@ export function ViewDevoluciones() {
       </div>
 
       <div className="cs-card cs-mt">
-        <CardH t="Por cliente" p="Ordenado por empresas devueltas" />
-        <div className="cs-tw">
-          <table>
-            <thead>
-              <tr><th className="l">Cliente</th><th>Trabajadas</th><th>Devueltas</th><th>%</th><th>Sin llamado</th><th>Contactos devueltos</th><th>Sin información</th><th>No fit</th><th>Sin intentos</th></tr>
-            </thead>
-            <tbody>
-              {clients.map(({ key, a, name }) => (
-                <tr key={key}>
-                  <td className="l"><b>{name}</b></td>
-                  <td>{fmt(a.w)}</td>
-                  <td><b>{fmt(a.r)}</b></td>
-                  <td>{pct(a.r, a.w)}</td>
-                  <td>{fmt(a.rn)}</td>
-                  <td>{fmt(a.cr)}</td>
-                  <td>{fmt(a.cs["Sin información de contacto"] ?? 0)}</td>
-                  <td>{fmt(a.cs["No fit"] ?? 0)}</td>
-                  <td>{fmt(a.crn)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
         <p className="cs-note">
           Definiciones (La Biblia): empresa devuelta = No califica, Gestionada - sin contactos fit, Gestionada - sin comunicación, Nutrir o
           Sin contactos (ya nutrida). Contacto devuelto = Contacto No Fit para gestión o Sin Información de Contacto. &quot;Sin llamado&quot; /
