@@ -185,9 +185,25 @@ async function lineClients(): Promise<Record<string, string>> {
   const name = new Map(((cl ?? []) as { id: string; name: string }[]).map((c) => [c.id, c.name]));
   return Object.fromEntries(((nums ?? []) as { allo_number: string; client_id: string }[]).map((n) => [n.allo_number, name.get(n.client_id) ?? ""]));
 }
+// Leer 30 días de Allo es pesado: si varias personas abren Mi día a la vez, lo
+// calcula una sola (candado en allo_response_cache) y las demás esperan su resultado.
+const lockKey = (day: string) => `compromisos_sdr_lock:${day}`;
 export async function getSnapshot(fresh = false): Promise<Snapshot> {
-  const today = chileToday();
-  return (!fresh && (await cacheGet<Snapshot>(snapKey(today)))) || buildSnapshot(today);
+  const today = chileToday(), db = supabaseAdmin(), key = lockKey(today), since = new Date().toISOString();
+  const cached = fresh ? null : await cacheGet<Snapshot>(snapKey(today));
+  if (cached) return cached;
+  for (let i = 0; i < 48; i++) {
+    await db.from("allo_response_cache").delete().eq("cache_key", key).lt("expires_at", new Date().toISOString());
+    const { error } = await db.from("allo_response_cache").insert({ cache_key: key, response: {}, expires_at: new Date(Date.now() + 5 * 60_000).toISOString() });
+    if (!error) {
+      try { return await buildSnapshot(today); } finally { await db.from("allo_response_cache").delete().eq("cache_key", key); }
+    }
+    if (error.code !== "23505") throw new Error(error.message); // 23505 = ya lo está calculando otra persona
+    await new Promise((r) => setTimeout(r, 5000));
+    const done = await cacheGet<Snapshot>(snapKey(today));
+    if (done && (!fresh || done.at > since)) return done;
+  }
+  throw new Error("Los compromisos aún se están calculando. Vuelve a intentarlo en unos minutos.");
 }
 
 // SDR del dashboard (clave) → sus compromisos. Allo y la Maestra pueden escribir
@@ -256,8 +272,11 @@ export type DailyResult = { skipped?: string; sent: string[]; errors: { to: stri
 export async function sendDaily(): Promise<DailyResult> {
   const today = chileToday();
   const none = (skipped: string): DailyResult => ({ skipped, sent: [], errors: [], warnings: [] });
-  if ((await getMailMode()).mode !== "activo") return none("El envío está apagado");
   if (!isBusinessDay(today)) return none("No es día hábil");
+  if ((await getMailMode()).mode !== "activo") {
+    await getSnapshot(); // solo deja listo Mi día para la mañana; no envía nada
+    return none("El envío está apagado");
+  }
   const log = (await cacheGet<{ done: boolean; to: string[] }>(sentKey(today))) ?? { done: false, to: [] };
   if (log.done) return none("Los correos de hoy ya se enviaron");
 
