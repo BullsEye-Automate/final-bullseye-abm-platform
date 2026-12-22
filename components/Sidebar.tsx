@@ -36,6 +36,7 @@ import { IconUserPlus, IconGauge,
   IconPresentation,
   IconStar,
   IconStarFilled,
+  IconSend,
   IconChevronRight,
 } from "@tabler/icons-react";
 import { useClient, ALL_CLIENTS } from "@/lib/clientContext";
@@ -45,7 +46,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 
 // gate: el ítem solo se muestra si /api/finanzas/reuniones?check=1 (finanzas)
 // o /api/sdr-ia?check=1 (laboratorio privado) lo permite
-type Gate = "finanzas" | "sdrIa" | "operaciones" | "misNumeros" | "contratos";
+type Gate = "finanzas" | "sdrIa" | "operaciones" | "misNumeros" | "contratos" | "envioClientes";
 type Item = { href: string; label: string; icon: any; disabled?: boolean; also?: string[]; gate?: Gate; beta?: boolean };
 type Section = { label: string; items: Item[] };
 
@@ -90,6 +91,8 @@ const SECTIONS: Section[] = [
       { href: "/oportunidades/reuniones",              label: "Reuniones",         icon: IconCalendarPlus },
       // KAM: pega la reunión del SDR y la IA la complementa (solo personas de canSeeFinanzas)
       { href: "/oportunidades/resumen-reunion",        label: "Resumen de reunión", icon: IconSparkles, gate: "finanzas" },
+      // Reuniones agendadas que se informan al cliente: Ingri y Robin (lib/envioClientes/access.ts)
+      { href: "/oportunidades/envio-clientes",         label: "Envío a clientes",  icon: IconSend, gate: "envioClientes" },
       { href: "/oportunidades/feedback",               label: "Feedback manual",   icon: IconMessageStar },
       { href: "/oportunidades/resumen-feedback",       label: "Resumen Feedback",  icon: IconChartBar },
       { href: "/oportunidades/peitho",                 label: "Peitho",            icon: IconSparkles },
@@ -349,7 +352,7 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const { demoMode } = useClient();
   const sections = demoMode ? DEMO_SECTIONS : SECTIONS;
   const { isGenerating, genProgress, contacts } = useGeneration();
-  const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false, operaciones: false, misNumeros: false, contratos: false });
+  const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false, operaciones: false, misNumeros: false, contratos: false, envioClientes: false });
   useEffect(() => {
     const check = (gate: Gate, url: string, ok: (j: any) => boolean = (j) => !!j?.allowed) =>
       fetch(url).then((r) => (r.ok ? r.json() : null)).then((j) => setGates((g) => ({ ...g, [gate]: ok(j) }))).catch(() => {});
@@ -358,6 +361,7 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
     check("misNumeros", "/api/operaciones/sdr?check=1", (j) => !!j?.allowed && !j?.all);
     check("sdrIa", "/api/sdr-ia?check=1");
     check("contratos", "/api/contratos?check=1");
+    check("envioClientes", "/api/oportunidades/envio-clientes?check=1");
   }, []);
   const visible = (item: Item) => !item.gate || gates[item.gate];
 
