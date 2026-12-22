@@ -10,7 +10,7 @@ import {
   periodFromRange, qBand, qColor, sdrFilter, sdrList, sdrRows, sem, sgn, slopeRel, trendDays, weekPeriod,
   type Agg, type Sem,
 } from "@/lib/celulasSdr/engine";
-import { computeMix } from "./mix";
+import { computeMix } from "@/lib/celulasSdr/mix";
 import { DN, dayLong, dayMonthShort, dayShort, parseDay } from "@/lib/celulasSdr/calendar";
 import {
   AlertItem, Av, CardH, Ic, KGrid, Pending, Pill, QChip, Seg, Who, crit5Color, dPct, useCells, type KCard,
@@ -457,13 +457,13 @@ function MixCard({ sdr }: { sdr: string }) {
       {!rows.list.length ? <p className="cs-muted">Sin metas, llamadas ni reuniones por cuenta en el período.</p> : (
         <div className="cs-tw">
           <table>
-            <thead><tr><th className="l">Cuenta</th><th>Meta</th><th>% de su meta</th><th>Acordado</th><th>Llamadas</th><th>% de su gestión</th><th>Desvío</th><th>Contactados</th><th>Agendadas</th><th>Realizadas</th><th>Cumplimiento</th></tr></thead>
+            <thead><tr><th className="l">Cuenta</th><th>Meta</th><th>% de su meta</th><th>Acordado</th><th>Llamadas</th><th>% de su gestión</th><th>Desvío</th><th>Contactados</th><th>Agendadas</th><th>Realizadas</th><th>Cumplimiento</th>{mix.hasSugg ? <th title="Algún cliente ya cumplió su meta del mes: reparto en proporción a las reuniones que les faltan a los demás">Sugerido</th> : null}</tr></thead>
             <tbody>
               {rows.list.map((r) => {
                 const gp = r.goalPct, cp = r.callPct, dev = r.dev;
                 return (
                   <tr key={r.c}>
-                    <td className="l"><b>{r.name}</b></td>
+                    <td className="l"><b>{r.name}</b>{r.met ? <span className="cs-tag g" style={{ marginLeft: 6 }}>Meta cumplida</span> : null}</td>
                     <td>{cell(r.goal, 1)}</td>
                     <td>{pct(gp)}</td>
                     <td>{edit ? <input className="cs-select" style={{ width: 64, padding: "3px 6px" }} inputMode="numeric" value={draft[r.c] ?? ""} onChange={(e) => setDraft((x) => ({ ...x, [r.c]: e.target.value.replace(/[^\d]/g, "") }))} placeholder="%" /> : saved[r.c] != null ? `${saved[r.c]}%` : <span className="cs-muted">—</span>}</td>
@@ -474,11 +474,12 @@ function MixCard({ sdr }: { sdr: string }) {
                     <td>{fmt(r.sched)}</td>
                     <td>{fmt(r.held)}</td>
                     <td>{pct(r.compl)}</td>
+                    {mix.hasSugg ? <td title={r.rem != null ? `Faltan ${fmt(r.rem)} reuniones al cliente este mes` : undefined}><b>{r.met ? "0%" : pct(r.sugg)}</b></td> : null}
                   </tr>
                 );
               })}
-              {rows.noClient ? <tr><td className="l cs-muted">Llamadas desde números sin cliente</td><td>—</td><td>—</td><td>—</td><td>{fmt(rows.noClient)}</td><td>{pct(rows.tc ? rows.noClient / rows.tc : null)}</td><td>—</td><td colSpan={4} /></tr> : null}
-              <tr className="tot"><td className="l"><b>Total</b></td><td><b>{fmt(rows.tg, 1)}</b></td><td>100%</td><td>{hasMix ? `${Object.values(saved).reduce((t, v) => t + v, 0)}%` : "—"}</td><td><b>{fmt(rows.tc)}</b></td><td>100%</td><td /><td colSpan={4} /></tr>
+              {rows.noClient ? <tr><td className="l cs-muted">Llamadas desde números sin cliente</td><td>—</td><td>—</td><td>—</td><td>{fmt(rows.noClient)}</td><td>{pct(rows.tc ? rows.noClient / rows.tc : null)}</td><td>—</td><td colSpan={mix.hasSugg ? 5 : 4} /></tr> : null}
+              <tr className="tot"><td className="l"><b>Total</b></td><td><b>{fmt(rows.tg, 1)}</b></td><td>100%</td><td>{hasMix ? `${Object.values(saved).reduce((t, v) => t + v, 0)}%` : "—"}</td><td><b>{fmt(rows.tc)}</b></td><td>100%</td><td /><td colSpan={mix.hasSugg ? 5 : 4} /></tr>
             </tbody>
           </table>
         </div>

@@ -6,6 +6,7 @@
 // Cada líder recibe solo su célula: llamadas del día hábil anterior, agenda
 // de hoy, no-show de ayer, rescates (Reagendar) y registros incompletos,
 // cumplimiento del mes con ritmo necesario, calidad de llamadas y destacados.
+import { buildDecisions } from "../decisions";
 import {
   attention, agg, buildAlerts, buildModel, callStreak, currentPeriod, div, endOf, fmt, forecast, makeFilter,
   ok, pct, periodFromRange, qBand, QBN, QCRIT, sdrFilter, sdrList, sem, COLORS, FC_TXT,
@@ -127,6 +128,8 @@ export function buildLeaderDigest(M: Model, leader: CellLeader, today: string, a
   // 5. Prioridades y destacados (mismas reglas que "Alertas de gestión")
   const alerts = buildAlerts(M, f, Pm).filter((a) => !a.sdr || memberKeys.has(a.sdr));
   const top = attention(alerts);
+  // Para decidir hoy: metas cumplidas, reparto sugerido y desvíos (mismas reglas que la tarjeta del Resumen ejecutivo)
+  const decisions = buildDecisions(M, f, Pm).filter((d) => !d.sdr || memberKeys.has(d.sdr));
   const critical = alerts.filter((a) => a.lvl === "r").length;
 
   const dayTxt = dayLong(today);
@@ -160,6 +163,7 @@ ${warnings.length ? `<tr><td style="padding:12px 24px 0"><div style="background:
     ].map(([l, v, sub]) => `<td width="25%" style="padding:4px"><div style="background:#F8F7FC;border-radius:10px;padding:10px"><div style="font-size:11.5px;color:#6B6884">${l}</div><div style="font-size:20px;font-weight:700;margin-top:2px">${esc(v)}</div><div style="font-size:11px;color:#9794AC">${esc(sub)}</div></div></td>`).join("")}
   </tr></table>
 </td></tr>
+${decisions.length ? section("Para decidir hoy", decisions.slice(0, 8).map((d) => `<div style="padding:8px 10px;margin-bottom:6px;background:#FFF7E6;border-radius:8px;font-size:13px"><div>${esc(d.title)}</div><div style="font-weight:600;margin-top:2px">→ ${esc(d.action)}</div></div>`).join("") + (decisions.length > 8 ? `<div style="font-size:12px;color:#6B6884">y ${decisions.length - 8} más en el Resumen ejecutivo.</div>` : "")) : ""}
 ${section("Prioridades del día", top.length ? top.map(alertLine).join("") : `<div style="font-size:13px;color:#6B6884">Sin situaciones críticas.</div>`)}
 ${section(
   `Llamadas de ayer · ${esc(yTxt)}`,

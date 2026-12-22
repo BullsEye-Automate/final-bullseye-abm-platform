@@ -11,7 +11,8 @@ import {
   type Agg, type SdrRow,
 } from "@/lib/celulasSdr/engine";
 import { monthLabel } from "@/lib/celulasSdr/calendar";
-import { computeMix } from "./mix";
+import { computeMix } from "@/lib/celulasSdr/mix";
+import { buildDecisions, type Decision } from "@/lib/celulasSdr/decisions";
 import {
   AlertItem, Av, CardH, GoalSeg, Ic, KGrid, Mini, Pill, QChip, Rings, Sec, SemPill, Stat, Who, dPP, dPct, dPts,
   useCells, type KCard,
@@ -63,6 +64,7 @@ export function ViewExec() {
 
   return (
     <>
+      <DecideToday />
       <div className="cs-hero">
         <div className="cs-card">
           <CardH t="Cumplimiento general" p={`Reuniones realizadas vs meta. Ponderado por cliente: ${pct(a.wcompl)}`} right={<div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}><SemPill s={gs} />{ptype === "mes" ? <GoalSeg /> : null}</div>} />
@@ -279,6 +281,36 @@ export function ViewRank() {
   );
 }
 
+// ─── Para decidir hoy (arriba del Resumen ejecutivo) ────────────────────────
+// Lo accionable de la distribución por cuenta y de las metas cumplidas, para
+// que las líderes decidan apenas entran (lib/celulasSdr/decisions.ts).
+const KIND_LABEL: Record<Decision["kind"], string> = { meta: "Meta cumplida", reparto: "Reasignar", desvio: "Desvío del reparto" };
+function DecideToday() {
+  const { M, f, P, openSdr, openClient } = useCells();
+  const [all, setAll] = useState(false);
+  const list = useMemo(() => buildDecisions(M, f, P), [M, f, P]);
+  if (!list.length) return null;
+  const shown = all ? list : list.slice(0, 6);
+  return (
+    <div className="cs-card" style={{ marginBottom: 16, borderLeft: `4px solid ${COLORS.y}` }}>
+      <CardH t={<><Ic n="zap" s={16} /> Para decidir hoy <span className="cs-tag" style={{ marginLeft: 6 }}>{list.length}</span></>} p="Clientes que ya cumplieron su meta, cómo repartir la gestión hacia los que aún no llegan y SDR desviados de su reparto. Clic para ver el detalle." />
+      <div style={{ display: "grid", gap: 8 }}>
+        {shown.map((d, i) => (
+          <div key={i} className="cs-lk" onClick={() => (d.sdr ? openSdr(d.sdr) : d.client ? openClient(d.client) : undefined)}
+            style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: 10, alignItems: "start", padding: "8px 10px", borderRadius: 10, background: "var(--surface-2, #F8F7FC)", cursor: "pointer" }}>
+            <span className={`cs-tag ${d.lvl === "r" ? "r" : ""}`} style={{ whiteSpace: "nowrap" }}>{KIND_LABEL[d.kind]}</span>
+            <div style={{ fontSize: 13 }}>
+              <div>{d.title}</div>
+              <div style={{ fontWeight: 600, marginTop: 2 }}>→ {d.action}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {list.length > 6 ? <button className="cs-btn" style={{ marginTop: 10 }} onClick={() => setAll(!all)}>{all ? "Ver menos" : `Ver las ${list.length}`}</button> : null}
+    </div>
+  );
+}
+
 // ─── Distribución por cuenta en el Ranking ──────────────────────────────────
 // Pedido de las líderes de célula (dic-2026). Regla general, para cualquier
 // SDR y cualquier combinación de cuentas: para cada SDR del ranking, cómo
@@ -342,7 +374,9 @@ function RankMixCard({ rows }: { rows: SdrRow[] }) {
                     </div>
                   </td>
                   <td>{fmt(mix.tc)}</td>
-                  <td className="l">{w ? <span className={`cs-tag ${bad ? "r" : "g"}`}>{bad ? `${w.name} ${sgn(w.dev!, 0)} pts` : `Al día (${sgn(w.dev!, 0)} pts)`}</span> : <span className="cs-muted">—</span>}</td>
+                  <td className="l">{w ? <span className={`cs-tag ${bad ? "r" : "g"}`}>{bad ? `${w.name} ${sgn(w.dev!, 0)} pts` : `Al día (${sgn(w.dev!, 0)} pts)`}</span> : <span className="cs-muted">—</span>}
+                    {mix.hasSugg ? <div style={{ fontSize: 11.5, marginTop: 4 }} className="cs-muted">Meta cumplida: {mix.rows.filter((m) => m.met).map((m) => m.name).join(", ")}.{mix.rows.some((m) => (m.sugg ?? 0) > 0) ? <> Sugerido: {mix.rows.filter((m) => (m.sugg ?? 0) > 0).map((m) => `${m.name} ${pct(m.sugg)}`).join(" · ")}</> : " Sin otras cuentas pendientes."}</div> : null}
+                  </td>
                   <td><Pill v={r.a.compl} /></td>
                 </tr>
               );

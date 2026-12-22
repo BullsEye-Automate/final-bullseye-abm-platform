@@ -714,6 +714,53 @@ export function leaderColor(M: Model, s: Sdr): string {
 // ─── alertas ────────────────────────────────────────────────────────────────
 export type Alert = { lvl: "r" | "y" | "g"; score: number; cat: string; sdr?: string; client?: string; text: string; hint: string };
 
+// ─── Meta del mes cumplida y reparto hacia lo que falta ─────────────────────
+// Pedido de Ingri (22-dic-2026): cuando un cliente ya llegó a su meta del mes
+// (realizadas ≥ suma de las metas de sus SDR en "Asignación"), avisar y
+// sugerir repartir la gestión en proporción a las reuniones que aún faltan en
+// los otros clientes. Regla general, sin reglas por cliente. Meta completa del
+// mes (no prorrateada) y realizadas por fecha de la reunión.
+export type GoalProg = { goal: number; held: number; rem: number };
+export type MonthGoals = {
+  month: string;
+  clients: Map<string, GoalProg>;                 // Client.id → avance del cliente (todos sus SDR)
+  bySdr: Map<string, Map<string, GoalProg>>;      // Sdr.key → Client.id → avance del SDR en ese cliente
+};
+export function monthGoals(M: Model, f: Filters, month: string): MonthGoals {
+  // meta general del cliente: todos sus SDR, aunque haya filtro de célula / SDR
+  const fl = makeFilter(M, { ...f, sdr: "", leader: "" });
+  const clients = new Map<string, GoalProg>();
+  const bySdr = new Map<string, Map<string, GoalProg>>();
+  const at = <K>(m: Map<K, GoalProg>, k: K) => m.get(k) ?? (m.set(k, { goal: 0, held: 0, rem: 0 }), m.get(k)!);
+  const sAt = (s: string) => bySdr.get(s) ?? (bySdr.set(s, new Map()), bySdr.get(s)!);
+  for (const g of M.goals) {
+    if (g.month !== month || !g.goal || !fl.goalOk(g.client)) continue;
+    at(clients, g.client).goal += g.goal;
+    at(sAt(g.sdr), g.client).goal += g.goal;
+  }
+  for (const m of M.meetings) {
+    if (m.st !== "held" || !m.client || !m.md || !m.md.startsWith(month) || !fl.cOk(m.client, m.country)) continue;
+    if (!clients.has(m.client)) continue;
+    at(clients, m.client).held++;
+    const sm = bySdr.get(m.sdr);
+    if (sm?.has(m.client)) sm.get(m.client)!.held++;
+  }
+  for (const v of clients.values()) v.rem = Math.max(0, Math.ceil(v.goal - v.held));
+  for (const sm of bySdr.values()) for (const v of sm.values()) v.rem = Math.max(0, Math.ceil(v.goal - v.held));
+  return { month, clients, bySdr };
+}
+export const goalMet = (v?: GoalProg) => !!v && v.goal > 0 && v.held >= v.goal;
+// Reparto sugerido: % de cada cliente con reuniones pendientes, en proporción
+// a lo que le falta. Devuelve [] si no queda nada pendiente.
+export function suggestedSplit(rem: [string, number][]): { c: string; rem: number; p: number }[] {
+  const open = rem.filter(([, r]) => r > 0);
+  const tot = open.reduce((t, [, r]) => t + r, 0);
+  if (!tot) return [];
+  return open.map(([c, r]) => ({ c, rem: r, p: r / tot })).sort((a, b) => b.rem - a.rem);
+}
+const splitTxt = (M: Model, sp: { c: string; rem: number; p: number }[], n = 5) =>
+  sp.slice(0, n).map((x) => `${M.CL[x.c]?.name ?? "Cliente"} ${pct(x.p)} (faltan ${fmt(x.rem)})`).join(" · ") + (sp.length > n ? ` y ${sp.length - n} más` : "");
+
 export function buildAlerts(M: Model, f: Filters, P: Period): Alert[] {
   const cfg = M.cfg;
   const fl = makeFilter(M, f);
@@ -764,6 +811,35 @@ export function buildAlerts(M: Model, f: Filters, P: Period): Alert[] {
     else if ((r.a.compl ?? 0) < cfg.yellow) out.push({ lvl: "r", score: 88 + (cfg.yellow - (r.a.compl ?? 0)) * 80, cat: "Cliente", client: r.c.id, text: `Cliente **${n}** tiene **${pct(r.a.compl)}** de cumplimiento y genera menos reuniones que el ritmo esperado (${fmt(r.a.held)} vs ${fmt(r.a.goal, 1)}).`, hint: `Peso ${fmt(r.c.weight, 1)}% en el cumplimiento ponderado.` });
     else if ((r.a.compl ?? 0) < cfg.green) out.push({ lvl: "y", score: 45 + (cfg.green - (r.a.compl ?? 0)) * 80, cat: "Cliente", client: r.c.id, text: `Cliente **${n}** está en riesgo con **${pct(r.a.compl)}** de cumplimiento.`, hint: `Peso ${fmt(r.c.weight, 1)}%.` });
     if (r.hiLo) out.push({ lvl: "y", score: 65, cat: "Cliente", client: r.c.id, text: `Cliente **${n}** recibe alta actividad pero bajo resultado: ${fmt(r.a.calls)} llamadas para ${fmt(r.a.held)} reuniones realizadas.`, hint: "Revisar mensaje, segmentación o lista de cuentas." });
+  }
+
+  // Meta del mes cumplida: solo del mes en curso (en meses cerrados ya no se
+  // puede reasignar la gestión).
+  const gm = monthOf(endOf(P));
+  if (gm === monthOf(M.today)) {
+    const G = monthGoals(M, f, gm);
+    const openAll = suggestedSplit([...G.clients].filter(([c]) => !goalMet(G.clients.get(c))).map(([c, v]) => [c, v.rem]));
+    for (const [c, v] of G.clients) {
+      if (!goalMet(v) || !M.CL[c]) continue;
+      out.push({ lvl: "y", score: 62, cat: "Meta cumplida", client: c,
+        text: `Cliente **${M.CL[c].name}** ya cumplió su meta del mes: **${fmt(v.held)}** realizadas de ${fmt(v.goal, 1)}.`,
+        hint: openAll.length ? `Reasignar la gestión en proporción a lo que falta: ${splitTxt(M, openAll)}.` : "Todos los clientes con meta ya la cumplieron." });
+    }
+    const vis = new Set(sdrList(M, f).map((s) => s.key));
+    for (const [s, sm] of G.bySdr) {
+      if (!vis.has(s) || M.SD[s]?.nodata) continue;
+      const done = [...sm].filter(([c]) => goalMet(G.clients.get(c))).map(([c]) => c);
+      if (!done.length) continue;
+      const own = suggestedSplit([...sm].filter(([c]) => !goalMet(G.clients.get(c))).map(([c]) => [c, G.clients.get(c)!.rem]));
+      const names = done.map((c) => `**${M.CL[c]?.name ?? "Cliente"}**`).join(", ");
+      out.push({ lvl: own.length ? "y" : "g", score: own.length ? 61 : 33, cat: "Meta cumplida", sdr: s,
+        text: own.length
+          ? `**${M.SD[s].name}**: ${names} ya ${done.length > 1 ? "cumplieron" : "cumplió"} la meta del mes. Reparto sugerido de sus llamadas: ${splitTxt(M, own)}.`
+          : `**${M.SD[s].name}**: todos sus clientes ya cumplieron la meta del mes (${names}).`,
+        hint: own.length
+          ? "Proporción de las reuniones que aún le faltan a cada uno de sus otros clientes. La distribución acordada se ajusta en su Ficha."
+          : openAll.length ? `Puede apoyar a los clientes que aún no llegan: ${splitTxt(M, openAll, 3)}.` : "Todos los clientes con meta ya la cumplieron." });
+    }
   }
 
   if (M.incomplete.invalidDates > 0 && !f.sdr && !f.client) {
