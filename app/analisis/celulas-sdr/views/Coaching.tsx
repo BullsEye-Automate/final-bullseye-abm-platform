@@ -1,0 +1,523 @@
+"use client";
+
+// Score y coaching (22-dic-2026, pedido de Ingri para Tatiana Zavala,
+// habilitadora comercial). Reemplaza la planilla «Feedback SDR» de Tati:
+// llamadas con score de Allo, las que el equipo marca para revisar (más la
+// mejor, la más baja y una al azar de cada SDR en la última quincena cerrada),
+// la evaluación con su formato, los acuerdos con su estado y las sesiones
+// quincenales. Lo registrado se copia a la planilla «Coaching SDR».
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { QBN, makeFilter, fmt, qBand, type Alert } from "@/lib/celulasSdr/engine";
+import {
+  AGREEMENT_STATES, AUTO_LABEL, CALL_RESULTS, CALL_TYPES, COACH_CRIT, REVIEW_STATUS_LABEL, RESPONSIBLES,
+  autoPicks, beforeAfter, coachingAlerts, critAvg, daysBetween, isOverdue, lastClosedQuincena,
+  type Agreement, type Review, type Session,
+} from "@/lib/celulasSdr/coaching";
+import { AlertItem, CardH, Ic, Pending, QChip, Seg, useCells } from "../components/ui";
+
+type Data = { reviews: Review[]; sessions: Session[]; canEdit: boolean; me: string; sheet: { url: string; state: { ok: boolean; at: string; error?: string } | null } | null };
+type Tab = "rev" | "calls" | "agr" | "ses" | "sdr";
+
+const dmy = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` : "—");
+const mmss = (s: number | null) => (s == null ? "—" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
+const stTag = (r: Review) => (r.status === "feedback" ? "g" : r.status === "evaluada" ? "y" : "p");
+
+async function api(body: unknown) {
+  const r = await fetch("/api/celulas-sdr/coaching", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error ?? `Error ${r.status}`), { data: j });
+  return j;
+}
+
+export function ViewCoaching() {
+  const { M, f, P } = useCells();
+  const [data, setData] = useState<Data | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("rev");
+  const [open, setOpen] = useState<Review | null>(null);
+  const [revF, setRevF] = useState<"pend" | "all">("pend");
+  const [agrF, setAgrF] = useState<"open" | "late" | "all">("open");
+  const [band, setBand] = useState<"all" | "g" | "y" | "r">("all");
+  const [nCalls, setNCalls] = useState(40);
+  const [busy, setBusy] = useState("");
+  const autoRan = useRef(false);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch("/api/celulas-sdr/coaching", { cache: "no-store" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? `Error ${r.status}`);
+      setData(j);
+      setErr(null);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const fl = useMemo(() => makeFilter(M, f), [M, f]);
+  const today = M.today;
+  const leaderOf = useCallback((sdr: string) => { const s = M.SD[sdr]; return s?.leaderKey ? M.LD[s.leaderKey]?.name ?? null : null; }, [M]);
+  const callPayload = useCallback((e: (typeof M.evals)[number]) => ({
+    callId: e.id, sdr: e.s, sdrName: M.SD[e.s]?.name ?? e.s, leader: leaderOf(e.s), client: e.c, clientName: e.c ? M.CL[e.c]?.name ?? null : null,
+    callDate: e.d, dur: e.dur, alloScore: e.score, alloCrit: e.crit, alloStrength: e.strength, alloImprove: e.improve,
+  }), [M, leaderOf]);
+
+  // Selección automática de la última quincena cerrada (una vez por apertura).
+  const period = useMemo(() => lastClosedQuincena(today), [today]);
+  const periodLoaded = M.alloMonths.has(period.from.slice(0, 7)) && M.alloMonths.has(period.to.slice(0, 7));
+  useEffect(() => {
+    if (!data || autoRan.current || !periodLoaded) return;
+    autoRan.current = true;
+    const team = M.sdrs.filter((s) => s.group === "cell" && s.active !== false && !s.nodata);
+    const picks = team.flatMap((s) => autoPicks(M.evals, s.key, period).map((p) => ({ ...callPayload(p.e), kind: p.kind })));
+    if (!picks.length) return;
+    api({ action: "auto", period: period.key, picks }).then((j) => { if (j.added?.length) load(); }).catch(() => {});
+  }, [data, periodLoaded, M, period, callPayload, load]);
+
+  const reviews = useMemo(() => (data?.reviews ?? [])
+    .filter((r) => fl.sdrOk(r.sdr) && (!f.client || r.client === f.client))
+    .sort((a, b) => (b.markedAt > a.markedAt ? 1 : -1)), [data, fl, f.client]);
+  const byCall = useMemo(() => new Map((data?.reviews ?? []).filter((r) => r.callId).map((r) => [r.callId!, r])), [data]);
+  const sessions = useMemo(() => (data?.sessions ?? []).filter((s) => fl.sdrOk(s.sdr)), [data, fl]);
+  const alerts = useMemo(() => coachingAlerts(reviews, sessions, today), [reviews, sessions, today]);
+
+  if (err) return <div className="cs-card"><p className="cs-rt">No se pudo cargar el coaching: {err}</p></div>;
+  if (!data) return <div className="cs-card"><p className="cs-muted">Cargando…</p></div>;
+
+  const canEdit = data.canEdit;
+  const agreements = reviews.flatMap((r) => r.agreements.map((a) => ({ a, r })));
+  const pend = reviews.filter((r) => r.status === "por_revisar").length;
+  const noFb = reviews.filter((r) => r.status === "evaluada").length;
+  const openA = agreements.filter((x) => x.a.state === "En curso").length;
+  const late = agreements.filter((x) => isOverdue(x.a, today)).length;
+  const next = sessions.filter((s) => s.date >= today && !s.done).sort((a, b) => (a.date + (a.time ?? "") > b.date + (b.time ?? "") ? 1 : -1))[0];
+
+  const mark = async (e: (typeof M.evals)[number]) => {
+    const reason = window.prompt("¿Por qué revisar esta llamada? (opcional)") ;
+    if (reason === null) return;
+    setBusy(e.id);
+    try { await api({ action: "mark", call: callPayload(e), reason }); await load(); }
+    catch (x) { alert(x instanceof Error ? x.message : String(x)); }
+    finally { setBusy(""); }
+  };
+  const unmark = async (r: Review) => {
+    if (!confirm("¿Quitar esta llamada de la lista para revisar?")) return;
+    try { await api({ action: "unmark", id: r.id }); await load(); } catch (x) { alert(x instanceof Error ? x.message : String(x)); }
+  };
+
+  const toAlert = (a: ReturnType<typeof coachingAlerts>[number]): Alert => ({ lvl: a.lvl, score: 0, cat: "Coaching", sdr: a.sdr ?? undefined, text: a.text, hint: a.hint });
+
+  return (
+    <>
+      <div className="cs-counts">
+        <div className="cs-cnt" style={{ ["--c" as any]: "var(--primary)" }}><b>{pend}</b><span>Llamadas por revisar</span></div>
+        <div className="cs-cnt" style={{ ["--c" as any]: "#EF9F27" }}><b>{noFb}</b><span>Evaluadas sin feedback</span></div>
+        <div className="cs-cnt" style={{ ["--c" as any]: "#1D9E75" }}><b>{openA}</b><span>Acuerdos en curso</span></div>
+        <div className="cs-cnt" style={{ ["--c" as any]: "#D85A30" }}><b>{late}</b><span>Acuerdos vencidos</span></div>
+        <div className="cs-cnt" style={{ ["--c" as any]: "#7F77DD" }}><b style={{ fontSize: 17 }}>{next ? `${dmy(next.date)}${next.time ? " " + next.time : ""}` : "—"}</b><span>{next ? `Próxima sesión: ${next.sdrName}` : "Sin sesiones agendadas"}</span></div>
+      </div>
+
+      {alerts.length ? (
+        <div className="cs-card">
+          <CardH t="Alertas de coaching" p="Acuerdos vencidos, llamadas sin revisar, feedback pendiente y SDR sin sesión quincenal" />
+          <div className="cs-att">{alerts.slice(0, 8).map((a, i) => <AlertItem key={i} a={toAlert(a)} />)}</div>
+          {alerts.length > 8 ? <p className="cs-note">Y {alerts.length - 8} más.</p> : null}
+        </div>
+      ) : null}
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "16px 0 12px", alignItems: "center" }}>
+        <Seg value={tab} sm={false} onChange={setTab} opts={[["rev", `Para revisar (${reviews.length})`], ["calls", "Llamadas con score"], ["agr", `Acuerdos (${agreements.length})`], ["ses", "Sesiones"], ["sdr", "Por SDR"]]} />
+        {canEdit && tab === "rev" ? <button className="cs-btn" onClick={() => setOpen(newManual(M, f.sdr, leaderOf))}><Ic n="check" s={14} /> Agregar revisión sin Allo</button> : null}
+      </div>
+
+      {tab === "rev" ? (
+        <div className="cs-card">
+          <CardH t="Llamadas para revisar" p={`Las que marca el equipo y, cada quincena, la mejor, la más baja y una al azar de cada SDR según el puntaje de Allo (última quincena cerrada: ${dmy(period.from)} a ${dmy(period.to)}${periodLoaded ? "" : "; elige un período que incluya esas fechas para que se agreguen"}). Haz clic para evaluar`} right={<Seg value={revF} opts={[["pend", "Pendientes"], ["all", "Todas"]]} onChange={setRevF} />} />
+          <ReviewTable rows={reviews.filter((r) => revF === "all" || r.status !== "feedback")} onOpen={setOpen} onUnmark={unmark} me={data.me} canEdit={canEdit} />
+        </div>
+      ) : null}
+
+      {tab === "calls" ? (() => {
+        const list = M.evals
+          .filter((e) => P.dates.has(e.d) && fl.sdrOk(e.s) && fl.cOk(e.c, e.k) && (band === "all" || qBand(M, e.score) === band))
+          .sort((a, b) => (b.d > a.d ? 1 : b.d < a.d ? -1 : b.score - a.score));
+        return (
+          <div className="cs-card">
+            <CardH t="Llamadas con score de Allo" p={`${fmt(list.length)} llamadas evaluadas en el período. Marca «Revisar» y la llamada pasa a la lista del coaching; a la habilitadora le llega un correo`} right={<Seg value={band} opts={[["all", "Todas"], ["g", "Buenas"], ["y", "Regulares"], ["r", "Deficientes"]]} onChange={setBand} />} />
+            {list.length ? (
+              <div className="cs-tw">
+                <table>
+                  <thead><tr><th className="l">Fecha</th><th className="l">SDR</th><th className="l">Cliente</th><th>Duración</th><th>Puntaje</th><th className="l">Oportunidad de mejora según Allo</th><th className="l">Revisar</th></tr></thead>
+                  <tbody>
+                    {list.slice(0, nCalls).map((e) => {
+                      const r = byCall.get(e.id);
+                      return (
+                        <tr key={e.id}>
+                          <td className="l">{dmy(e.d)}</td>
+                          <td className="l">{M.SD[e.s]?.name ?? e.s}</td>
+                          <td className="l cs-muted">{e.c ? M.CL[e.c]?.name ?? "—" : "—"}</td>
+                          <td>{mmss(e.dur)}</td>
+                          <td><QChip v={e.score} withNum /></td>
+                          <td className="l" style={{ maxWidth: 420, whiteSpace: "normal" }}><small>{e.improve ?? "—"}</small></td>
+                          <td className="l" style={{ whiteSpace: "nowrap" }}>
+                            <label style={{ display: "inline-flex", gap: 6, alignItems: "center", cursor: "pointer" }} title="Marcar para revisar: le llega un correo a la habilitadora">
+                              <input type="checkbox" checked={!!r} disabled={busy === e.id || (!!r && r.status !== "por_revisar")} onChange={(ev) => (ev.target.checked ? mark(e) : r && unmark(r))} /> Revisar
+                            </label>
+                            {r ? <> <span className={`cs-tag ${stTag(r)}`} style={{ cursor: "pointer" }} onClick={() => setOpen(r)}>{r.auto ? AUTO_LABEL[r.auto] : REVIEW_STATUS_LABEL[r.status]}</span></> : null}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : <Pending>Sin llamadas con score en el período y filtros elegidos.</Pending>}
+            {list.length > nCalls ? <div style={{ marginTop: 10 }}><button className="cs-btn" onClick={() => setNCalls(nCalls + 60)}>Ver más</button></div> : null}
+          </div>
+        );
+      })() : null}
+
+      {tab === "agr" ? (() => {
+        const list = agreements
+          .filter((x) => agrF === "all" || (agrF === "open" ? x.a.state === "En curso" : isOverdue(x.a, today)))
+          .sort((x, y) => (x.a.due ?? "9") > (y.a.due ?? "9") ? 1 : -1);
+        return (
+          <div className="cs-card">
+            <CardH t="Acuerdos y próximos pasos" p="De todas las revisiones. Vencido = en curso con la fecha límite pasada. Haz clic para abrir la revisión" right={<Seg value={agrF} opts={[["open", "En curso"], ["late", "Vencidos"], ["all", "Todos"]]} onChange={setAgrF} />} />
+            {list.length ? (
+              <div className="cs-tw">
+                <table>
+                  <thead><tr><th className="l">SDR</th><th className="l">Acuerdo</th><th className="l">Responsable</th><th>Fecha límite</th><th className="l">Estado</th><th>Feedback</th></tr></thead>
+                  <tbody>
+                    {list.map(({ a, r }) => {
+                      const lt = isOverdue(a, today);
+                      return (
+                        <tr key={r.id + a.id} className="click" onClick={() => setOpen(r)}>
+                          <td className="l">{r.sdrName}</td>
+                          <td className="l" style={{ maxWidth: 460, whiteSpace: "normal" }}>{a.text}</td>
+                          <td className="l">{a.resp}</td>
+                          <td className={lt ? "cs-rt" : ""}>{dmy(a.due)}</td>
+                          <td className="l"><span className={`cs-tag ${a.state === "Cumplido" ? "g" : a.state === "No cumplido" || lt ? "r" : "y"}`}>{lt ? `Vencido hace ${daysBetween(a.due!, today)} d` : a.state}</span></td>
+                          <td>{dmy(r.feedbackDate)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : <Pending>Sin acuerdos con este filtro.</Pending>}
+          </div>
+        );
+      })() : null}
+
+      {tab === "ses" ? <Sessions list={sessions} canEdit={canEdit} reload={load} /> : null}
+
+      {tab === "sdr" ? <BySdr reviews={reviews} sessions={sessions} onPick={(r) => setOpen(r)} /> : null}
+
+      <SheetLine sheet={data.sheet} canEdit={canEdit} reload={load} />
+
+      {open ? <ReviewForm r={open} canEdit={canEdit} onClose={() => setOpen(null)} onSaved={async () => { await load(); }} /> : null}
+    </>
+  );
+}
+
+function newManual(M: ReturnType<typeof useCells>["M"], sdr: string, leaderOf: (s: string) => string | null): Review {
+  const now = new Date().toISOString();
+  const s = sdr || "";
+  return {
+    id: "", callId: null, sdr: s, sdrName: s ? M.SD[s]?.name ?? s : "", leader: s ? leaderOf(s) : null, client: null, clientName: null,
+    callDate: null, dur: null, prospect: null, prospectJob: null, prospectCompany: null, alloScore: null, alloCrit: [], alloStrength: null,
+    alloImprove: null, reason: null, markedBy: "", markedAt: now, status: "por_revisar", evalDate: null, evaluator: null, callType: null,
+    result: null, crit: {}, strengths: null, improve: null, feedbackDate: null, agreements: [], leaderComment: null, updatedAt: "", updatedBy: "",
+  };
+}
+
+function ReviewTable({ rows, onOpen, onUnmark, me, canEdit }: { rows: Review[]; onOpen: (r: Review) => void; onUnmark: (r: Review) => void; me: string; canEdit: boolean }) {
+  if (!rows.length) return <Pending>No hay llamadas para revisar. Márcalas en «Llamadas con score».</Pending>;
+  return (
+    <div className="cs-tw">
+      <table>
+        <thead><tr><th className="l">Llamada</th><th className="l">SDR</th><th className="l">Cliente</th><th className="l">Prospecto</th><th>Allo</th><th>Promedio</th><th className="l">Origen</th><th className="l">Estado</th><th>Acuerdos</th><th /></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} className="click" onClick={() => onOpen(r)}>
+              <td className="l">{dmy(r.callDate)}</td>
+              <td className="l"><b>{r.sdrName}</b></td>
+              <td className="l cs-muted">{r.clientName ?? "—"}</td>
+              <td className="l">{r.prospect ?? <span className="cs-muted">—</span>}{r.prospectCompany ? <small className="cs-muted"> · {r.prospectCompany}</small> : null}</td>
+              <td>{r.alloScore != null ? <QChip v={r.alloScore} withNum /> : "—"}</td>
+              <td>{critAvg(r) ?? "—"}</td>
+              <td className="l">{r.auto ? <span className="cs-tag">{AUTO_LABEL[r.auto]}</span> : <small title={r.reason ?? ""}>{r.markedBy.split("@")[0]}{r.reason ? `: ${r.reason.slice(0, 40)}` : ""}</small>}</td>
+              <td className="l"><span className={`cs-tag ${stTag(r)}`}>{REVIEW_STATUS_LABEL[r.status]}</span></td>
+              <td>{r.agreements.length || "—"}</td>
+              <td onClick={(e) => e.stopPropagation()}>{r.status === "por_revisar" && (canEdit || r.markedBy === me) ? <button className="cs-btn ghost" title="Quitar" onClick={() => onUnmark(r)}><Ic n="x" s={14} /></button> : null}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ReviewForm({ r: r0, canEdit, onClose, onSaved }: { r: Review; canEdit: boolean; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { M } = useCells();
+  const isNew = !r0.id;
+  const [r, setR] = useState<Review>(r0);
+  const [fb, setFb] = useState(r0.status === "feedback");
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const set = (p: Partial<Review>) => setR((x) => ({ ...x, ...p }));
+  const setA = (i: number, p: Partial<Agreement>) => set({ agreements: r.agreements.map((a, j) => (j === i ? { ...a, ...p } : a)) });
+
+  // Prospecto desde Allo (selección automática o si no se trajo al marcar)
+  useEffect(() => {
+    if (!r0.id || !r0.callId || r0.prospect) return;
+    api({ action: "prospect", id: r0.id }).then((j) => j.review && setR((x) => ({ ...x, prospect: j.review.prospect, prospectJob: j.review.prospectJob, prospectCompany: j.review.prospectCompany, updatedAt: j.review.updatedAt }))).catch(() => {});
+  }, [r0]);
+
+  const save = async () => {
+    setSaving(true);
+    setMsg(null);
+    try {
+      let base = r;
+      if (isNew) {
+        if (!r.sdr) throw new Error("Elige el SDR");
+        const j = await api({ action: "mark", call: { callId: null, sdr: r.sdr, sdrName: M.SD[r.sdr]?.name ?? r.sdr, leader: r.leader, client: r.client, clientName: r.client ? M.CL[r.client]?.name ?? null : null, callDate: r.callDate, prospect: r.prospect, prospectJob: r.prospectJob, prospectCompany: r.prospectCompany } });
+        base = { ...r, id: j.review.id, updatedAt: j.review.updatedAt };
+      }
+      const j = await api({ action: "save", review: { ...base, feedbackGiven: fb } });
+      if (j.sheet && !j.sheet.ok) setMsg(`Guardado en la app. No se pudo copiar a la planilla: ${j.sheet.error}`);
+      await onSaved();
+      if (!j.sheet || j.sheet.ok) onClose();
+    } catch (e: any) {
+      setMsg(e?.message ?? String(e));
+      if (e?.data?.review) setR(e.data.review);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const ro = !canEdit;
+  const ta = { className: "cs-select", style: { width: "100%", minHeight: 70, padding: "8px 10px", background: "var(--surface-2)", fontWeight: 400 } as const, disabled: ro };
+  const inp = { className: "cs-select", style: { paddingRight: 11, width: "100%", fontWeight: 400 } as const, disabled: ro };
+  return (
+    <div className="cs-modal" onClick={onClose}>
+      <div className="cs-mbox" onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
+          <div>
+            <h2>{isNew ? "Revisión sin llamada de Allo" : `Revisión: ${r.sdrName}`}</h2>
+            <small className="cs-muted">
+              {r.callDate ? `Llamada del ${dmy(r.callDate)}` : ""}{r.dur ? ` · ${mmss(r.dur)}` : ""}{r.clientName ? ` · ${r.clientName}` : ""}{r.leader ? ` · Célula de ${r.leader}` : ""}
+              {r.auto ? ` · ${AUTO_LABEL[r.auto]}` : r.markedBy && !isNew ? ` · marcada por ${r.markedBy}` : ""}
+            </small>
+          </div>
+          <button className="cs-btn ghost" onClick={onClose}><Ic n="x" s={16} /></button>
+        </div>
+        {r.reason ? <p className="cs-note">Motivo para revisar: {r.reason}</p> : null}
+
+        {isNew ? (
+          <div className="cs-fgrid">
+            <label>SDR<select {...inp} value={r.sdr} onChange={(e) => set({ sdr: e.target.value, sdrName: M.SD[e.target.value]?.name ?? e.target.value })}>
+              <option value="">Elegir…</option>
+              {M.sdrs.filter((s) => s.active !== false && !s.nodata).map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
+            </select></label>
+            <label>Cliente<select {...inp} value={r.client ?? ""} onChange={(e) => set({ client: e.target.value || null })}>
+              <option value="">—</option>
+              {M.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select></label>
+            <label>Fecha de la llamada<input type="date" {...inp} value={r.callDate ?? ""} onChange={(e) => set({ callDate: e.target.value || null })} /></label>
+          </div>
+        ) : null}
+
+        <div className="cs-fgrid">
+          <label>Nombre del prospecto<input {...inp} value={r.prospect ?? ""} onChange={(e) => set({ prospect: e.target.value })} /></label>
+          <label>Cargo<input {...inp} value={r.prospectJob ?? ""} onChange={(e) => set({ prospectJob: e.target.value })} /></label>
+          <label>Empresa<input {...inp} value={r.prospectCompany ?? ""} onChange={(e) => set({ prospectCompany: e.target.value })} /></label>
+          <label>Tipo de llamada<select {...inp} value={r.callType ?? ""} onChange={(e) => set({ callType: e.target.value || null })}><option value="">—</option>{CALL_TYPES.map((x) => <option key={x}>{x}</option>)}</select></label>
+          <label>Resultado de la llamada<select {...inp} value={r.result ?? ""} onChange={(e) => set({ result: e.target.value || null })}><option value="">—</option>{CALL_RESULTS.map((x) => <option key={x}>{x}</option>)}</select></label>
+        </div>
+
+        {r.callId ? (
+          <div style={{ margin: "6px 0 12px" }}>
+            <audio controls preload="none" style={{ width: "100%" }} src={`/api/allo/calls/${encodeURIComponent(r.callId)}/recording`} />
+            {r.alloScore != null ? <small className="cs-muted">Puntaje de Allo: {fmt(r.alloScore)} pts ({QBN[qBand(M, r.alloScore)]})</small> : null}
+          </div>
+        ) : null}
+
+        <h3 style={{ fontSize: 14, fontWeight: 600, margin: "10px 0 6px" }}>Criterios (1 a 5)</h3>
+        <div className="cs-fgrid">
+          {COACH_CRIT.map((c) => {
+            const sug = r.alloCrit?.[c.allo];
+            return (
+              <label key={c.k}>{c.l}{sug != null ? <small className="cs-muted"> · Allo: {fmt(sug, 1)}</small> : null}
+                <select {...inp} value={r.crit[c.k] ?? ""} onChange={(e) => set({ crit: { ...r.crit, [c.k]: e.target.value ? Number(e.target.value) : null } })}>
+                  <option value="">—</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+            );
+          })}
+          <label>Puntaje promedio<div style={{ fontSize: 20, fontWeight: 600, color: "var(--text)" }}>{critAvg(r) ?? "—"}</div></label>
+        </div>
+        {canEdit && r.alloCrit?.some((x) => x != null) && !COACH_CRIT.some((c) => r.crit[c.k]) ? (
+          <button className="cs-btn" style={{ marginBottom: 8 }} onClick={() => set({ crit: Object.fromEntries(COACH_CRIT.map((c) => [c.k, r.alloCrit[c.allo] != null ? Math.min(5, Math.max(1, Math.round(r.alloCrit[c.allo]!))) : null])) })}>Usar los puntajes de Allo como punto de partida</button>
+        ) : null}
+
+        <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+          <label style={{ display: "grid", gap: 5, fontSize: 12.5, color: "var(--muted)", fontWeight: 500 }}>Fortalezas
+            <textarea {...ta} value={r.strengths ?? ""} placeholder={r.alloStrength ? `Allo: ${r.alloStrength}` : ""} onChange={(e) => set({ strengths: e.target.value })} />
+            {canEdit && r.alloStrength && !r.strengths ? <button className="cs-btn ghost" style={{ justifySelf: "start" }} onClick={() => set({ strengths: r.alloStrength })}>Copiar lo de Allo</button> : null}
+          </label>
+          <label style={{ display: "grid", gap: 5, fontSize: 12.5, color: "var(--muted)", fontWeight: 500 }}>Oportunidades de mejora
+            <textarea {...ta} value={r.improve ?? ""} placeholder={r.alloImprove ? `Allo: ${r.alloImprove}` : ""} onChange={(e) => set({ improve: e.target.value })} />
+            {canEdit && r.alloImprove && !r.improve ? <button className="cs-btn ghost" style={{ justifySelf: "start" }} onClick={() => set({ improve: r.alloImprove })}>Copiar lo de Allo</button> : null}
+          </label>
+        </div>
+
+        <div className="cs-fgrid">
+          <label style={{ display: "flex", alignItems: "center", gap: 8 }}><input type="checkbox" checked={fb} disabled={ro} onChange={(e) => { setFb(e.target.checked); if (e.target.checked && !r.feedbackDate) set({ feedbackDate: new Date().toISOString().slice(0, 10) }); }} /> ¿Feedback entregado al SDR?</label>
+          {fb ? <label>Fecha del feedback<input type="date" {...inp} value={r.feedbackDate ?? ""} onChange={(e) => set({ feedbackDate: e.target.value || null })} /></label> : null}
+        </div>
+
+        <h3 style={{ fontSize: 14, fontWeight: 600, margin: "10px 0 6px" }}>Acuerdos y próximos pasos</h3>
+        {r.agreements.map((a, i) => (
+          <div key={a.id} style={{ display: "grid", gridTemplateColumns: "minmax(220px, 1fr) 130px 150px 140px auto", gap: 8, marginBottom: 8, alignItems: "start" }}>
+            <textarea {...ta} style={{ ...ta.style, minHeight: 40 }} value={a.text} placeholder="Qué se acordó" onChange={(e) => setA(i, { text: e.target.value })} />
+            <select {...inp} value={a.resp} onChange={(e) => setA(i, { resp: e.target.value })}>{RESPONSIBLES.map((x) => <option key={x}>{x}</option>)}</select>
+            <input type="date" {...inp} value={a.due ?? ""} onChange={(e) => setA(i, { due: e.target.value || null })} />
+            <select {...inp} value={a.state} onChange={(e) => setA(i, { state: e.target.value as Agreement["state"] })}>{AGREEMENT_STATES.map((x) => <option key={x}>{x}</option>)}</select>
+            {canEdit ? <button className="cs-btn ghost" onClick={() => set({ agreements: r.agreements.filter((_, j) => j !== i) })}><Ic n="x" s={14} /></button> : <span />}
+          </div>
+        ))}
+        {canEdit ? <button className="cs-btn" onClick={() => {
+          const due = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+          set({ agreements: [...r.agreements, { id: Math.random().toString(36).slice(2, 10), text: "", resp: "SDR", due, state: "En curso" }] });
+        }}>+ Agregar acuerdo</button> : null}
+
+        <label style={{ display: "grid", gap: 5, fontSize: 12.5, color: "var(--muted)", fontWeight: 500, marginTop: 12 }}>Comentarios del líder
+          <textarea {...ta} value={r.leaderComment ?? ""} onChange={(e) => set({ leaderComment: e.target.value })} />
+        </label>
+
+        {msg ? <p className="cs-rt" style={{ marginTop: 10 }}>{msg}</p> : null}
+        <div className="cs-mfoot">
+          {r.evaluator ? <small className="cs-muted" style={{ marginRight: "auto" }}>Evaluó {r.evaluator} el {dmy(r.evalDate)}. Última edición: {r.updatedBy}</small> : null}
+          <button className="cs-btn" onClick={onClose}>{canEdit ? "Cancelar" : "Cerrar"}</button>
+          {canEdit ? <button className="cs-btn pri" disabled={saving} onClick={save}>{saving ? "Guardando…" : "Guardar"}</button> : null}
+        </div>
+        {!canEdit ? <p className="cs-note">Evalúan y registran acuerdos la habilitadora comercial, las líderes de célula e Ingri.</p> : null}
+      </div>
+    </div>
+  );
+}
+
+function Sessions({ list, canEdit, reload }: { list: Session[]; canEdit: boolean; reload: () => Promise<void> }) {
+  const { M } = useCells();
+  const [form, setForm] = useState({ sdr: "", date: "", time: "", note: "" });
+  const [busy, setBusy] = useState(false);
+  const today = M.today;
+  const sorted = [...list].sort((a, b) => (a.date + (a.time ?? "") > b.date + (b.time ?? "") ? 1 : -1));
+  const up = sorted.filter((s) => s.date >= today);
+  const past = sorted.filter((s) => s.date < today).reverse();
+  const run = async (body: unknown) => {
+    setBusy(true);
+    try { await api(body); await reload(); } catch (e) { alert(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  };
+  const row = (s: Session) => (
+    <tr key={s.id}>
+      <td className="l">{dmy(s.date)} {s.time ?? ""}</td>
+      <td className="l"><b>{s.sdrName}</b></td>
+      <td className="l" style={{ whiteSpace: "normal" }}>{s.note ?? ""}</td>
+      <td className="l">{canEdit ? <label style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={s.done} disabled={busy} onChange={(e) => run({ action: "session", session: { ...s, done: e.target.checked } })} /> Realizada</label> : s.done ? "Realizada" : "—"}</td>
+      <td>{canEdit ? <button className="cs-btn ghost" disabled={busy} onClick={() => confirm("¿Borrar la sesión?") && run({ action: "session_delete", id: s.id })}><Ic n="x" s={14} /></button> : null}</td>
+    </tr>
+  );
+  return (
+    <div className="cs-card">
+      <CardH t="Sesiones de coaching" p="Calendario de las sesiones quincenales con cada SDR" />
+      {canEdit ? (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+          <select className="cs-select" value={form.sdr} onChange={(e) => setForm({ ...form, sdr: e.target.value })}>
+            <option value="">SDR…</option>
+            {M.sdrs.filter((s) => s.active !== false && !s.nodata).map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
+          </select>
+          <input type="date" className="cs-select" style={{ paddingRight: 11 }} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+          <input type="time" className="cs-select" style={{ paddingRight: 11 }} value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />
+          <input className="cs-select" style={{ paddingRight: 11, minWidth: 220 }} placeholder="Nota (opcional)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+          <button className="cs-btn pri" disabled={busy || !form.sdr || !form.date} onClick={async () => {
+            await run({ action: "session", session: { sdr: form.sdr, sdrName: M.SD[form.sdr]?.name ?? form.sdr, date: form.date, time: form.time || null, note: form.note } });
+            setForm({ sdr: "", date: "", time: "", note: "" });
+          }}>Agendar</button>
+        </div>
+      ) : null}
+      {sorted.length ? (
+        <div className="cs-tw">
+          <table>
+            <thead><tr><th className="l">Fecha</th><th className="l">SDR</th><th className="l">Nota</th><th className="l">Estado</th><th /></tr></thead>
+            <tbody>
+              {up.length ? <tr><td colSpan={5} className="l cs-muted"><b>Próximas</b></td></tr> : null}
+              {up.map(row)}
+              {past.length ? <tr><td colSpan={5} className="l cs-muted"><b>Anteriores</b></td></tr> : null}
+              {past.slice(0, 40).map(row)}
+            </tbody>
+          </table>
+        </div>
+      ) : <Pending>Sin sesiones registradas.</Pending>}
+    </div>
+  );
+}
+
+function BySdr({ reviews, sessions, onPick }: { reviews: Review[]; sessions: Session[]; onPick: (r: Review) => void }) {
+  const { M } = useCells();
+  const today = M.today;
+  const keys = [...new Set([...reviews.map((r) => r.sdr), ...sessions.map((s) => s.sdr)])];
+  const rows = keys.map((k) => {
+    const rs = reviews.filter((r) => r.sdr === k);
+    const ag = rs.flatMap((r) => r.agreements);
+    const lastFb = rs.map((r) => r.feedbackDate).filter(Boolean).sort().pop() ?? null;
+    const ba = beforeAfter(M.evals, k, lastFb);
+    const nx = sessions.filter((s) => s.sdr === k && s.date >= today && !s.done).map((s) => s.date).sort()[0] ?? null;
+    return {
+      k, name: M.SD[k]?.name ?? rs[0]?.sdrName ?? sessions.find((s) => s.sdr === k)?.sdrName ?? k, rs,
+      pend: rs.filter((r) => r.status === "por_revisar").length, ev: rs.filter((r) => r.status !== "por_revisar").length,
+      open: ag.filter((a) => a.state === "En curso").length, late: ag.filter((a) => isOverdue(a, today)).length, lastFb, ba, nx,
+    };
+  }).sort((a, b) => b.late - a.late || b.pend - a.pend || a.name.localeCompare(b.name));
+  if (!rows.length) return <div className="cs-card"><Pending>Todavía no hay revisiones ni sesiones.</Pending></div>;
+  return (
+    <div className="cs-card">
+      <CardH t="Avance por SDR" p="¿Mejoró después del feedback? Puntaje promedio de Allo en los 30 días anteriores al último feedback vs después (solo con los meses cargados en el período)" />
+      <div className="cs-tw">
+        <table>
+          <thead><tr><th className="l">SDR</th><th>Por revisar</th><th>Revisadas</th><th>Último feedback</th><th>Acuerdos en curso</th><th>Vencidos</th><th>Allo antes → después</th><th>Próxima sesión</th></tr></thead>
+          <tbody>
+            {rows.map((x) => {
+              const d = x.ba && x.ba.pre != null && x.ba.post != null ? x.ba.post - x.ba.pre : null;
+              return (
+                <tr key={x.k} className={x.rs.length ? "click" : ""} onClick={() => x.rs[0] && onPick(x.rs[0])}>
+                  <td className="l"><b>{x.name}</b></td>
+                  <td>{x.pend || "—"}</td><td>{x.ev || "—"}</td><td>{dmy(x.lastFb)}</td><td>{x.open || "—"}</td>
+                  <td className={x.late ? "cs-rt" : ""}>{x.late || "—"}</td>
+                  <td>{x.ba ? <>{fmt(x.ba.pre)} → {fmt(x.ba.post)} {d != null ? <b className={d >= 0 ? "cs-gt" : "cs-rt"}>({d >= 0 ? "+" : ""}{fmt(d, 1)})</b> : null}<small className="cs-muted"> {x.ba.preN}/{x.ba.postN} llam.</small></> : "—"}</td>
+                  <td>{dmy(x.nx)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function SheetLine({ sheet, canEdit, reload }: { sheet: Data["sheet"]; canEdit: boolean; reload: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  if (!sheet) return <p className="cs-note">La copia a la planilla «Coaching SDR» aún no está conectada (variable COACHING_SHEET_ID). Mientras tanto todo queda guardado en la app.</p>;
+  const st = sheet.state;
+  return (
+    <p className="cs-note">
+      Todo lo registrado se copia a la planilla <a href={sheet.url} target="_blank" rel="noreferrer">Coaching SDR</a> (pestañas Revisiones y Sesiones). Se edita aquí: los cambios hechos a mano en la planilla se reemplazan.
+      {st ? (st.ok ? ` Última copia: ${new Date(st.at).toLocaleString("es-CL", { timeZone: "America/Santiago", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.` : ` ⚠️ La última copia falló: ${st.error}`) : null}
+      {canEdit ? <> <button className="cs-btn ghost" disabled={busy} onClick={async () => { setBusy(true); try { await api({ action: "sync" }); await reload(); } finally { setBusy(false); } }}>Copiar ahora</button></> : null}
+    </p>
+  );
+}

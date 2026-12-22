@@ -1,0 +1,216 @@
+import { NextRequest, NextResponse } from "next/server";
+import { supabaseServer } from "@/lib/supabase/server";
+import { getAlloCallDetail } from "@/lib/allo";
+import { AGREEMENT_STATES, COACH_CRIT, type Agreement, type Review, type Session } from "@/lib/celulasSdr/coaching";
+import {
+  canEditCoaching, coachingSheetId, coachingSheetUrl, deleteReview, deleteSession, getReview, loadReviews, loadSessions,
+  saveReview, saveSession, sheetState, syncCoachingSheet, autoDone, setAutoDone, notifyMarked,
+} from "@/lib/celulasSdr/server/coaching";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 120;
+
+// Score y coaching de Células SDR (ver lib/celulasSdr/coaching.ts).
+// GET  = revisiones, sesiones, permisos y estado de la planilla.
+// POST = { action: mark | auto | unmark | save | prospect | session | session_delete | sync }.
+// Marcar para revisar: cualquier persona del equipo. El resto: habilitadora,
+// líderes e Ingri (canEditCoaching). Nunca se guarda teléfono ni correo del
+// prospecto.
+
+async function sessionEmail(): Promise<string | null> {
+  try {
+    const u = (await supabaseServer().auth.getUser()).data.user;
+    if (!u || (u.app_metadata as any)?.role) return null; // clientes, socios ACTI, etc.
+    return u.email?.toLowerCase() ?? null;
+  } catch {
+    return null;
+  }
+}
+const str = (v: unknown, max = 4000) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : null);
+const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+export async function GET() {
+  const email = await sessionEmail();
+  if (!email) return NextResponse.json({ error: "Sin sesión" }, { status: 401 });
+  try {
+    const [reviews, sessions, st] = await Promise.all([loadReviews(), loadSessions(), sheetState()]);
+    const id = coachingSheetId();
+    return NextResponse.json({ reviews, sessions, canEdit: canEditCoaching(email), me: email, sheet: id ? { url: coachingSheetUrl(id), state: st } : null });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Error leyendo el coaching" }, { status: 500 });
+  }
+}
+
+// Datos de la llamada que manda la vista (vienen del score de Allo ya cargado).
+function callFields(c: any) {
+  return {
+    callId: str(c?.callId, 80),
+    sdr: str(c?.sdr, 120) ?? "",
+    sdrName: str(c?.sdrName, 120) ?? "",
+    leader: str(c?.leader, 120),
+    client: str(c?.client, 120),
+    clientName: str(c?.clientName, 120),
+    callDate: day(c?.callDate),
+    dur: num(c?.dur),
+    alloScore: num(c?.alloScore),
+    alloCrit: Array.isArray(c?.alloCrit) ? c.alloCrit.slice(0, 12).map((x: unknown) => num(x)) : [],
+    alloStrength: str(c?.alloStrength, 600),
+    alloImprove: str(c?.alloImprove, 600),
+  };
+}
+function newReview(c: ReturnType<typeof callFields>, by: string, extra: Partial<Review>): Review {
+  const now = new Date().toISOString();
+  return {
+    id: c.callId ? `c-${c.callId}` : `m-${rid()}`, ...c, prospect: null, prospectJob: null, prospectCompany: null,
+    reason: null, auto: null, autoPeriod: null, markedBy: by, markedAt: now, status: "por_revisar", evalDate: null, evaluator: null,
+    callType: null, result: null, crit: {}, strengths: null, improve: null, feedbackDate: null, agreements: [],
+    leaderComment: null, updatedAt: now, updatedBy: by, ...extra,
+  };
+}
+async function fillProspect(r: Review): Promise<Review> {
+  if (!r.callId || r.prospect) return r;
+  try {
+    const d = await getAlloCallDetail(r.callId);
+    r.prospect = d.crm_contact?.name || d.extracted_contact.name || null;
+    r.prospectCompany = d.crm_contact?.company || d.extracted_contact.company || null;
+    r.prospectJob = d.extracted_contact.job_title || null;
+  } catch { /* sin datos del contacto: se completa a mano */ }
+  return r;
+}
+
+export async function POST(req: NextRequest) {
+  const email = await sessionEmail();
+  if (!email) return NextResponse.json({ error: "Sin sesión" }, { status: 401 });
+  const body = await req.json().catch(() => null);
+  const action = body?.action;
+  const editor = canEditCoaching(email);
+  const needEdit = () => NextResponse.json({ error: "Solo la habilitadora comercial, las líderes de célula e Ingri pueden hacer esto" }, { status: 403 });
+  try {
+    if (action === "mark") {
+      const c = callFields(body.call);
+      if (!c.sdr) return NextResponse.json({ error: "Falta el SDR" }, { status: 400 });
+      if (!c.callId && !editor) return needEdit(); // agregar a mano una llamada sin Allo
+      if (c.callId) {
+        const prev = await getReview(`c-${c.callId}`);
+        if (prev) {
+          if (prev.auto && str(body.reason)) { prev.reason = str(body.reason, 500); prev.markedBy = email; await saveReview(prev); }
+          return NextResponse.json({ review: prev, already: true });
+        }
+      }
+      const r = await fillProspect(newReview(c, email, {
+        reason: str(body.reason, 500),
+        prospect: str(body.call?.prospect, 160), prospectJob: str(body.call?.prospectJob, 160), prospectCompany: str(body.call?.prospectCompany, 160),
+      }));
+      await saveReview(r);
+      const [, mailError] = await Promise.all([syncCoachingSheet(), notifyMarked(r)]);
+      return NextResponse.json({ review: r, mailError });
+    }
+    if (action === "auto") {
+      // Selección automática de la quincena: idempotente (id por llamada).
+      const period = str(body.period, 20);
+      const picks = Array.isArray(body.picks) ? body.picks.slice(0, 300) : [];
+      if (!period) return NextResponse.json({ error: "Falta la quincena" }, { status: 400 });
+      const [all, done] = await Promise.all([loadReviews(), autoDone(period)]);
+      const existing = new Set(all.map((r) => r.id));
+      const added: Review[] = [];
+      const seen = new Set(done);
+      for (const p of picks) {
+        const c = callFields(p);
+        const kind = p?.kind === "mejor" || p?.kind === "peor" || p?.kind === "azar" ? p.kind : null;
+        if (!c.callId || !c.sdr || !kind) continue;
+        seen.add(c.sdr);
+        if (done.has(c.sdr) || existing.has(`c-${c.callId}`)) continue;
+        const r = newReview(c, "Selección automática", { auto: kind, autoPeriod: period });
+        await saveReview(r);
+        existing.add(r.id);
+        added.push(r);
+      }
+      if (seen.size !== done.size) await setAutoDone(period, seen);
+      if (added.length) await syncCoachingSheet();
+      return NextResponse.json({ added });
+    }
+    if (action === "prospect") {
+      const r = await getReview(String(body.id ?? ""));
+      if (!r) return NextResponse.json({ error: "No existe" }, { status: 404 });
+      const before = r.prospect;
+      await fillProspect(r);
+      if (r.prospect !== before) await saveReview(r);
+      return NextResponse.json({ review: r });
+    }
+    if (action === "unmark") {
+      const r = await getReview(String(body.id ?? ""));
+      if (!r) return NextResponse.json({ ok: true });
+      if (r.status !== "por_revisar") return NextResponse.json({ error: "Ya tiene evaluación: no se puede quitar" }, { status: 409 });
+      if (!editor && r.markedBy !== email) return needEdit();
+      await deleteReview(r.id);
+      await syncCoachingSheet();
+      return NextResponse.json({ ok: true });
+    }
+    if (action === "save") {
+      if (!editor) return needEdit();
+      const v = body.review ?? {};
+      const r = await getReview(String(v.id ?? ""));
+      if (!r) return NextResponse.json({ error: "La revisión ya no existe" }, { status: 404 });
+      if (v.updatedAt && v.updatedAt !== r.updatedAt) return NextResponse.json({ error: `${r.updatedBy} la cambió mientras la editabas. Se recargó la última versión.`, review: r }, { status: 409 });
+      const crit: Review["crit"] = {};
+      for (const c of COACH_CRIT) {
+        const x = num(v.crit?.[c.k]);
+        crit[c.k] = x != null && x >= 1 && x <= 5 ? Math.round(x) : null;
+      }
+      const agreements: Agreement[] = (Array.isArray(v.agreements) ? v.agreements : []).slice(0, 20)
+        .map((a: any): Agreement => {
+          const prevA = r.agreements.find((x) => x.id === a?.id);
+          const state = AGREEMENT_STATES.includes(a?.state) ? a.state : "En curso";
+          return {
+            id: str(a?.id, 40) ?? rid(), text: str(a?.text, 1000) ?? "", resp: str(a?.resp, 60) ?? "SDR", due: day(a?.due), state,
+            doneAt: state === "En curso" ? null : prevA && prevA.state === state ? prevA.doneAt ?? null : new Date().toISOString().slice(0, 10),
+          };
+        })
+        .filter((a: Agreement) => a.text);
+      const feedbackGiven = !!v.feedbackGiven;
+      const evaluated = Object.values(crit).some((x) => x) || !!str(v.strengths) || !!str(v.improve) || agreements.length > 0 || feedbackGiven;
+      const today = new Date().toISOString().slice(0, 10);
+      Object.assign(r, {
+        callType: str(v.callType, 80), result: str(v.result, 80), crit, strengths: str(v.strengths), improve: str(v.improve),
+        agreements, leaderComment: str(v.leaderComment), prospect: str(v.prospect, 160) ?? r.prospect,
+        prospectJob: str(v.prospectJob, 160) ?? r.prospectJob, prospectCompany: str(v.prospectCompany, 160) ?? r.prospectCompany,
+        status: feedbackGiven ? "feedback" : evaluated ? "evaluada" : "por_revisar",
+        evalDate: evaluated ? r.evalDate ?? today : null, evaluator: evaluated ? r.evaluator ?? email : null,
+        feedbackDate: feedbackGiven ? day(v.feedbackDate) ?? r.feedbackDate ?? today : null,
+        updatedAt: new Date().toISOString(), updatedBy: email,
+      } satisfies Partial<Review>);
+      await saveReview(r);
+      const sheet = await syncCoachingSheet();
+      return NextResponse.json({ review: r, sheet });
+    }
+    if (action === "session") {
+      if (!editor) return needEdit();
+      const v = body.session ?? {};
+      const date = day(v.date);
+      const sdr = str(v.sdr, 120);
+      if (!date || !sdr) return NextResponse.json({ error: "Falta fecha o SDR" }, { status: 400 });
+      const s: Session = {
+        id: str(v.id, 40) ?? rid(), sdr, sdrName: str(v.sdrName, 120) ?? sdr, date,
+        time: typeof v.time === "string" && /^\d{2}:\d{2}$/.test(v.time) ? v.time : null,
+        done: !!v.done, note: str(v.note, 1000), by: email, at: new Date().toISOString(),
+      };
+      await saveSession(s);
+      await syncCoachingSheet();
+      return NextResponse.json({ session: s });
+    }
+    if (action === "session_delete") {
+      if (!editor) return needEdit();
+      await deleteSession(String(body.id ?? ""));
+      await syncCoachingSheet();
+      return NextResponse.json({ ok: true });
+    }
+    if (action === "sync") {
+      return NextResponse.json({ sheet: await syncCoachingSheet() });
+    }
+    return NextResponse.json({ error: "Acción no válida" }, { status: 400 });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Error guardando" }, { status: 500 });
+  }
+}

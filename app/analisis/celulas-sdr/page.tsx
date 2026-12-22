@@ -18,6 +18,7 @@ import { ViewEvo } from "./views/Evolutivo";
 import { ViewRegistro } from "./views/Registro";
 import { ViewDevoluciones } from "./views/Devoluciones";
 import { ViewFeriados } from "./views/Feriados";
+import { ViewCoaching } from "./views/Coaching";
 import ConfigModal from "./ConfigModal";
 
 // Módulo "Células SDR" (Análisis → Células SDR): centro de mando del equipo
@@ -40,6 +41,7 @@ const VIEWS: Record<string, { t: string; s: string; ic: string; g?: string; np?:
   act: { t: "Actividad y calidad", s: "Llamadas vs meta, conexión y puntaje de las llamadas de cada SDR", ic: "act", C: ViewActQual },
   evo: { t: "Evolución de reuniones", s: "Del contacto a la reunión, no-show y reuniones mes a mes", ic: "trend", g: "Análisis", C: ViewMtgEvo },
   devol: { t: "Devoluciones", s: "Empresas y contactos que los SDR devuelven a prospección, y por qué", ic: "repeat", C: ViewDevoluciones },
+  coach: { t: "Score y coaching", s: "Llamadas para revisar, evaluación, acuerdos y sesiones quincenales de coaching", ic: "mic", g: "Score y coaching", C: ViewCoaching },
   // fuera del menú
   ficha: { t: "Ficha individual", s: "Productividad detallada por SDR", ic: "user", hide: true, C: ViewFicha },
   alerts: { t: "Alertas de gestión", s: "Situaciones que requieren intervención", ic: "bell", hide: true, C: ViewAlerts },
