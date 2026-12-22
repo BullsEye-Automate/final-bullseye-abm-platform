@@ -185,6 +185,12 @@ export default function CelulasSdrPage() {
     }
   };
   const setGoalBase = (v: "mes" | "fecha") => saveCfg({ ...cfg, goalBase: v });
+  // distribución acordada de la gestión de un SDR (Ficha individual)
+  const saveMix = async (sdr: string, mix: Record<string, number>) => {
+    const next = { ...(cfg.sdrMix ?? {}) };
+    if (Object.keys(mix).length) next[sdr] = mix; else delete next[sdr];
+    await saveCfg({ ...cfg, sdrMix: next });
+  };
 
   // Opciones de período
   const monthOpts = useMemo(() => {
@@ -238,7 +244,7 @@ export default function CelulasSdrPage() {
   const warnings = [...base.warnings, ...Object.values(allo).flatMap((a) => a.warnings)];
 
   return (
-    <CellsCtx.Provider value={{ M, f, ptype, pval, P, Pp, S, setS, go, openSdr, openClient, openLeader, openCfg: () => setCfgOpen(true), setGoalBase, alloReady, hubspotReady }}>
+    <CellsCtx.Provider value={{ M, f, ptype, pval, P, Pp, S, setS, go, openSdr, openClient, openLeader, openCfg: () => setCfgOpen(true), setGoalBase, saveMix, alloReady, hubspotReady }}>
       <div className="cs-root" style={{ maxWidth: 1640 }}>
         <div className="cs-layout">
           <nav className="cs-nav" aria-label="Vistas de Células SDR">

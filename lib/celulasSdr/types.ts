@@ -156,6 +156,10 @@ export type CellsConfig = {
   goalBase: "mes" | "fecha";
   oppValues: string[];    // valores normalizados de Propuesta/Oportunidad que cuentan como oportunidad
   clientWeights: Record<string, number>; // Client.id → peso (%) — vacío = proporcional a la meta
+  // Distribución de la gestión acordada por SDR (Sdr.key → Client.id → %),
+  // ej. "SDR enfocados en Simplex: 70% Simplex y 30% otra cuenta" (Líderes
+  // SDR, 18-dic-2026). Vacío = se compara contra la proporción de su meta.
+  sdrMix: Record<string, Record<string, number>>;
 };
 
 // Colores del score de llamadas: los mismos de la app (lib/callScoreCard.ts
@@ -177,6 +181,7 @@ export const DEFAULT_CONFIG: CellsConfig = {
   goalBase: "mes",
   oppValues: ["si"],
   clientWeights: {},
+  sdrMix: {},
 };
 
 // Evolutivo mensual de reuniones desde enero (vista "Evolutivo mensual"):

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   ResponsiveContainer, ComposedChart, BarChart, Bar, Line, Area, XAxis, YAxis, ZAxis, CartesianGrid, Tooltip, Legend,
   Cell, ScatterChart, Scatter, ReferenceLine, LabelList,
@@ -326,6 +326,7 @@ export function ViewFicha() {
         <div className="cs-card"><CardH t={<><Ic n="cal" s={16} /> Reuniones</>} right={<Pill v={div(a.attend, cfg.attendTarget)} />} /><div className="cs-rows">{R2("Agendadas", fmt(a.sched))}{R2("Realizadas", fmt(a.held))}{R2("Pendientes", fmt(a.pending))}{R2("Reprogramadas (rescates)", fmt(a.resch))}{R2("No-show", fmt(a.noshow))}{R2("Tasa de asistencia", pct(a.attend))}</div></div>
         <div className="cs-card"><CardH t={<><Ic n="star" s={16} /> Resultado</>} right={<Pill v={a.compl} />} /><div className="cs-rows">{R2("Oportunidades", fmt(a.opps))}{R2("Reunión → oportunidad", pct(a.m2o))}{R2("Meta de reuniones", fmt(a.goal, 1))}{R2("Cumplimiento de meta", pct(a.compl))}{R2("Variación realizadas", pdl)}{R2(s.group === "cell" ? "Ranking en la célula" : "Ranking en su grupo", rankT ? `#${rankT} de ${tm.length}` : "—")}</div></div>
       </div>
+      <MixCard sdr={key} />
       <div className="cs-g2 cs-mt">
         <div className="cs-card">
           <CardH t={<><Ic n="mic" s={16} /> Calidad de llamadas</>} p={`${fmt(a.qN)} llamadas evaluadas en el período`} right={<QChip v={a.qScore} />} />
@@ -413,3 +414,92 @@ export function ViewFicha() {
 }
 
 export { leaderColor, leaderLabel };
+
+// ─── Distribución por cuenta (Ficha individual) ─────────────────────────────
+// Pedido de las líderes (Vanessa, Nicolle; reunión Líderes SDR 18-dic-2026,
+// decisión "SDR enfocados en Simplex: 70% Simplex y 30% otra cuenta"): en qué
+// cuentas trabaja el SDR y en qué proporción, frente a su meta y a lo
+// acordado. Gestión = llamadas de Allo por cliente (el único canal con
+// cliente para todos). Referencia = % acordado (config.sdrMix) o, si no hay,
+// el % de su meta del período.
+function MixCard({ sdr }: { sdr: string }) {
+  const { M, f, P, saveMix } = useCells();
+  const saved = M.cfg.sdrMix?.[sdr] ?? {};
+  const [edit, setEdit] = useState(false);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const rows = useMemo(() => {
+    const ids = new Set<string>();
+    for (const g of M.goals) if (g.sdr === sdr && [...P.dates].some((x) => x.startsWith(g.month))) ids.add(g.client);
+    for (const c of M.calls) if (c.s === sdr && c.c && P.dates.has(c.d)) ids.add(c.c);
+    for (const m of M.meetings) if (m.sdr === sdr && m.client && ((m.md && P.dates.has(m.md)) || (m.sd && P.dates.has(m.sd)))) ids.add(m.client);
+    for (const c of Object.keys(saved)) ids.add(c);
+    const base = { ...f, sdr, leader: "", country: f.country };
+    const list = [...ids].filter((c) => !f.client || c === f.client).map((c) => {
+      const a = agg(M, P, makeFilter(M, { ...base, client: c }));
+      return { c, name: M.CL[c]?.name ?? "Cliente desconocido", goal: a.goal, calls: a.calls, contacted: a.contacted, sched: a.sched, held: a.held, compl: a.compl };
+    });
+    // llamadas desde números sin cliente asignado
+    const noClient = M.calls.filter((c) => c.s === sdr && !c.c && P.dates.has(c.d)).reduce((t, c) => t + c.calls, 0);
+    const tg = list.reduce((t, r) => t + (r.goal || 0), 0);
+    const tc = list.reduce((t, r) => t + r.calls, 0) + noClient;
+    return { list: list.sort((x, y) => (y.goal || 0) - (x.goal || 0) || y.calls - x.calls), tg, tc, noClient };
+  }, [M, f, P, sdr, saved]);
+  const hasMix = Object.keys(saved).length > 0;
+  const startEdit = () => { setDraft(Object.fromEntries(rows.list.map((r) => [r.c, saved[r.c] != null ? String(saved[r.c]) : ""]))); setEdit(true); };
+  const sumDraft = Object.values(draft).reduce((t, v) => t + (Number(v) || 0), 0);
+  const save = async () => {
+    const mix: Record<string, number> = {};
+    for (const [c, v] of Object.entries(draft)) { const n = Math.round(Number(v)); if (n > 0) mix[c] = Math.min(100, n); }
+    setBusy(true);
+    try { await saveMix(sdr, mix); setEdit(false); } finally { setBusy(false); }
+  };
+  const cell = (v: number | null | undefined, d = 0) => (ok(v) ? fmt(v, d) : "—");
+  return (
+    <div className="cs-card cs-mt">
+      <CardH
+        t={<><Ic n="bld" s={16} /> Distribución por cuenta: meta vs gestión</>}
+        p={`En qué cuentas trabaja y en qué proporción. Gestión = llamadas del período. Se compara con ${hasMix ? "la distribución acordada" : "el % de su meta (aún no hay distribución acordada)"}; en rojo los desvíos de 10 puntos o más.`}
+        right={edit ? (
+          <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+            <span className={sumDraft === 100 || sumDraft === 0 ? "cs-muted" : ""} style={sumDraft && sumDraft !== 100 ? { color: COLORS.r } : undefined}>Suma {sumDraft}%</span>
+            <button className="cs-btn" disabled={busy} onClick={() => setEdit(false)}>Cancelar</button>
+            <button className="cs-btn" disabled={busy || (sumDraft !== 0 && sumDraft !== 100)} onClick={save}>{busy ? "Guardando…" : "Guardar"}</button>
+          </span>
+        ) : <button className="cs-btn" onClick={startEdit}>{hasMix ? "Editar distribución acordada" : "Definir distribución acordada"}</button>}
+      />
+      {!rows.list.length ? <p className="cs-muted">Sin metas, llamadas ni reuniones por cuenta en el período.</p> : (
+        <div className="cs-tw">
+          <table>
+            <thead><tr><th className="l">Cuenta</th><th>Meta</th><th>% de su meta</th><th>Acordado</th><th>Llamadas</th><th>% de su gestión</th><th>Desvío</th><th>Contactados</th><th>Agendadas</th><th>Realizadas</th><th>Cumplimiento</th></tr></thead>
+            <tbody>
+              {rows.list.map((r) => {
+                const gp = rows.tg ? (r.goal || 0) / rows.tg : null;
+                const cp = rows.tc ? r.calls / rows.tc : null;
+                const ref = hasMix ? (saved[r.c] ?? 0) / 100 : gp;
+                const dev = ok(cp) && ok(ref) ? (cp - ref) * 100 : null;
+                return (
+                  <tr key={r.c}>
+                    <td className="l"><b>{r.name}</b></td>
+                    <td>{cell(r.goal, 1)}</td>
+                    <td>{pct(gp)}</td>
+                    <td>{edit ? <input className="cs-select" style={{ width: 64, padding: "3px 6px" }} inputMode="numeric" value={draft[r.c] ?? ""} onChange={(e) => setDraft((x) => ({ ...x, [r.c]: e.target.value.replace(/[^\d]/g, "") }))} placeholder="%" /> : saved[r.c] != null ? `${saved[r.c]}%` : <span className="cs-muted">—</span>}</td>
+                    <td>{fmt(r.calls)}</td>
+                    <td><b>{pct(cp)}</b></td>
+                    <td style={ok(dev) && Math.abs(dev) >= 10 ? { color: COLORS.r, fontWeight: 600 } : undefined}>{ok(dev) ? `${sgn(dev, 0)} pts` : "—"}</td>
+                    <td>{fmt(r.contacted)}</td>
+                    <td>{fmt(r.sched)}</td>
+                    <td>{fmt(r.held)}</td>
+                    <td>{pct(r.compl)}</td>
+                  </tr>
+                );
+              })}
+              {rows.noClient ? <tr><td className="l cs-muted">Llamadas desde números sin cliente</td><td>—</td><td>—</td><td>—</td><td>{fmt(rows.noClient)}</td><td>{pct(rows.tc ? rows.noClient / rows.tc : null)}</td><td>—</td><td colSpan={4} /></tr> : null}
+              <tr className="tot"><td className="l"><b>Total</b></td><td><b>{fmt(rows.tg, 1)}</b></td><td>100%</td><td>{hasMix ? `${Object.values(saved).reduce((t, v) => t + v, 0)}%` : "—"}</td><td><b>{fmt(rows.tc)}</b></td><td>100%</td><td /><td colSpan={4} /></tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -43,6 +43,7 @@ export type Ctx = {
   openLeader: (key: string) => void;
   openCfg: () => void;
   setGoalBase: (v: "mes" | "fecha") => void;
+  saveMix: (sdr: string, mix: Record<string, number>) => Promise<void>;
   alloReady: boolean;   // Allo cargado para todos los meses del período
   hubspotReady: boolean;
 };

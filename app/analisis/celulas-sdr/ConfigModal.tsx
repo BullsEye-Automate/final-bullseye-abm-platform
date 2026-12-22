@@ -120,7 +120,7 @@ export default function ConfigModal({
           </table>
         </div>
         <div className="cs-mfoot">
-          <button className="cs-btn ghost" onClick={() => setDraft({ ...DEFAULT_CONFIG, clientWeights: {}, oppValues: [...DEFAULT_CONFIG.oppValues] })}>Restablecer valores</button>
+          <button className="cs-btn ghost" onClick={() => setDraft((d) => ({ ...DEFAULT_CONFIG, clientWeights: {}, oppValues: [...DEFAULT_CONFIG.oppValues], sdrMix: d.sdrMix ?? {} }))}>Restablecer valores</button>
           <button className="cs-btn pri" disabled={saving} onClick={() => onSave(draft)}>{saving ? "Guardando…" : "Guardar cambios"}</button>
         </div>
       </div>
