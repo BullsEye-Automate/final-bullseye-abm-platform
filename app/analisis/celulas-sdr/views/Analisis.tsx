@@ -10,6 +10,7 @@ import {
   periodFromRange, qBand, qColor, sdrFilter, sdrList, sdrRows, sem, sgn, slopeRel, trendDays, weekPeriod,
   type Agg, type Sem,
 } from "@/lib/celulasSdr/engine";
+import { computeMix } from "./mix";
 import { DN, dayLong, dayMonthShort, dayShort, parseDay } from "@/lib/celulasSdr/calendar";
 import {
   AlertItem, Av, CardH, Ic, KGrid, Pending, Pill, QChip, Seg, Who, crit5Color, dPct, useCells, type KCard,
@@ -428,23 +429,8 @@ function MixCard({ sdr }: { sdr: string }) {
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const rows = useMemo(() => {
-    const ids = new Set<string>();
-    for (const g of M.goals) if (g.sdr === sdr && [...P.dates].some((x) => x.startsWith(g.month))) ids.add(g.client);
-    for (const c of M.calls) if (c.s === sdr && c.c && P.dates.has(c.d)) ids.add(c.c);
-    for (const m of M.meetings) if (m.sdr === sdr && m.client && ((m.md && P.dates.has(m.md)) || (m.sd && P.dates.has(m.sd)))) ids.add(m.client);
-    for (const c of Object.keys(saved)) ids.add(c);
-    const base = { ...f, sdr, leader: "", country: f.country };
-    const list = [...ids].filter((c) => !f.client || c === f.client).map((c) => {
-      const a = agg(M, P, makeFilter(M, { ...base, client: c }));
-      return { c, name: M.CL[c]?.name ?? "Cliente desconocido", goal: a.goal, calls: a.calls, contacted: a.contacted, sched: a.sched, held: a.held, compl: a.compl };
-    });
-    // llamadas desde números sin cliente asignado
-    const noClient = M.calls.filter((c) => c.s === sdr && !c.c && P.dates.has(c.d)).reduce((t, c) => t + c.calls, 0);
-    const tg = list.reduce((t, r) => t + (r.goal || 0), 0);
-    const tc = list.reduce((t, r) => t + r.calls, 0) + noClient;
-    return { list: list.sort((x, y) => (y.goal || 0) - (x.goal || 0) || y.calls - x.calls), tg, tc, noClient };
-  }, [M, f, P, sdr, saved]);
+  const mix = useMemo(() => computeMix(M, f, P, sdr), [M, f, P, sdr]);
+  const rows = { list: mix.rows, tg: mix.tg, tc: mix.tc, noClient: mix.noClient };
   const hasMix = Object.keys(saved).length > 0;
   const startEdit = () => { setDraft(Object.fromEntries(rows.list.map((r) => [r.c, saved[r.c] != null ? String(saved[r.c]) : ""]))); setEdit(true); };
   const sumDraft = Object.values(draft).reduce((t, v) => t + (Number(v) || 0), 0);
@@ -474,10 +460,7 @@ function MixCard({ sdr }: { sdr: string }) {
             <thead><tr><th className="l">Cuenta</th><th>Meta</th><th>% de su meta</th><th>Acordado</th><th>Llamadas</th><th>% de su gestión</th><th>Desvío</th><th>Contactados</th><th>Agendadas</th><th>Realizadas</th><th>Cumplimiento</th></tr></thead>
             <tbody>
               {rows.list.map((r) => {
-                const gp = rows.tg ? (r.goal || 0) / rows.tg : null;
-                const cp = rows.tc ? r.calls / rows.tc : null;
-                const ref = hasMix ? (saved[r.c] ?? 0) / 100 : gp;
-                const dev = ok(cp) && ok(ref) ? (cp - ref) * 100 : null;
+                const gp = r.goalPct, cp = r.callPct, dev = r.dev;
                 return (
                   <tr key={r.c}>
                     <td className="l"><b>{r.name}</b></td>

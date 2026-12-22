@@ -11,6 +11,7 @@ import {
   type Agg, type SdrRow,
 } from "@/lib/celulasSdr/engine";
 import { monthLabel } from "@/lib/celulasSdr/calendar";
+import { computeMix } from "./mix";
 import {
   AlertItem, Av, CardH, GoalSeg, Ic, KGrid, Mini, Pill, QChip, Rings, Sec, SemPill, Stat, Who, dPP, dPct, dPts,
   useCells, type KCard,
@@ -273,7 +274,83 @@ export function ViewRank() {
           </table>
         </div>
       </div>
+      <RankMixCard rows={byC} />
     </>
+  );
+}
+
+// ─── Distribución por cuenta en el Ranking ──────────────────────────────────
+// Pedido de las líderes (reunión Líderes SDR 18-dic-2026: "SDR enfocados en
+// Simplex: 70% Simplex y 30% otra cuenta"): para cada SDR del ranking, cómo
+// reparte sus llamadas entre cuentas frente a lo acordado (Ficha individual)
+// o, sin acuerdo, al % de su meta. Rojo = desvío de 10 puntos o más.
+const MIX_PALETTE = ["#3D2878", "#14A39A", "#F08A3E", "#E0457B", "#2F80ED", "#7F77DD", "#1F9D74", "#B45309", "#0E7490", "#B83280"];
+function RankMixCard({ rows }: { rows: SdrRow[] }) {
+  const { M, f, P, openSdr } = useCells();
+  const d = useMemo(() => {
+    const list = rows.filter((r) => !r.s.nodata).map((r) => ({ r, mix: computeMix(M, f, P, r.s.key) })).filter((x) => x.mix.tc > 0 || x.mix.tg > 0);
+    // color estable por cliente: por llamadas totales en la lista
+    const tot = new Map<string, number>();
+    for (const x of list) for (const m of x.mix.rows) tot.set(m.c, (tot.get(m.c) ?? 0) + m.calls);
+    const order = [...tot.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+    const color = (c: string) => MIX_PALETTE[order.indexOf(c) % MIX_PALETTE.length] ?? COLORS.n;
+    const withMix = list.filter((x) => x.mix.hasMix).length;
+    const alerts = list.filter((x) => x.mix.worst && Math.abs(x.mix.worst.dev!) >= 10).length;
+    const calls = list.reduce((t, x) => t + x.mix.tc, 0);
+    const top = order[0];
+    const topPct = calls && top ? (tot.get(top) ?? 0) / calls : null;
+    return { list, color, withMix, alerts, top, topPct, order };
+  }, [rows, M, f, P]);
+  if (!d.list.length) return null;
+  const sorted = [...d.list].sort((a, b) => Math.abs(b.mix.worst?.dev ?? 0) - Math.abs(a.mix.worst?.dev ?? 0));
+  const cards: KCard[] = [
+    { ic: "users", l: "SDR con gestión", v: fmt(d.list.length) },
+    { ic: "target", l: "Con distribución acordada", v: `${fmt(d.withMix)} de ${fmt(d.list.length)}`, sub: "Se define en la Ficha individual" },
+    { ic: "alert", l: "Con desvío de 10 pts o más", v: fmt(d.alerts), sem: d.alerts ? "r" : "g" },
+    { ic: "phone", l: d.top ? `Llamadas a ${M.CL[d.top]?.name ?? "su cuenta principal"}` : "Cuenta principal", v: pct(d.topPct), sub: "Del total de llamadas de la lista" },
+  ];
+  return (
+    <div className="cs-card cs-mt">
+      <CardH t={<><Ic n="bld" s={16} /> Distribución por cuenta: meta vs gestión</>} p="Cómo reparte cada SDR sus llamadas del período entre sus cuentas, frente a lo acordado (o al % de su meta si no hay acuerdo). Ordenado por desvío; en rojo, 10 puntos o más. Clic en un SDR abre su Ficha, donde se define lo acordado." />
+      <KGrid cards={cards} />
+      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12, margin: "12px 0 6px" }} className="cs-muted">
+        {d.order.slice(0, 8).map((c) => <span key={c}><i style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: d.color(c), marginRight: 5, verticalAlign: -1 }} />{M.CL[c]?.name ?? "Cliente desconocido"}</span>)}
+        <span><i style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: "#C9C5DB", marginRight: 5, verticalAlign: -1 }} />Sin cliente</span>
+        <span>▍ = referencia de la cuenta con mayor desvío</span>
+      </div>
+      <div className="cs-tw">
+        <table>
+          <thead><tr><th className="l">SDR</th><th className="l">Acordado</th><th className="l">Gestión real (llamadas)</th><th>Llamadas</th><th className="l">Mayor desvío</th><th>Cumplimiento</th></tr></thead>
+          <tbody>
+            {sorted.map(({ r, mix }) => {
+              const w = mix.worst;
+              const bad = !!w && Math.abs(w.dev!) >= 10;
+              let left = 0;
+              const markAt = w && ok(w.ref) ? (() => { let acc = 0; for (const m of mix.rows) { if (m.c === w.c) return acc + (w.ref! * 100); acc += (m.callPct ?? 0) * 100; } return null; })() : null;
+              return (
+                <tr key={r.s.key} className="click" onClick={() => openSdr(r.s.key)} style={bad ? { background: "color-mix(in srgb, #D64545 8%, transparent)" } : undefined}>
+                  <td className="l"><Who s={r.s} /></td>
+                  <td className="l">{mix.hasMix ? mix.rows.filter((m) => (M.cfg.sdrMix?.[r.s.key]?.[m.c] ?? 0) > 0).map((m) => <span key={m.c} className="cs-tag" style={{ marginRight: 4 }}>{m.name} {M.cfg.sdrMix?.[r.s.key]?.[m.c]}%</span>) : <span className="cs-muted" style={{ fontSize: 12 }}>Sin acuerdo · vs su meta</span>}</td>
+                  <td className="l" style={{ minWidth: 260 }}>
+                    <div style={{ position: "relative", display: "flex", height: 22, borderRadius: 6, overflow: "hidden", background: "#EEEDF5" }}>
+                      {mix.rows.filter((m) => m.calls > 0).map((m) => {
+                        const wd = (m.callPct ?? 0) * 100; left += wd;
+                        return <span key={m.c} title={`${m.name}: ${fmt(m.calls)} llamadas (${pct(m.callPct)})`} style={{ width: `${wd}%`, background: d.color(m.c), color: "#fff", fontSize: 11, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", whiteSpace: "nowrap", overflow: "hidden" }}>{wd >= 9 ? pct(m.callPct) : ""}</span>;
+                      })}
+                      {mix.noClient ? <span title={`Sin cliente: ${fmt(mix.noClient)} llamadas`} style={{ width: `${(mix.noClient / mix.tc) * 100}%`, background: "#C9C5DB" }} /> : null}
+                      {ok(markAt) ? <span style={{ position: "absolute", top: 0, bottom: 0, left: `calc(${Math.min(99.5, markAt!)}% - 1px)`, width: 2, background: "#1F1B3A" }} title={`Referencia ${w!.name}: ${pct(w!.ref)}`} /> : null}
+                    </div>
+                  </td>
+                  <td>{fmt(mix.tc)}</td>
+                  <td className="l">{w ? <span className={`cs-tag ${bad ? "r" : "g"}`}>{bad ? `${w.name} ${sgn(w.dev!, 0)} pts` : `Al día (${sgn(w.dev!, 0)} pts)`}</span> : <span className="cs-muted">—</span>}</td>
+                  <td><Pill v={r.a.compl} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 
