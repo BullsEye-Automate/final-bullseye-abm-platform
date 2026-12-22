@@ -420,6 +420,7 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
       ...(p.jobtitle ? { cargo: p.jobtitle } : {}),
       sdr: (P.contactSdr.property ? contactSdrLabel(p[P.contactSdr.property]) : null) ?? ownerName(p.hubspot_owner_id) ?? coById.get(co)?.sdr ?? "Sin SDR",
       st,
+      ...(!ownLabel && !clientMode ? { inf: 1 as const } : {}),
       ...(calls ? { att: calls, calls } : {}),
       ...(conv ? { conv } : {}),
       ...(wa ? { wa } : {}), ...(li ? { li } : {}), ...(em ? { em } : {}),

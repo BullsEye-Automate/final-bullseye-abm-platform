@@ -478,10 +478,12 @@ export function render(M: Model, mapping?: { label: string; property: string | n
   const fuRow = (x: any) => ({ x, reason: x.sig || x.obj || "" });
   // Solo seguimientos: sin vencidos, fechas, próximo paso, SDR ni motivo (pedido de BullsEye).
   // País = el de la empresa (en Crossnet sale de "País CrossNet", ver sync)
-  s.seguimientos = `<div class="tiles">${tile("Empresas en seguimiento", N(cnt(C, (c) => c.st === "En seguimiento")))}${tile("Empresas por retomar", N(cnt(C, (c) => c.st === "Sin interés ahora - Retomar")))}${tile("Contactos en seguimiento", N(f.K.length), `${cnt(f.K, (x: any) => x.fu === "interes")} con interés activo`)}</div>
+  // Solo los contactos marcados "Hacer Seguimiento" en HubSpot: no los deducidos por actividad (`inf`, pedido de BullsEye 22-dic-2026)
+  const fuK = f.K.filter((x: any) => !x.inf);
+  s.seguimientos = `<div class="tiles">${tile("Empresas en seguimiento", N(cnt(C, (c) => c.st === "En seguimiento")))}${tile("Empresas por retomar", N(cnt(C, (c) => c.st === "Sin interés ahora - Retomar")))}${tile("Contactos en seguimiento", N(fuK.length), `${cnt(fuK, (x: any) => x.fu === "interes")} con interés activo · marcados en HubSpot`)}</div>
   <h4 class="subh">Contactos en seguimiento</h4>
   ${table([{ h: "Contacto", f: (r) => esc(r.x.n) }, { h: "Empresa", f: (r) => esc(r.x.c?.n) }, { h: "Cargo", s: 1, f: (r) => esc(r.x.cargo || "—") }, { h: "País", f: (r) => esc(r.x.c?.pais || "Sin país") }],
-    f.K.slice().sort((a: any, b: any) => String(a.c?.n ?? "").localeCompare(String(b.c?.n ?? ""))).slice(0, 50).map(fuRow))}${f.K.length > 50 ? `<p class="note">Se muestran 50 de ${N(f.K.length)}.</p>` : ""}`;
+    fuK.slice().sort((a: any, b: any) => String(a.c?.n ?? "").localeCompare(String(b.c?.n ?? ""))).slice(0, 50).map(fuRow))}${fuK.length > 50 ? `<p class="note">Se muestran 50 de ${N(fuK.length)}.</p>` : ""}`;
 
   const refArea = seg(M, (x) => x.area).filter((a) => a.eff >= 5);
   s.referrals = `<div class="tiles">${tile("Referral rate", P(k.referralRate), "refieren a un decisor / contactos efectivos")}${tile("Referrals", N(rf.refs.length))}${tile("Sin contacto referido creado", N(rf.noChild.length), "potencial sin trabajar")}</div>
