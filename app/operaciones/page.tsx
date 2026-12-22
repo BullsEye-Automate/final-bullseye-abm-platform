@@ -5,7 +5,7 @@ import { IconGauge, IconLoader2, IconRefresh } from "@tabler/icons-react";
 import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Legend, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
 import { periodLabel, periodShort, periodWords, recomendaciones, shiftPeriod, summarySentence } from "@/lib/operaciones/compute";
 import type { OperacionesPayload } from "@/lib/operaciones/server";
-import { BAR, C1, C2, C3, INK, ESTADO_CLS, ESTADO_DOT, Kpi, MONTHS, MSHORT, NIVEL, PeriodPicker, RecList, Section, TONE, TONE_TXT, Td, Th, type Tone, dayLabel, dmy, hhmm, monthLabel, monthShort, n0, n1, nf0, nf1, pc, pctTone } from "./ui";
+import { BAR, C1, C2, C3, INK, ESTADO_CLS, ESTADO_DOT, Kpi, MONTHS, MSHORT, NIVEL, PeriodPicker, RecList, Section, SortTh, TONE, TONE_TXT, Td, Th, type Tone, useSort, dayLabel, dmy, hhmm, monthLabel, monthShort, n0, n1, nf0, nf1, pc, pctTone } from "./ui";
 
 // Análisis → Operaciones (dic-2026, pedido de Ingri): tablero de gestión de
 // toda la operación en una vista. Datos: planilla de reuniones y «Asignación»,
@@ -251,22 +251,40 @@ function Evolution({ data, onPick }: { data: D; onPick: (m: string) => void }) {
 }
 
 // ---------- 4. clientes ----------
+// Valor con que se ordena cada columna (vacío = al final).
+const ESTADO_RANK: Record<string, number> = { "En riesgo": 0, "Atención": 1, "En meta": 2, "Sin meta": 3 };
+const CLIENT_SORT: Record<string, (c: D["clients"][number]) => number | string | null> = {
+  cliente: (c) => c.cliente,
+  estado: (c) => String(ESTADO_RANK[c.estado] ?? 9),
+  meta: (c) => (c.meta ? c.meta : null), realizadas: (c) => c.realizadas, pendientes: (c) => c.pendientes, proyeccion: (c) => c.proyeccion,
+  pctProy: (c) => c.pctProy, faltan: (c) => (c.meta ? c.faltan : null), asistencia: (c) => c.asistencia,
+  llamadas: (c) => c.llamadas || null, conectadas: (c) => (c.llamadas ? c.conectadas : null), pctConexion: (c) => (c.llamadas ? c.pctConexion : null),
+  llamadasPorRealizada: (c) => (c.llamadas && c.realizadas ? c.llamadasPorRealizada : null),
+  cumplAnterior: (c) => c.cumplAnterior, fuga: (c) => (c.fuga ? "0" : null),
+};
+
 function ClientsTable({ data }: { data: D }) {
   const prevShort = periodShort(shiftPeriod(data.period, -1));
   const W = periodWords(data.period.kind);
+  const s = useSort(data.clients, CLIENT_SORT);
   return (
     <div className="overflow-x-auto -mx-4 md:mx-0">
       <table className="w-full text-sm">
         <thead className="border-b bg-canvas/60">
           <tr>
-            <Th>Cliente</Th><Th>Estado</Th><Th n>Meta</Th><Th n>Realizadas</Th><Th n>Pendientes</Th><Th n>Proyección</Th><Th n>% proy.</Th>
-            <Th n>Faltan</Th><Th n>Asistencia</Th><Th n>Llamadas</Th><Th n>Conectadas</Th><Th n>% conexión</Th>
-            <Th n title="Marcaciones salientes ÷ reuniones realizadas">Llam./realizada</Th>
-            <Th n>Cumpl. {prevShort}</Th><Th title={`Los 2 ${W.plural} cerrados anteriores bajo el 80%`}>Alerta 2 {W.plural}</Th>
+            <SortTh s={s} k="cliente">Cliente</SortTh>
+            <SortTh s={s} k="estado" title="Orden: En riesgo, Atención, En meta, Sin meta">Estado</SortTh>
+            <SortTh s={s} k="meta" n>Meta</SortTh><SortTh s={s} k="realizadas" n>Realizadas</SortTh><SortTh s={s} k="pendientes" n>Pendientes</SortTh>
+            <SortTh s={s} k="proyeccion" n>Proyección</SortTh><SortTh s={s} k="pctProy" n>% proy.</SortTh>
+            <SortTh s={s} k="faltan" n>Faltan</SortTh><SortTh s={s} k="asistencia" n>Asistencia</SortTh><SortTh s={s} k="llamadas" n>Llamadas</SortTh>
+            <SortTh s={s} k="conectadas" n>Conectadas</SortTh><SortTh s={s} k="pctConexion" n>% conexión</SortTh>
+            <SortTh s={s} k="llamadasPorRealizada" n title="Marcaciones salientes ÷ reuniones realizadas">Llam./realizada</SortTh>
+            <SortTh s={s} k="cumplAnterior" n>Cumpl. {prevShort}</SortTh>
+            <SortTh s={s} k="fuga" title={`Los 2 ${W.plural} cerrados anteriores bajo el 80%`}>Alerta 2 {W.plural}</SortTh>
           </tr>
         </thead>
         <tbody>
-          {data.clients.map((c) => (
+          {s.sorted.map((c) => (
             <tr key={c.cliente} className="border-b last:border-0 hover:bg-black/[0.02]">
               <Td cls="font-medium text-ink">{c.cliente}</Td>
               <Td><span className={`px-2 py-0.5 rounded-full text-xs ${ESTADO_CLS[c.estado]}`}>{ESTADO_DOT[c.estado]} {c.estado}</span></Td>
@@ -298,19 +316,29 @@ function ClientsTable({ data }: { data: D }) {
 }
 
 // ---------- 5. SDR ----------
+const SDR_SORT: Record<string, (s: D["sdrs"][number]) => number | string | null> = {
+  nombre: (s) => s.nombre, meta: (s) => (s.meta ? s.meta : null), realizadas: (s) => s.realizadas, pendientes: (s) => s.pendientes,
+  proyeccion: (s) => s.proyeccion, pctMeta: (s) => s.pctMeta, asistencia: (s) => s.asistencia, llamadas: (s) => s.llamadas,
+  llamadas1min: (s) => s.llamadas1min, llamadasPorRealizada: (s) => s.llamadasPorRealizada, clientes: (s) => s.clientes.join(", ") || null,
+};
+
 function SdrTable({ data }: { data: D }) {
   const max = Math.max(1, ...data.sdrs.map((s) => Math.max(s.meta, s.proyeccion)));
+  const so = useSort(data.sdrs, SDR_SORT);
   return (
     <div className="overflow-x-auto -mx-4 md:mx-0">
       <table className="w-full text-sm">
         <thead className="border-b bg-canvas/60">
           <tr>
-            <Th>SDR</Th><Th n>Meta</Th><Th n>Realizadas</Th><Th n>Pendientes</Th><Th>Proyección vs meta</Th><Th n>% meta</Th><Th n>Asistencia</Th>
-            <Th n>Llamadas</Th><Th n>Llamadas &gt; 1 min</Th><Th n>Llam./realizada</Th><Th>Clientes asignados</Th>
+            <SortTh s={so} k="nombre">SDR</SortTh><SortTh s={so} k="meta" n>Meta</SortTh><SortTh s={so} k="realizadas" n>Realizadas</SortTh>
+            <SortTh s={so} k="pendientes" n>Pendientes</SortTh><SortTh s={so} k="proyeccion" num>Proyección vs meta</SortTh>
+            <SortTh s={so} k="pctMeta" n>% meta</SortTh><SortTh s={so} k="asistencia" n>Asistencia</SortTh>
+            <SortTh s={so} k="llamadas" n>Llamadas</SortTh><SortTh s={so} k="llamadas1min" n>Llamadas &gt; 1 min</SortTh>
+            <SortTh s={so} k="llamadasPorRealizada" n>Llam./realizada</SortTh><SortTh s={so} k="clientes">Clientes asignados</SortTh>
           </tr>
         </thead>
         <tbody>
-          {data.sdrs.map((s) => (
+          {so.sorted.map((s) => (
             <tr key={s.key} className={`border-b last:border-0 hover:bg-black/[0.02] ${s.meta ? "" : "text-ink-muted"}`}>
               <Td cls="font-medium text-ink"><a href={`/operaciones/sdr?sdr=${encodeURIComponent(s.key)}&mes=${data.month}`} className="hover:underline text-brand" title="Ver sus números">{s.nombre}</a></Td>
               <Td n>{s.meta ? n0(s.meta) : "—"}</Td><Td n cls="font-semibold">{n0(s.realizadas)}</Td><Td n>{n0(s.pendientes)}</Td>
