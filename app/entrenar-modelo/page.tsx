@@ -31,7 +31,7 @@ import {
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
-type Tab = "segments" | "lab" | "examples";
+type Tab = "segments" | "lab" | "examples" | "learnings";
 
 type GeneratedMessages = {
   // Secuencia completa (cuando el segmento tiene email_count > 1, etc.)
@@ -2230,12 +2230,214 @@ function StyleTab({ clientId }: { clientId: string }) {
   );
 }
 
+// ─── TAB: Aprendizajes del mercado ───────────────────────────────────────────
+
+type LearningItem = {
+  id: string;
+  observacion: string;
+  sugerencia: string;
+  basado_en: number;
+  fecha: string;
+  activo: boolean;
+};
+
+type LearningsData = {
+  items: LearningItem[];
+  generated_at: string | null;
+  total_replies_analyzed: number;
+  skipped?: string | null;
+};
+
+function MarketLearningsTab({ clientId }: { clientId: string }) {
+  const [data, setData]           = useState<LearningsData>({ items: [], generated_at: null, total_replies_analyzed: 0 });
+  const [loading, setLoading]     = useState(true);
+  const [generating, setGenerating] = useState(false);
+  const [genMsg, setGenMsg]       = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLoading(true);
+    fetch(`/api/training/market-learnings?client_id=${clientId}`)
+      .then((r) => r.json())
+      .then((d) => setData(d))
+      .finally(() => setLoading(false));
+  }, [clientId]);
+
+  async function generate() {
+    setGenerating(true);
+    setGenMsg(null);
+    const res = await fetch("/api/training/market-learnings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_id: clientId, action: "generate" }),
+    });
+    const d: LearningsData = await res.json();
+    setData(d);
+    if (d.skipped) setGenMsg(d.skipped);
+    else setGenMsg(`Aprendizajes actualizados (${d.items.filter((it) => it.activo).length} activos).`);
+    setGenerating(false);
+    setTimeout(() => setGenMsg(null), 6000);
+  }
+
+  async function toggle(item: LearningItem) {
+    setTogglingId(item.id);
+    const res = await fetch("/api/training/market-learnings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_id: clientId, action: "toggle", item_id: item.id, activo: !item.activo }),
+    });
+    if (res.ok) setData(await res.json());
+    setTogglingId(null);
+  }
+
+  async function deleteItem(id: string) {
+    setDeletingId(id);
+    const res = await fetch("/api/training/market-learnings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_id: clientId, action: "delete", item_id: id }),
+    });
+    if (res.ok) setData(await res.json());
+    setDeletingId(null);
+  }
+
+  const active   = data.items.filter((it) => it.activo);
+  const archived = data.items.filter((it) => !it.activo);
+
+  return (
+    <div className="space-y-6">
+      {/* Encabezado */}
+      <div className="card px-5 py-4 space-y-2">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="font-semibold text-ink text-sm flex items-center gap-1.5">
+              <IconBrain size={15} style={{ color: "#62E0D8" }} /> Aprendizajes del mercado
+            </h3>
+            <p className="text-xs text-ink-muted mt-1">
+              La IA analiza las respuestas reales de prospectos en Lemlist y detecta patrones: qué temas generan interés,
+              qué objeciones aparecen, qué quitar o agregar a los mensajes. Solo aplica a secuencias de campaña (no al agente SDR).
+            </p>
+          </div>
+          <button
+            onClick={generate}
+            disabled={generating}
+            className="shrink-0 flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition"
+            style={{ background: "#251762", color: "white", opacity: generating ? 0.7 : 1 }}
+          >
+            {generating ? <IconLoader2 size={12} className="animate-spin" /> : <IconSparkles size={12} />}
+            {generating ? "Analizando…" : "Regenerar aprendizajes"}
+          </button>
+        </div>
+
+        {data.generated_at && (
+          <p className="text-[11px] text-ink-muted">
+            Última actualización: {new Date(data.generated_at).toLocaleDateString("es-CL", { day: "2-digit", month: "short", year: "numeric" })}
+            {data.total_replies_analyzed > 0 && ` · basado en ${data.total_replies_analyzed} respuestas`}
+          </p>
+        )}
+
+        {genMsg && (
+          <div className={`flex items-center gap-2 text-xs px-3 py-2 rounded-lg border ${genMsg.includes("activos") ? "text-green-700 bg-green-50 border-green-200" : "text-amber-700 bg-amber-50 border-amber-200"}`}>
+            {genMsg.includes("activos") ? <IconCheck size={12} /> : <IconAlertCircle size={12} />} {genMsg}
+          </div>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center py-12">
+          <IconLoader2 size={20} className="animate-spin text-ink-muted" />
+        </div>
+      ) : data.items.length === 0 ? (
+        <EmptyState
+          icon={<IconBrain size={40} />}
+          text="Sin aprendizajes aún. Haz clic en «Regenerar aprendizajes» para analizar las respuestas de Lemlist."
+        />
+      ) : (
+        <div className="space-y-5">
+          {/* Items activos */}
+          <div className="space-y-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+              Activos — se inyectan en el prompt ({active.length})
+            </p>
+            {active.length === 0 && (
+              <p className="text-xs text-ink-muted italic">Ningún aprendizaje activo. Activa los que quieras aplicar.</p>
+            )}
+            {active.map((item) => (
+              <div key={item.id} className="card px-4 py-3 space-y-1.5 border-l-4" style={{ borderLeftColor: "#62E0D8" }}>
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-xs font-semibold text-ink flex-1">{item.observacion}</p>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={() => toggle(item)}
+                      disabled={togglingId === item.id}
+                      title="Archivar"
+                      className="p-1 rounded text-ink-muted hover:text-amber-600 hover:bg-amber-50 transition text-[10px] font-medium"
+                    >
+                      {togglingId === item.id ? <IconLoader2 size={12} className="animate-spin" /> : "Archivar"}
+                    </button>
+                    <button
+                      onClick={() => deleteItem(item.id)}
+                      disabled={deletingId === item.id}
+                      className="p-1 rounded text-ink-muted hover:text-red-500 hover:bg-red-50 transition"
+                    >
+                      {deletingId === item.id ? <IconLoader2 size={12} className="animate-spin" /> : <IconTrash size={12} />}
+                    </button>
+                  </div>
+                </div>
+                <p className="text-xs text-ink-muted">→ {item.sugerencia}</p>
+                <p className="text-[10px] text-ink-muted">Basado en ~{item.basado_en} respuestas · {item.fecha}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Items archivados */}
+          {archived.length > 0 && (
+            <div className="space-y-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                Archivados — no se aplican ({archived.length})
+              </p>
+              {archived.map((item) => (
+                <div key={item.id} className="card px-4 py-3 space-y-1.5 opacity-50">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs text-ink flex-1">{item.observacion}</p>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() => toggle(item)}
+                        disabled={togglingId === item.id}
+                        title="Reactivar"
+                        className="p-1 rounded text-ink-muted hover:text-green-600 hover:bg-green-50 transition text-[10px] font-medium"
+                      >
+                        {togglingId === item.id ? <IconLoader2 size={12} className="animate-spin" /> : "Activar"}
+                      </button>
+                      <button
+                        onClick={() => deleteItem(item.id)}
+                        disabled={deletingId === item.id}
+                        className="p-1 rounded text-ink-muted hover:text-red-500 hover:bg-red-50 transition"
+                      >
+                        {deletingId === item.id ? <IconLoader2 size={12} className="animate-spin" /> : <IconTrash size={12} />}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-xs text-ink-muted">→ {item.sugerencia}</p>
+                  <p className="text-[10px] text-ink-muted">Basado en ~{item.basado_en} respuestas · {item.fecha}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Página principal ─────────────────────────────────────────────────────────
 
 const TAB_CONFIG = [
-  { id: "segments" as Tab, label: "Segmentos",  icon: <IconTag size={16} /> },
-  { id: "lab"      as Tab, label: "Laboratorio", icon: <IconFlask size={16} /> },
-  { id: "examples" as Tab, label: "Ejemplos",    icon: <IconStarFilled size={16} /> },
+  { id: "segments"  as Tab, label: "Segmentos",    icon: <IconTag size={16} /> },
+  { id: "lab"       as Tab, label: "Laboratorio",  icon: <IconFlask size={16} /> },
+  { id: "examples"  as Tab, label: "Ejemplos",     icon: <IconStarFilled size={16} /> },
+  { id: "learnings" as Tab, label: "Aprendizajes", icon: <IconBrain size={16} /> },
 ];
 
 export default function EntrenarModeloPage() {
@@ -2280,9 +2482,10 @@ export default function EntrenarModeloPage() {
       </div>
 
       <div>
-        {tab === "segments" && <SegmentsTab clientId={currentClient.id} />}
-        {tab === "lab"      && <LabTab      clientId={currentClient.id} />}
-        {tab === "examples" && <ExamplesTab clientId={currentClient.id} />}
+        {tab === "segments"  && <SegmentsTab         clientId={currentClient.id} />}
+        {tab === "lab"       && <LabTab               clientId={currentClient.id} />}
+        {tab === "examples"  && <ExamplesTab          clientId={currentClient.id} />}
+        {tab === "learnings" && <MarketLearningsTab   clientId={currentClient.id} />}
       </div>
     </div>
   );
