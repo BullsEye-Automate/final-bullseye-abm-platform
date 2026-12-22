@@ -136,10 +136,37 @@ export default function RadarReport({
     for (let d = mondayOf(dataset.generated); d >= mondayOf(dataset.period[0]) && out.length < 60; d = addDays(d, -7)) out.push(d);
     return out;
   }, [dataset]);
+  // Seguimientos en vivo (22-dic-2026, pedido de BullsEye): se pregunta a
+  // HubSpot cuáles de los contactos en «Hacer Seguimiento» lo tienen marcado
+  // hoy; los demás (deducidos por actividad) quedan con `inf` y no salen en
+  // Seguimientos, sin esperar a resincronizar. Si falla, queda el informe.
+  const [liveFu, setLiveFu] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    setLiveFu(null);
+    if (dataset.source === "demo" || allowedParts) return;
+    if (audience === "internal" && !clientId) return;
+    const ids = dataset.client.contacts.filter((k) => k.st === "Hacer Seguimiento" && !k.inf).map((k) => String(k.id));
+    if (!ids.length) return;
+    let alive = true;
+    fetch(audience === "internal" ? "/api/radar-abm/seguimientos" : "/api/portal/radar/seguimientos", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_id: clientId, ids }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (alive && Array.isArray(j?.marked)) setLiveFu(new Set(j.marked.map(String))); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [dataset, audience, clientId, allowedParts]);
+  const liveDataset = useMemo(() => {
+    if (!liveFu) return dataset;
+    const contacts = dataset.client.contacts.map((k) =>
+      k.st === "Hacer Seguimiento" && !k.inf && !liveFu.has(String(k.id).replace(/@\d+$/, "")) ? { ...k, inf: 1 as const } : k);
+    return { ...dataset, client: { ...dataset.client, contacts } };
+  }, [dataset, liveFu]);
   const range = dateRange(gran, dateValue);
   const filtered = useMemo(
-    () => filterDataset(dataset, { sdr, pais, ind, wl, ...(range ? { from: range.from, to: range.to } : {}) }),
-    [dataset, sdr, pais, ind, wl, range?.from, range?.to] // eslint-disable-line react-hooks/exhaustive-deps
+    () => filterDataset(liveDataset, { sdr, pais, ind, wl, ...(range ? { from: range.from, to: range.to } : {}) }),
+    [liveDataset, sdr, pais, ind, wl, range?.from, range?.to] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   function changeGran(g: DateGran) {
