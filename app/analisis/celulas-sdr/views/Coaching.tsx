@@ -40,6 +40,7 @@ export function ViewCoaching() {
   const [band, setBand] = useState<"all" | "g" | "y" | "r">("all");
   const [nCalls, setNCalls] = useState(40);
   const [busy, setBusy] = useState("");
+  const [newAgr, setNewAgr] = useState(false);
   const autoRan = useRef(false);
 
   const load = useCallback(async () => {
@@ -106,29 +107,53 @@ export function ViewCoaching() {
     try { await api({ action: "unmark", id: r.id }); await load(); } catch (x) { alert(x instanceof Error ? x.message : String(x)); }
   };
 
+  // Cambiar el estado de un acuerdo directo desde la tabla.
+  const setAgrState = async (r: Review, id: string, state: Agreement["state"]) => {
+    setBusy(r.id + id);
+    try {
+      await api({ action: "save", review: { ...r, agreements: r.agreements.map((a) => (a.id === id ? { ...a, state } : a)), feedbackGiven: r.status === "feedback" } });
+      await load();
+    } catch (x) { alert(x instanceof Error ? x.message : String(x)); await load(); }
+    finally { setBusy(""); }
+  };
+
   const toAlert = (a: ReturnType<typeof coachingAlerts>[number]): Alert => ({ lvl: a.lvl, score: 0, cat: "Coaching", sdr: a.sdr ?? undefined, text: a.text, hint: a.hint });
 
   return (
     <>
       <div className="cs-counts">
-        <div className="cs-cnt" style={{ ["--c" as any]: "var(--primary)" }}><b>{pend}</b><span>Llamadas por revisar</span></div>
-        <div className="cs-cnt" style={{ ["--c" as any]: "#EF9F27" }}><b>{noFb}</b><span>Evaluadas sin feedback</span></div>
-        <div className="cs-cnt" style={{ ["--c" as any]: "#1D9E75" }}><b>{openA}</b><span>Acuerdos en curso</span></div>
-        <div className="cs-cnt" style={{ ["--c" as any]: "#D85A30" }}><b>{late}</b><span>Acuerdos vencidos</span></div>
-        <div className="cs-cnt" style={{ ["--c" as any]: "#7F77DD" }}><b style={{ fontSize: 17 }}>{next ? `${dmy(next.date)}${next.time ? " " + next.time : ""}` : "—"}</b><span>{next ? `Próxima sesión: ${next.sdrName}` : "Sin sesiones agendadas"}</span></div>
+        {([
+          ["var(--primary)", <b key="b">{pend}</b>, "Llamadas por revisar", () => { setTab("rev"); setRevF("pend"); }],
+          ["#EF9F27", <b key="b">{noFb}</b>, "Evaluadas sin feedback", () => { setTab("rev"); setRevF("pend"); }],
+          ["#1D9E75", <b key="b">{openA}</b>, "Acuerdos en curso", () => { setTab("agr"); setAgrF("open"); }],
+          ["#D85A30", <b key="b">{late}</b>, "Acuerdos vencidos", () => { setTab("agr"); setAgrF("late"); }],
+          ["#7F77DD", <b key="b" style={{ fontSize: 17 }}>{next ? `${dmy(next.date)}${next.time ? " " + next.time : ""}` : "—"}</b>, next ? `Próxima sesión: ${next.sdrName}` : "Sin sesiones agendadas", () => setTab("ses")],
+        ] as const).map(([c, b, l, on]) => (
+          <button key={l} type="button" className="cs-cnt" style={{ ["--c" as any]: c, textAlign: "left", cursor: "pointer", border: 0, font: "inherit", color: "inherit" }} title="Ver la lista" onClick={() => { on(); document.getElementById("cs-coach-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>{b}<span>{l}</span></button>
+        ))}
       </div>
 
       {alerts.length ? (
         <div className="cs-card">
           <CardH t="Alertas de coaching" p="Acuerdos vencidos, llamadas sin revisar, feedback pendiente y SDR sin sesión quincenal" />
-          <div className="cs-att">{alerts.slice(0, 8).map((a, i) => <AlertItem key={i} a={toAlert(a)} />)}</div>
+          <div className="cs-att">{alerts.slice(0, 8).map((a, i) => (
+            <div key={i} style={{ cursor: "pointer" }} title="Ver la lista" onClick={() => {
+              const rv = a.review ? reviews.find((x) => x.id === a.review) : null;
+              if (rv) { setOpen(rv); return; }
+              const t = /acuerdo/i.test(a.text) ? "agr" : /sesi/i.test(a.text) ? "ses" : "rev";
+              setTab(t);
+              if (t === "agr") setAgrF("late");
+              document.getElementById("cs-coach-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}><AlertItem a={toAlert(a)} /></div>
+          ))}</div>
           {alerts.length > 8 ? <p className="cs-note">Y {alerts.length - 8} más.</p> : null}
         </div>
       ) : null}
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "16px 0 12px", alignItems: "center" }}>
+      <div id="cs-coach-tabs" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "16px 0 12px", alignItems: "center" }}>
         <Seg value={tab} sm={false} onChange={setTab} opts={[["rev", `Para revisar (${reviews.length})`], ["calls", "Llamadas con score"], ["agr", `Acuerdos (${agreements.length})`], ["ses", "Sesiones"], ["sdr", "Por SDR"]]} />
         {canEdit && tab === "rev" ? <button className="cs-btn" onClick={() => setOpen(newManual(M, f.sdr, leaderOf))}><Ic n="check" s={14} /> Agregar revisión sin Allo</button> : null}
+        {canEdit && tab === "agr" ? <button className="cs-btn pri" onClick={() => setNewAgr(true)}>+ Nuevo acuerdo</button> : null}
       </div>
 
       {tab === "rev" ? (
@@ -184,7 +209,7 @@ export function ViewCoaching() {
           .sort((x, y) => (x.a.due ?? "9") > (y.a.due ?? "9") ? 1 : -1);
         return (
           <div className="cs-card">
-            <CardH t="Acuerdos y próximos pasos" p="De todas las revisiones. Vencido = en curso con la fecha límite pasada. Haz clic para abrir la revisión" right={<Seg value={agrF} opts={[["open", "En curso"], ["late", "Vencidos"], ["all", "Todos"]]} onChange={setAgrF} />} />
+            <CardH t="Acuerdos y próximos pasos" p={canEdit ? "Agrega un acuerdo con «+ Nuevo acuerdo» (de una llamada revisada o de una sesión) o al evaluar una llamada. Cambia el estado aquí mismo; clic en la fila abre la revisión" : "De todas las revisiones. Vencido = en curso con la fecha límite pasada. Haz clic para abrir la revisión"} right={<Seg value={agrF} opts={[["open", "En curso"], ["late", "Vencidos"], ["all", "Todos"]]} onChange={setAgrF} />} />
             {list.length ? (
               <div className="cs-tw">
                 <table>
@@ -198,7 +223,14 @@ export function ViewCoaching() {
                           <td className="l" style={{ maxWidth: 460, whiteSpace: "normal" }}>{a.text}</td>
                           <td className="l">{a.resp}</td>
                           <td className={lt ? "cs-rt" : ""}>{dmy(a.due)}</td>
-                          <td className="l"><span className={`cs-tag ${a.state === "Cumplido" ? "g" : a.state === "No cumplido" || lt ? "r" : "y"}`}>{lt ? `Vencido hace ${daysBetween(a.due!, today)} d` : a.state}</span></td>
+                          <td className="l" onClick={(e) => canEdit && e.stopPropagation()}>
+                            {canEdit ? (
+                              <select className="cs-select" style={{ paddingRight: 26 }} value={a.state} disabled={busy === r.id + a.id} onChange={(e) => setAgrState(r, a.id, e.target.value as Agreement["state"])}>
+                                {AGREEMENT_STATES.map((x) => <option key={x}>{x}</option>)}
+                              </select>
+                            ) : null}
+                            {lt || !canEdit ? <> <span className={`cs-tag ${a.state === "Cumplido" ? "g" : a.state === "No cumplido" || lt ? "r" : "y"}`}>{lt ? `Vencido hace ${daysBetween(a.due!, today)} d` : a.state}</span></> : null}
+                          </td>
                           <td>{dmy(r.feedbackDate)}</td>
                         </tr>
                       );
@@ -206,7 +238,7 @@ export function ViewCoaching() {
                   </tbody>
                 </table>
               </div>
-            ) : <Pending>Sin acuerdos con este filtro.</Pending>}
+            ) : <Pending>{canEdit ? "Sin acuerdos con este filtro. Agrega uno con «+ Nuevo acuerdo»." : "Sin acuerdos con este filtro."}</Pending>}
           </div>
         );
       })() : null}
@@ -217,8 +249,84 @@ export function ViewCoaching() {
 
       <SheetLine sheet={data.sheet} canEdit={canEdit} reload={load} />
 
+      {newAgr ? <NewAgreement reviews={data.reviews} sdr0={f.sdr} leaderOf={leaderOf} onClose={() => setNewAgr(false)} onSaved={load} /> : null}
       {open ? <ReviewForm r={open} canEdit={canEdit} onClose={() => setOpen(null)} onSaved={async () => { await load(); }} /> : null}
     </>
+  );
+}
+
+// Acuerdo nuevo desde la pestaña Acuerdos: se cuelga de una revisión del SDR
+// o, si viene de una sesión sin llamada, de una revisión sin Allo que queda
+// con el feedback entregado hoy.
+function NewAgreement({ reviews, sdr0, leaderOf, onClose, onSaved }: { reviews: Review[]; sdr0: string; leaderOf: (s: string) => string | null; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { M } = useCells();
+  const [sdr, setSdr] = useState(sdr0 || "");
+  const [link, setLink] = useState("ses");
+  const [text, setText] = useState("");
+  const [resp, setResp] = useState<string>("SDR");
+  const [due, setDue] = useState(new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const own = reviews.filter((r) => r.sdr === sdr).sort((a, b) => ((b.callDate ?? b.markedAt) > (a.callDate ?? a.markedAt) ? 1 : -1)).slice(0, 40);
+  const inp = { className: "cs-select", style: { paddingRight: 11, width: "100%", fontWeight: 400 } as const };
+  const save = async () => {
+    setSaving(true);
+    setMsg(null);
+    try {
+      if (!sdr) throw new Error("Elige el SDR");
+      if (!text.trim()) throw new Error("Escribe el acuerdo");
+      const ag: Agreement = { id: Math.random().toString(36).slice(2, 10), text: text.trim(), resp, due: due || null, state: "En curso" };
+      let base: Review | undefined = link === "ses" ? undefined : own.find((r) => r.id === link);
+      let fb = base ? base.status === "feedback" : true;
+      if (!base) {
+        const j = await api({ action: "mark", reason: "Acuerdo de sesión de coaching", call: { callId: null, sdr, sdrName: M.SD[sdr]?.name ?? sdr, leader: leaderOf(sdr), client: null, clientName: null, callDate: null } });
+        base = j.review as Review;
+        fb = true;
+      }
+      await api({ action: "save", review: { ...base, agreements: [...base.agreements, ag], feedbackGiven: fb, feedbackDate: base.feedbackDate ?? new Date().toISOString().slice(0, 10) } });
+      await onSaved();
+      onClose();
+    } catch (e: any) {
+      setMsg(e?.message ?? String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="cs-modal" onClick={onClose}>
+      <div className="cs-mbox" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+          <h2>Nuevo acuerdo</h2>
+          <button className="cs-btn ghost" onClick={onClose}><Ic n="x" s={16} /></button>
+        </div>
+        <div className="cs-fgrid" style={{ marginTop: 12 }}>
+          <label>SDR
+            <select {...inp} value={sdr} onChange={(e) => { setSdr(e.target.value); setLink("ses"); }}>
+              <option value="">Elige…</option>
+              {M.sdrs.filter((s) => s.active !== false && !s.nodata).map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
+            </select>
+          </label>
+          <label>Viene de
+            <select {...inp} value={link} onChange={(e) => setLink(e.target.value)} disabled={!sdr}>
+              <option value="ses">Sesión de coaching (sin llamada)</option>
+              {own.map((r) => <option key={r.id} value={r.id}>Llamada {dmy(r.callDate)}{r.clientName ? ` · ${r.clientName}` : ""}{r.prospectCompany ? ` · ${r.prospectCompany}` : ""}</option>)}
+            </select>
+          </label>
+        </div>
+        <label style={{ display: "grid", gap: 5, fontSize: 12.5, color: "var(--muted)", fontWeight: 500, marginTop: 10 }}>Acuerdo
+          <textarea className="cs-select" style={{ width: "100%", minHeight: 70, padding: "8px 10px", background: "var(--surface-2)", fontWeight: 400 }} value={text} placeholder="Qué se acordó" onChange={(e) => setText(e.target.value)} />
+        </label>
+        <div className="cs-fgrid" style={{ marginTop: 10 }}>
+          <label>Responsable<select {...inp} value={resp} onChange={(e) => setResp(e.target.value)}>{RESPONSIBLES.map((x) => <option key={x}>{x}</option>)}</select></label>
+          <label>Fecha límite<input type="date" {...inp} value={due} onChange={(e) => setDue(e.target.value)} /></label>
+        </div>
+        {msg ? <p className="cs-rt" style={{ marginTop: 10 }}>{msg}</p> : null}
+        <div className="cs-mfoot">
+          <button className="cs-btn" onClick={onClose}>Cancelar</button>
+          <button className="cs-btn pri" disabled={saving} onClick={save}>{saving ? "Guardando…" : "Guardar acuerdo"}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
