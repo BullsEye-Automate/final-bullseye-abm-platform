@@ -15,7 +15,7 @@ type Panel = {
   enviadas: { id: string; destino: string; empresa: string; contacto: string; fecha: string; hora: string; at: string; by: string; via: string }[];
   puede: { aprobar: boolean; modo: boolean };
 };
-type Detalle = { item: Item; mensaje: Mensaje; sociedad: Sociedad | null; omitir: string[]; pideRut: boolean };
+type Detalle = { item: Item; mensaje: Mensaje; sociedad: Sociedad | null; omitir: string[]; nota: string; pideRut: boolean };
 
 const MODO: Record<Modo, { nombre: string; que: string }> = {
   apagado: { nombre: "Apagado", que: "No sale nada." },
@@ -35,6 +35,7 @@ export default function EnvioClientesPage() {
   const [busy, setBusy] = useState("");
   const [abierta, setAbierta] = useState<string | null>(null);
   const [det, setDet] = useState<Detalle | null>(null);
+  const [nota, setNota] = useState("");
   const [rut, setRut] = useState({ razon: "", rut: "" });
 
   const cargar = useCallback(async () => {
@@ -48,7 +49,7 @@ export default function EnvioClientesPage() {
     setAbierta(id); setDet(null); setAviso("");
     const r = await fetch(`${API}?id=${encodeURIComponent(id)}`), j = await r.json().catch(() => ({}));
     if (!r.ok) { setAviso(j.error || "No se pudo abrir"); setAbierta(null); return; }
-    setDet(j); setRut({ razon: j.sociedad?.razon ?? "", rut: j.sociedad?.rut ?? "" });
+    setDet(j); setNota(j.nota ?? ""); setRut({ razon: j.sociedad?.razon ?? "", rut: j.sociedad?.rut ?? "" });
   }, []);
 
   // La alerta por correo abre directo su reunión (?id=)
@@ -128,6 +129,10 @@ export default function EnvioClientesPage() {
                 <button className="btn btn-secondary text-xs" disabled={!!busy || !rut.razon.trim() || !rut.rut.trim()} onClick={() => void hacer("rut", { empresa: i.empresaPlanilla, ...rut }, "Guardado: queda para las próximas reuniones con esta empresa.", true)}>Guardar</button>
               </div>
             )}
+            <div className="flex flex-wrap gap-2 items-end">
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">Nota para el cliente (ej. la dirección, si es presencial)<input className="input min-w-[260px] sm:min-w-[420px]" value={nota} onChange={(e) => setNota(e.target.value)} maxLength={300} /></label>
+              <button className="btn btn-secondary text-xs" disabled={!!busy || nota.trim() === d.nota} onClick={() => void hacer("nota", { id: i.id, nota }, "Mensaje actualizado.", true)}>Guardar</button>
+            </div>
             <fieldset className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
               <legend className="text-ink-muted mb-1">Partes del informe que van en el mensaje</legend>
               {SECCIONES.map(([k, n]) => (

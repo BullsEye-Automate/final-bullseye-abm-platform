@@ -187,7 +187,7 @@ export function informeLimpio(ai: SummaryAi | null, omitir: string[] = []): { ai
 export type Revision = { falta: string[]; duda: string[] };
 export function revisar(o: {
   m: Reunion; destino: Destino; toca: NonNullable<Toca>; ai: SummaryAi | null; interno: string[];
-  sociedad: Sociedad | null; hoy: string; otras: Reunion[];
+  sociedad: Sociedad | null; nota?: string; hoy: string; otras: Reunion[];
 }): Revision {
   const { m, destino, toca } = o, falta: string[] = [], duda: string[] = [];
   const campos: [string, string | undefined][] = [["la empresa", m.empresa], ["el contacto", m.contacto], ["el cargo", m.cargo], ["el país", m.pais], ["la fecha", m.fecha], ["la hora", m.hora]];
@@ -198,6 +198,8 @@ export function revisar(o: {
   if (!m.correo && !m.telefono) duda.push("No hay correo ni teléfono del contacto");
   else if (!m.correo) duda.push("No hay correo del contacto");
   if (o.interno.length) duda.push("El informe trae un comentario interno");
+  // Robin agregaba la dirección a mano en las presenciales
+  if (/presencial/i.test(m.comentario) && !o.nota) duda.push("Es presencial: agrega la dirección");
   if (toca.dudaHora) duda.push("La planilla no tenía la hora antes: confirma si es un cambio");
   if (destino.revisarEmpresa?.patron.test(`${m.empresa} ${o.ai?.empresa ?? ""}`)) duda.push(destino.revisarEmpresa.motivo);
   const doble = o.otras.find((x) => x.id !== m.id && destinoDe(x.cliente)?.id === destino.id && compactName(x.contacto) === compactName(m.contacto)
@@ -211,12 +213,13 @@ export type Mensaje = { asunto: string; html: string; texto: string; para: strin
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const fechaHora = (c: Cuando) => [dateLabel(c.fecha, true), horaLabel(c.hora)].filter(Boolean).join(", ");
 
-export function armarMensaje(o: { m: Reunion; destino: Destino; toca: NonNullable<Toca>; ai: SummaryAi | null; sociedad: Sociedad | null; firma: string }): Mensaje {
+export function armarMensaje(o: { m: Reunion; destino: Destino; toca: NonNullable<Toca>; ai: SummaryAi | null; sociedad: Sociedad | null; nota?: string; firma: string }): Mensaje {
   const { m, destino, toca, ai } = o, movida = toca.tipo === "reagendada";
   const zona = m.pais && compactName(m.pais) !== "chile" ? ` (hora de ${m.pais})` : "";
   const asunto = destino.asunto(m, ai);
   const extra = [
     destino.pideRut && o.sociedad ? `🖥️ ${o.sociedad.razon}, RUT ${o.sociedad.rut}` : "",
+    o.nota ? `📍 ${o.nota}` : "",
     destino.muestraSdr && m.sdr ? `🙋 SDR que agendó: ${m.sdr}` : "",
   ].filter(Boolean);
   const aviso = movida ? `Esta reunión con ${empresaDe(m, ai)} se reagenda para el ${fechaHora({ fecha: m.fecha, hora: m.hora ?? "" }).replace(/^./, (c) => c.toLowerCase())}${zona}. Te dejo la información actualizada.` : "";

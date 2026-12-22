@@ -48,6 +48,7 @@ type Estado = {
   hist: Envio[];
   visto?: { contenido: string; desde: string };
   omitir?: string[];
+  nota?: string;   // ej. la dirección de una reunión presencial
   ai?: SummaryAi;
   intentosAi?: number;
   avisado?: string;
@@ -162,9 +163,9 @@ async function evaluar(): Promise<Foto> {
     }
     const { ai, interno } = informeLimpio(crudo, estado.omitir);
     const sociedad = ruts?.[compactName(m.empresa)] ?? null;
-    const rev = revisar({ m, destino, toca, ai, interno, sociedad, hoy, otras: futuras });
+    const rev = revisar({ m, destino, toca, ai, interno, sociedad, nota: estado.nota, hoy, otras: futuras });
     if (descartada) rev.duda.push("Antes decidiste no enviarla y ahora cambió la fecha");
-    const msg = armarMensaje({ m, destino, toca, ai, sociedad, firma: FIRMA });
+    const msg = armarMensaje({ m, destino, toca, ai, sociedad, nota: estado.nota, firma: FIRMA });
     const huella = createHash("sha256").update(JSON.stringify([msg, m.id, toca.tipo])).digest("hex").slice(0, 16);
     casos.push({
       m, destino, toca, estado, ai, sociedad, rev, msg,
@@ -352,7 +353,7 @@ async function caso(id: string): Promise<{ c: Caso; config: Config }> {
 }
 export async function detalle(id: string) {
   const { c } = await caso(id);
-  return { item: c.item, mensaje: c.msg, sociedad: c.sociedad, omitir: c.estado.omitir ?? [], pideRut: !!c.destino.pideRut };
+  return { item: c.item, mensaje: c.msg, sociedad: c.sociedad, omitir: c.estado.omitir ?? [], nota: c.estado.nota ?? "", pideRut: !!c.destino.pideRut };
 }
 
 export async function cambiarModo(modo: Modo, by: string): Promise<void> {
@@ -386,6 +387,10 @@ export async function descartar(id: string, by: string): Promise<void> {
 export async function omitir(id: string, secciones: string[]): Promise<void> {
   const { c } = await caso(id), validas = ["lo_que_conto", "sobre_empresa", "contexto", "sobre_contacto", "por_que_encaja"];
   await guardarEstado(id, { ...c.estado, omitir: secciones.filter((s) => validas.includes(s)) });
+}
+export async function guardarNota(id: string, nota: string): Promise<void> {
+  const { c } = await caso(id);
+  await guardarEstado(id, { ...c.estado, nota: nota.replace(/\s+/g, " ").trim().slice(0, 300) || undefined });
 }
 export async function resolverIncierto(id: string, salio: boolean, by: string): Promise<void> {
   const { c } = await caso(id), i = c.estado.incierto;

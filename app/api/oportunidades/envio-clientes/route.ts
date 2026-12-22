@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { currentUserEmail } from "@/lib/academiaSdr/server/client";
 import { esDuena, puedeAprobar, puedeVer } from "@/lib/envioClientes/access";
 import {
-  cambiarModo, cambiarRemitente, descartar, detalle, enviarUna, guardarRut, informeUna, MODOS, omitir, panel, probarUna, resolverIncierto, type Modo,
+  cambiarModo, cambiarRemitente, descartar, detalle, enviarUna, guardarNota, guardarRut, informeUna, MODOS, omitir, panel, probarUna, resolverIncierto, type Modo,
 } from "@/lib/envioClientes/server";
 
 export const runtime = "nodejs";
@@ -53,6 +53,7 @@ export async function POST(req: NextRequest) {
       case "probar": await probarUna(id); break;
       case "descartar": await descartar(id, email); break;
       case "omitir": await omitir(id, Array.isArray(b.secciones) ? b.secciones.map(String) : []); break;
+      case "nota": await guardarNota(id, String(b.nota ?? "")); break;
       case "informe": await informeUna(id); break;
       case "resolver": await resolverIncierto(id, b.salio === true, email); break;
       default: return fail("Acción inválida", 400);

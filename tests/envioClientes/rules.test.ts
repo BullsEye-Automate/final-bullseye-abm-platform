@@ -85,6 +85,10 @@ describe("revisión", () => {
     expect(ver(m({ Correo: "", Teléfono: "" })).duda).toHaveLength(1);
     expect(ver(m({ Cliente: "Nisum", Empresa: "Caja Uno" })).duda).toHaveLength(1);
     expect(ver(m({ Cliente: "Nisum Perú", Empresa: "Caja Uno" })).duda).toHaveLength(0);
+    const p = m({ "Comentario de la reunión": "Reunión PRESENCIAL" });
+    expect(ver(p).duda).toEqual(["Es presencial: agrega la dirección"]);
+    expect(ver(p, { nota: "Calle Uno 100" }).duda).toEqual([]);
+    expect(armar(p, { nota: "Calle <Uno> 100" }).html).toContain("📍 Calle &lt;Uno&gt; 100");
     const otra = m({ "ID Reunión": "id-2", "Fecha de la reunión": "15/01/2027" });
     expect(ver(m(), { otras: [m(), otra] }).duda[0]).toMatch(/mismo contacto/);
   });
