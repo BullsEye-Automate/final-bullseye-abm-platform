@@ -1,5 +1,6 @@
 import { callClaude, CLAUDE_MODEL } from "@/lib/claude";
 import type Anthropic from "@anthropic-ai/sdk";
+import { getLearningsPromptBlock } from "@/lib/marketLearnings";
 
 const HAIKU_MODEL = "claude-haiku-4-5-20251001";
 
@@ -118,7 +119,8 @@ const MAX_SOURCES_CHARS = 6000; // evitar prompts gigantes con PDFs largos
 function buildSystemPrompt(
   styleGuide?: StyleGuide,
   fewShot?: FewShotExample[],
-  segmentCtx?: SegmentContext
+  segmentCtx?: SegmentContext,
+  marketLearningsBlock?: string | null
 ): string {
   const parts: string[] = [BASE_SYSTEM_PROMPT];
 
@@ -167,6 +169,11 @@ function buildSystemPrompt(
     if (effectiveStyle.rules)       parts.push(`Reglas de escritura (OBLIGATORIAS, sin excepciones):\n${effectiveStyle.rules}`);
     if (effectiveStyle.avoid)       parts.push(`NUNCA escribas (regla absoluta, sin excepciones):\n${effectiveStyle.avoid}`);
     parts.push(`PUNTUACIÓN OBLIGATORIA: toda pregunta DEBE llevar signo de apertura (¿) Y cierre (?). Ejemplo: "¿Te interesa agendar una llamada?". Nunca omitas el signo de apertura.`);
+  }
+
+  // Aprendizajes del mercado: solo en modo sequence (campañas Lemlist)
+  if (marketLearningsBlock) {
+    parts.push(`\n${marketLearningsBlock}`);
   }
 
   // Prioriza ejemplos del segmento; si no hay, usa los globales
@@ -304,7 +311,12 @@ export async function generateContactMessages(
   // Determinar si se necesita generar una secuencia completa
   const needsSequence = emailCount > 1 || linkedinMsgCount > 1 || includeConnectMsg;
 
-  const systemPrompt = buildSystemPrompt(styleGuide, fewShotExamples, segmentContext);
+  // Los aprendizajes del mercado solo aplican en modo sequence (campañas Lemlist, no agente SDR)
+  const marketLearningsBlock = (mode === "sequence" && clientId)
+    ? await getLearningsPromptBlock(clientId).catch(() => null)
+    : null;
+
+  const systemPrompt = buildSystemPrompt(styleGuide, fewShotExamples, segmentContext, marketLearningsBlock);
 
   // Si el trigger indica que no hay señales verificables, ignorar el deepResearch
   // para que el modelo genere un correo normal basado en ICP en lugar de bloquearse
