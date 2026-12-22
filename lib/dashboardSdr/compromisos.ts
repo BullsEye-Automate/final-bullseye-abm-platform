@@ -282,6 +282,9 @@ const chileMin = (time: string | null, country: string | null, day: string): num
   return m === null ? 1e6 : tz ? m + zoneMin(day, "America/Santiago") - zoneMin(day, tz) : m;
 };
 
+// Reuniones que aún no empiezan (nowMin = minutos del día en Chile). Sin hora: se quedan.
+export const notStarted = (m: DayMeeting, today: string, nowMin: number) => chileMin(m.time, m.country, today) >= nowMin;
+
 // «Llamar a Ana» no agrega nada a «Llamar»; «Llamar para confirmar el correo» sí
 const plainCall = (a: string) => /^([a-z]+ )?(volver a |volvera a |re)?llamar(le)?( a [a-z]+( [a-z]+){0,3})?$/.test(norm(a)) && !/ para | por | con | cuando | si /.test(norm(a));
 

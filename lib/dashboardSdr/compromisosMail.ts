@@ -13,7 +13,7 @@ import { getSheetRows } from "@/lib/googleSheets";
 import { isPilotClient } from "@/lib/reconfirmacion/rules";
 import { personKey } from "./prevMeetings";
 import {
-  mailHtml, mailSubject, meetingsToConfirm, nameKey, pendingBySdr, phoneKey, worthSending,
+  mailHtml, mailSubject, meetingsToConfirm, nameKey, notStarted, pendingBySdr, phoneKey, worthSending,
   type CommitCall, type Commitment, type DayMeeting, type HsActivity, type SdrPending,
 } from "./compromisos";
 
@@ -26,7 +26,8 @@ import {
 // envía nada —, "activo" = un correo a cada SDR activo en la Maestra.
 // La prueba (POST test) va siempre y solo a TEST_RECIPIENT.
 
-export const SEND_HOUR = 8;            // 8:00 de Chile, antes de los primeros compromisos (9:00)
+export const SEND_MIN = 8 * 60 + 30;   // 8:30 de Chile (pedido de Ingri)
+export const RETRY_MIN = 60;           // y hasta una hora después si algo falló
 const LOOKBACK_DAYS = 30;
 const HS = "https://api.hubapi.com";
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://portal.bullseye-abm.com";
@@ -230,7 +231,9 @@ async function readToConfirm(today: string): Promise<Map<string, DayMeeting[]>> 
     for (const r of (data ?? []) as { sheet_row_key: string; reconfirmada_para: string | null }[]) moved.set(r.sheet_row_key, r.reconfirmada_para);
   }
   const out = new Map<string, DayMeeting[]>();
+  const [h, min] = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()).split(":").map(Number);
   for (const m of meetingsToConfirm(rows, today, moved)) {
+    if (!notStarted(m, today, h * 60 + min)) continue; // ya empezó: no hay nada que confirmar
     const email = resolveSdr(people, m.sdr).person?.email;
     if (email) out.set(email, [...(out.get(email) ?? []), m]);
   }
@@ -268,42 +271,74 @@ export async function sendTest(sdrKey: string): Promise<{ to: string; subject: s
 }
 
 // ---------- envío de la mañana ----------
+export type PlanRow = { name: string; email: string; meetings: number; today: number; late: number; undated: number; subject: string; send: boolean; why?: string };
 export type DailyResult = { skipped?: string; sent: string[]; errors: { to: string; error: string }[]; warnings: string[] };
-export async function sendDaily(): Promise<DailyResult> {
+type SentLog = { done: boolean; to: string[] };
+const readLog = async (day: string) => (await cacheGet<SentLog>(sentKey(day))) ?? { done: false, to: [] };
+
+// A quién le tocaría hoy y con qué: la misma lista para revisar y para enviar.
+async function planDay(snap: Snapshot, sent: string[]): Promise<{ rows: PlanRow[]; content: Map<string, SdrPending> }> {
+  const today = snap.today;
+  // Sin la Maestra no se sabe quién está activo ni en qué célula: falla y no se envía
+  const [people, meetings, master] = await Promise.all([readMasterPeople(), readToConfirm(today), readMaster(process.env.GOOGLE_SHEETS_MEETINGS_ID ?? "", [])]);
+  // Solo SDR: activos, con correo y en una célula. La planilla y Allo también traen
+  // reuniones y llamadas de quienes no son SDR (ventas, webinar, KAM).
+  const inCell = new Set(master.cells.flatMap((c) => [c.leader, ...c.members]).map(resolveSdrKey));
+  let prev = addDays(today, -1);
+  while (!isBusinessDay(prev)) prev = addDays(prev, -1);
+  const byMail = new Map(snap.sdrs.filter((g) => g.email).map((g) => [g.email!, g]));
+  const rows: PlanRow[] = [], content = new Map<string, SdrPending>();
+  for (const p of people) {
+    const key = resolveSdrKey(p.name);
+    if (!p.active || !p.email || isExcludedSdr(key) || content.has(p.email)) continue;
+    const g: SdrPending = { ...(byMail.get(p.email) ?? empty(p.name, p.email)), sdr: p.name, meetings: meetings.get(p.email) ?? [] };
+    const why = !inCell.has(key) ? "No está en una célula" : sent.includes(p.email) ? "Ya se le envió hoy" : !worthSending(g, prev) ? "Sin nada nuevo hoy" : undefined;
+    if (!inCell.has(key) && !worthSending(g, prev)) continue; // ni SDR ni datos: no se lista
+    content.set(p.email, g);
+    rows.push({ name: p.name, email: p.email, meetings: g.meetings!.length, today: g.today.length, late: g.late.length, undated: g.undated.length, subject: mailSubject(g), send: !why, why });
+  }
+  return { rows: rows.sort((a, b) => Number(b.send) - Number(a.send) || a.name.localeCompare(b.name)), content };
+}
+
+export async function previewDay(): Promise<{ at: string; warnings: string[]; rows: PlanRow[] }> {
+  const snap = await getSnapshot();
+  return { at: snap.at, warnings: snap.warnings, rows: (await planDay(snap, (await readLog(snap.today)).to)).rows };
+}
+
+// manual = Ingri lo pide desde Mi día (el día de la activación, pasadas las 8:30)
+export async function sendDaily(manual = false): Promise<DailyResult> {
   const today = chileToday();
   const none = (skipped: string): DailyResult => ({ skipped, sent: [], errors: [], warnings: [] });
   if (!isBusinessDay(today)) return none("No es día hábil");
   if ((await getMailMode()).mode !== "activo") {
-    await getSnapshot(); // solo deja listo Mi día para la mañana; no envía nada
+    if (!manual) await getSnapshot(); // solo deja listo Mi día para la mañana; no envía nada
     return none("El envío está apagado");
   }
-  const log = (await cacheGet<{ done: boolean; to: string[] }>(sentKey(today))) ?? { done: false, to: [] };
-  if (log.done) return none("Los correos de hoy ya se enviaron");
+  if ((await readLog(today)).done) return none("Los correos de hoy ya se enviaron");
 
-  const people = await readMasterPeople(); // sin la Maestra no se sabe quién está activo: no se envía
-  const active = new Map(people.filter((p) => p.active && p.email && !isExcludedSdr(resolveSdrKey(p.name))).map((p) => [p.email!, p.name]));
-  let prev = addDays(today, -1);
-  while (!isBusinessDay(prev)) prev = addDays(prev, -1);
-
-  const [snap, meetings, master] = await Promise.all([buildSnapshot(today), readToConfirm(today), readMaster(process.env.GOOGLE_SHEETS_MEETINGS_ID ?? "", [])]);
-  const res: DailyResult = { sent: [], errors: [], warnings: snap.warnings };
-  // Solo con reuniones (sin compromisos), el correo va a quienes están en una célula:
-  // la planilla también trae reuniones de quienes no son SDR (ventas, webinar)
-  const inCell = new Set(master.cells.flatMap((c) => [c.leader, ...c.members]).map(resolveSdrKey));
-  const byMail = new Map(snap.sdrs.filter((g) => g.email).map((g) => [g.email!, g]));
-  for (const [email, name] of active) if (!byMail.has(email) && meetings.has(email) && inCell.has(resolveSdrKey(name))) byMail.set(email, empty(name, email));
-  for (const base of byMail.values()) {
-    const g: SdrPending = { ...base, meetings: meetings.get(base.email!) ?? [] };
-    if (!g.email || !active.has(g.email) || log.to.includes(g.email) || !worthSending(g, prev)) continue;
-    const m = renderMail(snap, { ...g, sdr: active.get(g.email)! }, false);
-    try {
-      await sendMail({ from: from(), fromName: FROM_NAME, to: [g.email], subject: m.subject, html: m.html });
-      log.to.push(g.email); res.sent.push(g.email);
-      await cacheSet(sentKey(today), log, 14); // tras cada envío: un reintento no repite correos
-    } catch (e) {
-      res.errors.push({ to: g.email, error: (e as Error).message });
+  // Una corrida a la vez: dos clics, o un clic y el cron, no duplican correos
+  const db = supabaseAdmin(), lock = `compromisos_sdr_envio:${today}`;
+  await db.from("allo_response_cache").delete().eq("cache_key", lock).lt("expires_at", new Date().toISOString());
+  const { error: busy } = await db.from("allo_response_cache").insert({ cache_key: lock, response: {}, expires_at: new Date(Date.now() + 6 * 60_000).toISOString() });
+  if (busy) return none(busy.code === "23505" ? "Ya hay un envío en curso" : `No se pudo iniciar: ${busy.message}`);
+  try {
+    const snap = await getSnapshot(!manual); // manual: los mismos datos que se revisaron
+    const log = await readLog(today);
+    const { rows, content } = await planDay(snap, log.to);
+    const res: DailyResult = { sent: [], errors: [], warnings: snap.warnings };
+    for (const r of rows.filter((x) => x.send)) {
+      const m = renderMail(snap, content.get(r.email)!, false);
+      try {
+        await sendMail({ from: from(), fromName: FROM_NAME, to: [r.email], subject: m.subject, html: m.html });
+        log.to.push(r.email); res.sent.push(r.email);
+        await cacheSet(sentKey(today), log, 14); // tras cada envío: un reintento no repite correos
+      } catch (e) {
+        res.errors.push({ to: r.email, error: (e as Error).message });
+      }
     }
+    if (!res.errors.length) await cacheSet(sentKey(today), { ...log, done: true }, 14);
+    return res;
+  } finally {
+    await db.from("allo_response_cache").delete().eq("cache_key", lock);
   }
-  if (!res.errors.length) await cacheSet(sentKey(today), { ...log, done: true }, 14);
-  return res;
 }

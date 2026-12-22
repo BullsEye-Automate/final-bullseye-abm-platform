@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractCommitments, kindOf, mailBody, mailHtml, mailSubject, meetingsToConfirm, nameKey, parseWhen, pendingBySdr, phoneKey, worthSending, type CommitCall, type HsActivity } from "@/lib/dashboardSdr/compromisos";
+import { extractCommitments, kindOf, mailBody, mailHtml, mailSubject, meetingsToConfirm, nameKey, notStarted, parseWhen, pendingBySdr, phoneKey, worthSending, type CommitCall, type HsActivity } from "@/lib/dashboardSdr/compromisos";
 
 // Textos con el formato real de Allo; personas y empresas inventadas.
 const steps = (...items: [string, string, string, string][]) => `# Llamada\n\n## Resultado de la llamada\nCallback acordado.\n\n## Próximos pasos\n${items.map(([a, r, f, c]) => `- **ACCIÓN:** ${a}\n- **RESPONSABLE:** ${r}\n- **FECHA / HORA:** ${f}\n- **CANAL:** ${c}`).join("\n")}\n\n## Score del desempeño del SDR\nPUNTAJE TOTAL: 80/100`;
@@ -145,5 +145,10 @@ describe("reuniones de hoy por confirmar", () => {
     expect(html).toContain("Enviar la propuesta");
     expect(html).not.toContain("Tres Nada");
     expect(html).toContain("compromiso quedó sin fecha exacta");
+  });
+  it("una reunión que ya empezó no se pide confirmar", () => {
+    const [cl, pe, sin] = [row(), row({ "País": "Perú" }), row({ Hora: "" })].map((r) => meetingsToConfirm([r], TODAY)[0]);
+    const at = 12 * 60; // mediodía en Chile: las 11:00 de Perú son las 13:00
+    expect([notStarted(cl, TODAY, at), notStarted(pe, TODAY, at), notStarted(sin, TODAY, at)]).toEqual([false, true, true]);
   });
 });
