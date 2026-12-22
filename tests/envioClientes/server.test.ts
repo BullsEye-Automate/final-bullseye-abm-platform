@@ -6,7 +6,7 @@ process.env.GOOGLE_SHEETS_MEETINGS_ID = "planilla-de-prueba";
 type Fila = Record<string, string>;
 const db: Record<string, Map<string, any>> = { allo_response_cache: new Map(), sdr_cells_config: new Map(), clients: new Map() };
 let hoja: Fila[] = [], enviados: { to: string[]; cc?: string[]; subject: string; html: string }[] = [], falla: Error | null = null;
-let generados = 0, conInforme = true;
+let generados = 0, conInforme = true, parcial = "";
 
 function tabla(nombre: string) {
   const t = db[nombre], pk = nombre === "allo_response_cache" ? "cache_key" : "id";
@@ -27,7 +27,7 @@ vi.mock("@/lib/supabase", () => ({ supabaseAdmin: () => ({ from: tabla }) }));
 vi.mock("@/lib/googleSheets", () => ({ getSheetRows: async () => structuredClone(hoja), getSheetFormulasByKey: async () => new Map(hoja.map((f) => [f["ID Reunión"], f.Teléfono])) }));
 vi.mock("@/lib/mailer", () => ({ sendMail: async (m: any) => { if (falla && !(m.to.length === 1 && m.to[0] === "ihincapie@bullseye-abm.com")) throw falla; enviados.push(m); return { id: "x" }; } }));
 vi.mock("@/lib/celulasSdr/server/alertsMail", () => ({ TEST_RECIPIENT: "ihincapie@bullseye-abm.com" }));
-vi.mock("@/lib/formularioReunion/reportStore", () => ({ findMeetingReport: async (_k: string[], contacto: string, empresa: string) => (conInforme ? { match: "contacto", report: { contacto, empresa, informe: informe(empresa) } } : null) }));
+vi.mock("@/lib/formularioReunion/reportStore", () => ({ findMeetingReport: async (_k: string[], contacto: string, empresa: string) => (conInforme ? { match: "contacto", report: { contacto, empresa, informe: informe(empresa) } } : null), findPartialReport: async (_k: string[], contacto: string) => (parcial === contacto ? { informe: { ...informe("X"), sobre_empresa: { texto: "", fuentes: [] } } } : null) }));
 vi.mock("@/lib/formularioReunion/summary", () => ({ generateMeetingSummary: async (i: { empresa: string }) => (generados++, informe(i.empresa)) }));
 const s = await import("@/lib/envioClientes/server");
 
@@ -45,7 +45,7 @@ async function pasar(a: string, b: string) { reloj(a); await s.correr(); reloj(b
 beforeEach(async () => {
   vi.useFakeTimers(); reloj("09:00");
   for (const t of Object.values(db)) t.clear();
-  hoja = [fila("vieja")]; enviados = []; falla = null; generados = 0; conInforme = true;
+  hoja = [fila("vieja")]; enviados = []; falla = null; generados = 0; conInforme = true; parcial = "";
 });
 afterEach(() => { vi.useRealTimers(); });
 const encender = async (modo: "prueba" | "aprobacion" | "automatico") => { await s.cambiarRemitente("alertas", INGRI); await s.cambiarModo(modo, INGRI); };
@@ -160,6 +160,15 @@ describe("envío de reuniones a clientes", () => {
     hoja.push(fila("a")); await pasar("10:00", "10:10");
     expect([generados, aClientes().length]).toEqual([1, 0]);
     reloj("10:20"); await s.correr(); expect([generados, aClientes().length]).toEqual([1, 1]);
+  });
+  it("encuentra el informe aunque el cliente se llame distinto en la app o no traiga datos web", async () => {
+    const c = new Map([["srsoluciones", ["id-sr"]], ["nisum", ["id-nisum"]], ["noventiq", ["id-nov"]]]);
+    expect(s.clavesInforme(c, "SR Soluciones Digitales")).toEqual(["id-sr", "srsolucionesdigitales"]);
+    expect(s.clavesInforme(c, "Nisum Perú ")).toEqual(["id-nisum", "nisumperu"]);
+    expect(s.clavesInforme(c, "Noventiq")).toEqual(["id-nov", "noventiq"]);
+    await encender("automatico"); conInforme = false; parcial = "Persona a";
+    hoja.push(fila("a")); await pasar("10:00", "10:10");
+    expect([generados, aClientes().length]).toEqual([0, 1]);
   });
   it("fuera de horario, feriado y fin de semana no corre", async () => {
     await encender("automatico"); hoja.push(fila("a"));

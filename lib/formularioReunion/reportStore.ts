@@ -38,9 +38,17 @@ function companyKey(clientKey: string, empresa: string): string | null {
   return clientKey && e ? `${PREFIX}${clientKey}:e:${e}` : null;
 }
 
+// Sin datos web de la empresa el informe no le sirve a Peitho, pero sí es el
+// mensaje que se le manda al cliente (lib/envioClientes): va en su propia clave.
+function partialKey(clientKey: string, contacto: string): string | null {
+  const c = compactName(contacto);
+  return clientKey && c ? `${PREFIX}${clientKey}:p:${c}` : null;
+}
+
 export async function saveMeetingReport(clientKey: string, r: StoredReport): Promise<void> {
-  const keys = [contactKey(clientKey, r.contacto), companyKey(clientKey, r.empresa)].filter((k): k is string => !!k);
-  if (!keys.length || !r.informe.sobre_empresa.texto) return;
+  const all = r.informe.sobre_empresa.texto ? [contactKey(clientKey, r.contacto), companyKey(clientKey, r.empresa)] : [partialKey(clientKey, r.contacto)];
+  const keys = all.filter((k): k is string => !!k);
+  if (!keys.length) return;
   const expires_at = new Date(Date.now() + TTL_MS).toISOString();
   try {
     const { error } = await supabaseAdmin()
@@ -78,6 +86,15 @@ export async function findMeetingReport(
   for (const k of clientKeys) {
     const r = await read(companyKey(k, empresa));
     if (r) return { report: r, match: "empresa" };
+  }
+  return null;
+}
+
+// Informe sin datos web de la empresa (solo para el envío a clientes)
+export async function findPartialReport(clientKeys: string[], contacto: string): Promise<StoredReport | null> {
+  for (const k of clientKeys) {
+    const r = await read(partialKey(k, contacto));
+    if (r) return r;
   }
   return null;
 }
