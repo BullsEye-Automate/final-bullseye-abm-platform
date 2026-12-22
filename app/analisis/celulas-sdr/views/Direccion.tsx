@@ -280,8 +280,8 @@ export function ViewRank() {
 }
 
 // ─── Distribución por cuenta en el Ranking ──────────────────────────────────
-// Pedido de las líderes (reunión Líderes SDR 18-dic-2026: "SDR enfocados en
-// Simplex: 70% Simplex y 30% otra cuenta"): para cada SDR del ranking, cómo
+// Pedido de las líderes de célula (dic-2026). Regla general, para cualquier
+// SDR y cualquier combinación de cuentas: para cada SDR del ranking, cómo
 // reparte sus llamadas entre cuentas frente a lo acordado (Ficha individual)
 // o, sin acuerdo, al % de su meta. Rojo = desvío de 10 puntos o más.
 const MIX_PALETTE = ["#3D2878", "#14A39A", "#F08A3E", "#E0457B", "#2F80ED", "#7F77DD", "#1F9D74", "#B45309", "#0E7490", "#B83280"];

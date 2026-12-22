@@ -156,9 +156,9 @@ export type CellsConfig = {
   goalBase: "mes" | "fecha";
   oppValues: string[];    // valores normalizados de Propuesta/Oportunidad que cuentan como oportunidad
   clientWeights: Record<string, number>; // Client.id → peso (%) — vacío = proporcional a la meta
-  // Distribución de la gestión acordada por SDR (Sdr.key → Client.id → %),
-  // ej. "SDR enfocados en Simplex: 70% Simplex y 30% otra cuenta" (Líderes
-  // SDR, 18-dic-2026). Vacío = se compara contra la proporción de su meta.
+  // Distribución de la gestión acordada por SDR (Sdr.key → Client.id → %,
+  // suma 100), regla general para cualquier SDR y combinación de cuentas.
+  // Vacío = se compara contra la proporción de su meta.
   sdrMix: Record<string, Record<string, number>>;
 };
 
