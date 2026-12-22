@@ -44,6 +44,8 @@ export interface MeetingListItem {
   // "quién de este cliente tomó la reunión" — es más confiable porque viene
   // de un roster mantenido a mano, no de una columna de texto libre del excel.
   client_executive_id: string | null;
+  // 22-12-2026: otros ejecutivos que también tomaron la reunión (no cuentan en el Panel).
+  extra_executive_ids?: string[];
   client_executive_name: string | null;
   // Solo vienen pobladas en scope=upcoming (mini-dashboard de "Reuniones
   // futuras") — el backend las omite en scope=past, quedan undefined ahí.
@@ -311,6 +313,8 @@ export interface KnowledgeBaseDocument {
 export interface ClientExecutive {
   id: string;
   name: string;
+  // 22-12-2026: a este correo le llega el análisis de sus reuniones.
+  email?: string | null;
 }
 
 // Fase E — sesión de Peitho del usuario logueado (distinto del rol de

@@ -14,6 +14,7 @@ import { processRecallDone } from './webhooks';
 import { requireAuth, requireAdmin } from '../authMiddleware';
 import { getSupabaseAdminClient } from '../supabaseAdmin';
 import { resolveClientGroupIds, extractText } from '../knowledgeBase';
+import { ejecutivosExtraDeReunion, guardarEjecutivosExtra } from '../meetingExecutives';
 
 const VIDEO_BUCKET = 'meeting-videos';
 // El link firmado es de un solo uso mental — se pide cada vez que el
@@ -368,6 +369,13 @@ meetingsRouter.get('/meetings/:id', requireAuth, async (req, res) => {
         return;
       }
     }
+
+    // Ejecutivos adicionales (22-12-2026, ver meetingExecutives.ts). Si falla,
+    // el detalle se muestra igual, solo sin los adicionales.
+    meeting.extra_executive_ids = await ejecutivosExtraDeReunion(meeting.id).catch((err) => {
+      console.error(`[meetings] no se pudieron leer los ejecutivos adicionales de ${meeting.id}`, err);
+      return [];
+    });
 
     res.json(meeting);
   } catch (error) {
@@ -724,15 +732,27 @@ meetingsRouter.put('/meetings/:id/contact-info', requireAuth, requireAdmin, asyn
 // — ver matchClientExecutiveName en metasSheet.ts).
 meetingsRouter.put('/meetings/:id/executive', requireAuth, async (req, res) => {
   const { id } = req.params;
-  const { client_executive_id: clientExecutiveId } = req.body ?? {};
+  const body = req.body ?? {};
+  const { client_executive_id: clientExecutiveId, extra_executive_ids: extraIds } = body;
+  // 22-12-2026: el body puede traer solo extra_executive_ids (los ejecutivos
+  // adicionales, ver meetingExecutives.ts) sin tocar al principal.
+  const cambiaPrincipal = Object.prototype.hasOwnProperty.call(body, 'client_executive_id');
 
-  if (clientExecutiveId !== null && typeof clientExecutiveId !== 'string') {
+  if (cambiaPrincipal && clientExecutiveId !== null && typeof clientExecutiveId !== 'string') {
     res.status(400).json({ error: 'client_executive_id debe ser un string (uuid) o null' });
+    return;
+  }
+  if (extraIds !== undefined && (!Array.isArray(extraIds) || extraIds.some((x: unknown) => typeof x !== 'string'))) {
+    res.status(400).json({ error: 'extra_executive_ids debe ser una lista de ids' });
+    return;
+  }
+  if (!cambiaPrincipal && extraIds === undefined) {
+    res.status(400).json({ error: 'Falta client_executive_id o extra_executive_ids' });
     return;
   }
 
   try {
-    const { rows } = await pool.query(`select client_id from meetings where id = $1`, [id]);
+    const { rows } = await pool.query(`select client_id, client_executive_id from meetings where id = $1`, [id]);
     const meeting = rows[0];
     if (!meeting) {
       res.status(404).json({ error: 'Reunión no encontrada' });
@@ -748,7 +768,7 @@ meetingsRouter.put('/meetings/:id/executive', requireAuth, async (req, res) => {
       }
     }
 
-    if (clientExecutiveId) {
+    if (cambiaPrincipal && clientExecutiveId) {
       // Grupo de external_id (mismo criterio que la base de conocimiento) —
       // el roster que ve el usuario en el selector incluye ejecutivos
       // cargados bajo cualquier variante regional del mismo cliente (ver
@@ -765,10 +785,30 @@ meetingsRouter.put('/meetings/:id/executive', requireAuth, async (req, res) => {
       }
     }
 
-    await pool.query(`update meetings set client_executive_id = $1, updated_at = now() where id = $2`, [
-      clientExecutiveId,
-      id,
-    ]);
+    const principal: string | null = cambiaPrincipal ? clientExecutiveId : meeting.client_executive_id;
+
+    if (Array.isArray(extraIds) && extraIds.length) {
+      const groupIds = await resolveClientGroupIds(meeting.client_id);
+      const { rows: validos } = await pool.query(
+        `select id from client_executives where id = any($1) and client_id = any($2)`,
+        [extraIds, groupIds]
+      );
+      if (validos.length !== new Set(extraIds).size) {
+        res.status(400).json({ error: 'Algún ejecutivo indicado no existe para este cliente' });
+        return;
+      }
+    }
+
+    if (cambiaPrincipal) {
+      await pool.query(`update meetings set client_executive_id = $1, updated_at = now() where id = $2`, [
+        clientExecutiveId,
+        id,
+      ]);
+    }
+    // Los adicionales se reemplazan si vinieron; si no, solo se saca al nuevo
+    // principal de la lista para que no quede repetido.
+    const actuales = await ejecutivosExtraDeReunion(id);
+    await guardarEjecutivosExtra(id, Array.isArray(extraIds) ? extraIds : actuales, principal);
     res.json({ status: 'ok' });
   } catch (error) {
     console.error('Error corrigiendo el ejecutivo de la reunión', error);

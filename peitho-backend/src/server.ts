@@ -8,6 +8,7 @@ import { renewExpiringCalendarWatches, catchUpAllActiveChannels } from './calend
 import { sendDailyMeetingAlerts } from './dailyAlerts';
 import { syncClientesDesdeMaestra } from './clientesMaestra';
 import { runAutoResearch } from './autoResearch';
+import { runAnalisisCorreo } from './analisisCorreo';
 
 const port = process.env.PORT ? Number(process.env.PORT) : 3001;
 
@@ -178,6 +179,9 @@ everyGuarded('reintento de análisis pegados', retryStuckAnalyses, RECALL_RETRY_
 // del research (PEITHO_RESEARCH_EMAIL_MODE) — ver autoResearch.ts.
 const AUTO_RESEARCH_POLL_MS = 10 * 60_000;
 everyGuarded('research automático', runAutoResearch, AUTO_RESEARCH_POLL_MS);
+
+// Análisis por correo al ejecutivo que tomó la reunión — ver analisisCorreo.ts.
+everyGuarded('análisis por correo', runAnalisisCorreo, AUTO_RESEARCH_POLL_MS);
 
 // Borra videos de reuniones con más de 30 días (ver videoRetention.ts) —
 // una vez al día alcanza sobra, no hace falta más seguido que eso.
