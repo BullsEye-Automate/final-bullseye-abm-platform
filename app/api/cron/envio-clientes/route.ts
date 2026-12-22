@@ -7,7 +7,7 @@ export const maxDuration = 300;
 
 // Envío de reuniones agendadas a los clientes (lib/envioClientes/server.ts).
 // Vercel Cron cada 10 min; corre solo en días hábiles de 8:00 a 20:00 de Chile y
-// no envía nada mientras el modo esté «apagado» (por defecto).
+// no envía nada a clientes en modo «apagado» ni «prueba» (así parte).
 export async function GET(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret || (req.headers.get("authorization") ?? "") !== `Bearer ${cronSecret}`) {

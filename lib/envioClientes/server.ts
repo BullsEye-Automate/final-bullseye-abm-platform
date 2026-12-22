@@ -10,7 +10,7 @@ import { findMeetingReport } from "@/lib/formularioReunion/reportStore";
 import { generateMeetingSummary, type SummaryAi } from "@/lib/formularioReunion/summary";
 import { enviarConGmail, gmailConectado, NoSalio } from "./gmail";
 import {
-  armarMensaje, destinoDe, leerFila, mismoContenido, queToca, revisar, rutValido,
+  armarMensaje, destinoDe, leerFila, ROBIN, mismoContenido, queToca, revisar, rutValido,
   type Cuando, type Destino, type Mensaje, type Reunion, type Revision, type Sociedad, type Toca,
 } from "./rules";
 import { neutralizar, type Quitado } from "./tono";
@@ -21,8 +21,9 @@ import { neutralizar, type Quitado } from "./tono";
 // sdr_cells_config; lo enviado y los candados en allo_response_cache.
 //
 // Modos (los cambia solo Ingri desde el panel):
-//   apagado     por defecto: no sale nada.
-//   prueba      todo le llega solo a Ingri, con los destinatarios reales arriba.
+//   apagado     no sale nada.
+//   prueba      todo le llega a Ingri con copia a Robin, con los destinatarios
+//               reales solo como texto. Parte así al publicarse (Ingri, 22-dic-2026).
 //   aprobacion  cada correo espera el botón «Enviar» de Ingri.
 //   automatico  lo completo sale solo; lo que tiene dudas espera su aprobación.
 // Al pasar a un modo que envía se guarda una foto de la planilla: lo que ya
@@ -184,7 +185,11 @@ async function evaluar(): Promise<Foto> {
 // ---------- salida ----------
 const alertas = () => process.env.CELULAS_ALERTS_FROM || "onboarding@resend.dev";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// Única salida hacia clientes. Vuelve a leer el modo justo antes: en prueba o
+// apagado no pasa nada, aunque el modo haya cambiado a mitad de una corrida.
 async function despachar(remitente: Remitente, msg: Mensaje): Promise<{ id: string }> {
+  const { modo } = await leerModo().catch((e) => { throw new NoSalio((e as Error).message); });
+  if (!enVivo(modo)) throw new NoSalio("El envío a clientes no está encendido");
   if (!msg.para.length) throw new NoSalio("Este cliente no tiene destinatarios de correo");
   if (remitente === "gmail") return enviarConGmail({ de: TEST_RECIPIENT, nombre: FIRMA, para: msg.para, copia: msg.copia, asunto: msg.asunto, html: msg.html });
   try {
@@ -196,14 +201,14 @@ async function despachar(remitente: Remitente, msg: Mensaje): Promise<{ id: stri
 }
 // Lo que se sacó del informe, siempre a la vista de Ingri
 const seSaco = (c: Caso) => (c.quitado.length ? `<br><br><b>Se sacó del mensaje original:</b><ul style="margin:4px 0;padding-left:20px">${c.quitado.map((q) => `<li>«${esc(q.texto)}» (${esc(q.motivo)})</li>`).join("")}</ul>` : "");
-async function mandarPrueba(c: Caso): Promise<void> {
-  const linea = c.destino.canal === "whatsapp" ? "Prueba: este mensaje iría por WhatsApp al grupo de " + c.destino.nombre + "."
-    : `Prueba: en el envío real iría a ${c.msg.para.join(", ")}${c.msg.copia.length ? ` con copia a ${c.msg.copia.join(", ")}` : ""}.`;
+async function mandarPrueba(c: Caso, copia: string[]): Promise<void> {
+  const linea = c.destino.canal === "whatsapp" ? "El mensaje real iría por WhatsApp al grupo de " + c.destino.nombre + "."
+    : `El correo real iría a ${c.msg.para.join(", ")}${c.msg.copia.length ? ` con copia a ${c.msg.copia.join(", ")}` : ""}.`;
   const nota = [...c.rev.falta, ...c.rev.duda].join(" · ");
   const cuerpo = c.destino.canal === "whatsapp" ? `<pre style="font-family:Arial,sans-serif;white-space:pre-wrap">${esc(c.msg.texto)}</pre>` : c.msg.html;
   await sendMail({
-    from: alertas(), fromName: "Envío a clientes · BullsEye", to: [TEST_RECIPIENT], subject: `[Prueba] ${c.msg.asunto}`,
-    html: `<div style="background:#FAEEDA;border:1px solid #E8C98F;padding:8px 10px;border-radius:6px;font-size:13px;margin-bottom:14px">${esc(linea)}${nota ? `<br><b>Por revisar:</b> ${esc(nota)}` : ""}${seSaco(c)}</div>${cuerpo}`,
+    from: alertas(), fromName: "Envío a clientes · BullsEye", to: [TEST_RECIPIENT], cc: copia, replyTo: [TEST_RECIPIENT], subject: `[PRUEBA, no enviado al cliente] ${c.msg.asunto}`,
+    html: `<div style="background:#FAEEDA;border:1px solid #E8C98F;padding:8px 10px;border-radius:6px;font-size:13px;margin-bottom:14px"><b>ES UNA PRUEBA. Este correo NO se le envió al cliente.</b><br>No lo reenvíes: el cliente recibe el que manda Robin, como siempre.<br>${esc(linea)}${nota ? `<br><b>Por revisar:</b> ${esc(nota)}` : ""}${seSaco(c)}</div>${cuerpo}`,
   });
 }
 
@@ -241,6 +246,9 @@ const rotulo = (c: Caso) => `${c.destino.nombre} / ${c.item.empresa}`;
 export async function correr(): Promise<Corrida> {
   const inicio = Date.now(), nada = (saltada: string): Corrida => ({ saltada, enviados: [], esperan: [], errores: [] });
   const { day, hour } = chileNow();
+  // Primera corrida tras publicarse: parte en prueba (sí de Ingri, 22-dic-2026).
+  // Si después ella lo apaga, queda guardado y no se vuelve a encender solo.
+  if (!(await leerConfig(CONFIG))) await cambiarModo("prueba", "publicación (Ingri, 22-dic-2026)");
   if ((await leerModo()).modo === "apagado") return nada("El envío está apagado");
   if (!isBusinessDay(day) || hour < DESDE_H || hour >= HASTA_H) return nada("Fuera de horario");
   await supabaseAdmin().from("allo_response_cache").delete().eq("cache_key", CANDADO).lt("expires_at", new Date().toISOString());
@@ -269,7 +277,7 @@ export async function correr(): Promise<Corrida> {
       try {
         if (config.modo === "prueba") {
           if (!(await reservar(`${ENVIO}prueba:${c.m.id}:${c.estado.hist.length}`, 60))) continue;
-          await mandarPrueba(c);
+          await mandarPrueba(c, [ROBIN]); // con copia a Robin (pedido de Ingri)
           await registrar(c, { via: "prueba", by: "automático" });
         } else {
           await enviar(c, "automático", config.remitente);
@@ -382,7 +390,7 @@ export async function enviarUna(id: string, huella: string, by: string): Promise
   if (c.destino.canal === "whatsapp") return registrar(c, { via: "whatsapp", by }); // ya la mandó por WhatsApp
   await enviar(c, by, config.remitente);
 }
-export async function probarUna(id: string): Promise<void> { await mandarPrueba((await caso(id)).c); }
+export async function probarUna(id: string): Promise<void> { await mandarPrueba((await caso(id)).c, []); }
 export async function descartar(id: string, by: string): Promise<void> {
   const { c, config } = await caso(id);
   if (!enVivo(config.modo)) throw new Error("El envío a clientes no está encendido");

@@ -23,7 +23,7 @@ export type Destino = {
   revisarEmpresa?: { patron: RegExp; motivo: string };
 };
 
-const ROBIN = "rarredondo@bullseye-abm.com";
+export const ROBIN = "rarredondo@bullseye-abm.com";
 const JOSE = "jalvarez@bullseye-abm.com";
 const nisum = (u: string) => `${u}@nisum.com`;
 const empresaDe = (d: MeetingData, ai: SummaryAi | null) => ai?.empresa || d.empresa;

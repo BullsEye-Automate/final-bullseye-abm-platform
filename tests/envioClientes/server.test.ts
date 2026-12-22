@@ -36,8 +36,9 @@ const fila = (id: string, o: Fila = {}): Fila => ({
   Cliente: "TD Synnex", Empresa: `Empresa ${id}`, Contacto: `Persona ${id}`, Cargo: "Gerente", País: "Chile", "Fecha de la reunión": "13/01/2027", Hora: "10:00", Teléfono: "+56911112222",
   Correo: "p@uno.cl", "URL Linkedin": "", Realizado: "Pendiente", "Responsable de la reunión": "Marta", "ID Reunión": id, "Fecha de agendamiento": "28/12/2026", "Comentario de la reunión": "", ...o,
 });
+const INTERNOS = [INGRI, "rarredondo@bullseye-abm.com"];
 const reloj = (hhmm: string, dia = "2026-12-28") => vi.setSystemTime(new Date(`${dia}T${hhmm}:00-03:00`));
-const aClientes = () => enviados.filter((e) => !(e.to.length === 1 && e.to[0] === INGRI));
+const aClientes = () => enviados.filter((e) => [...e.to, ...(e.cc ?? [])].some((x) => !INTERNOS.includes(x)));
 // Dos pasadas: la primera ve la reunión, la segunda (10 min después) la envía
 async function pasar(a: string, b: string) { reloj(a); await s.correr(); reloj(b); return s.correr(); }
 
@@ -50,19 +51,42 @@ afterEach(() => { vi.useRealTimers(); });
 const encender = async (modo: "prueba" | "aprobacion" | "automatico") => { await s.cambiarRemitente("alertas", INGRI); await s.cambiarModo(modo, INGRI); };
 
 describe("envío de reuniones a clientes", () => {
-  it("apagado por defecto: no envía ni avisa", async () => {
-    hoja.push(fila("a"));
+  it("al publicarse parte en prueba y lo que ya estaba no sale", async () => {
+    await pasar("10:00", "10:10"); hoja.push(fila("a")); await pasar("10:20", "10:30");
+    expect((await s.leerModo()).modo).toBe("prueba");
+    expect(enviados.map((e) => e.subject)).toEqual(["[PRUEBA, no enviado al cliente] Nueva reunión agendada: TD Synnex / Empresa a – Miércoles 13/01/2027, 10:00 AM"]);
+  });
+  it("apagado: no envía ni se vuelve a encender solo", async () => {
+    await s.cambiarModo("apagado", INGRI); hoja.push(fila("a"));
     expect((await pasar("10:00", "10:10")).saltada).toMatch(/apagado/);
+    expect((await s.leerModo()).modo).toBe("apagado");
     expect(enviados).toEqual([]);
   });
-  it("prueba: todo llega solo a Ingri", async () => {
+  it("prueba: con todos los clientes y un cambio de fecha, solo Ingri y copia a Robin", async () => {
     await encender("prueba");
-    hoja.push(fila("a"), fila("b", { Cliente: "GTalent" }), fila("c", { Hora: "" }));
+    const clientes = ["TD Synnex", "Noventiq", "SR Soluciones Digitales", "Nisum", "Nisum Perú ", "Nisum Colombia ", "KI Technologies", "GTalent"];
+    clientes.forEach((Cliente, i) => hoja.push(fila(`c${i}`, { Cliente })));
     await pasar("10:00", "10:10"); reloj("10:20"); await s.correr();
-    expect(enviados).toHaveLength(3);
+    hoja[1]["Fecha de la reunión"] = "20/01/2027"; hoja[2].Hora = "";
+    await pasar("10:30", "10:40");
+    expect(enviados).toHaveLength(9);
+    for (const e of enviados as any[]) {
+      expect([e.to, e.cc, e.bcc]).toEqual([[INGRI], ["rarredondo@bullseye-abm.com"], undefined]);
+      expect(e.subject.startsWith("[PRUEBA, no enviado al cliente]")).toBe(true);
+      expect(e.html).toContain("NO se le envió al cliente");
+    }
+    await s.probarUna("vieja"); expect((enviados.at(-1) as any).cc).toEqual([]);
+    await expect(s.enviarUna("vieja", (await s.detalle("vieja")).item.huella, INGRI)).rejects.toThrow(/no está encendido/);
+  });
+  it("si el modo cambia a mitad de una corrida, no sale nada a clientes", async () => {
+    await encender("automatico"); hoja.push(fila("a")); reloj("10:00"); await s.correr(); reloj("10:10");
+    const cfg = db.sdr_cells_config, get = cfg.values.bind(cfg); let n = 0;
+    // la última lectura del modo (justo antes de enviar) ya dice «prueba»
+    cfg.values = (() => [...get()].map((r: any) => (r.id === "envio_clientes" && ++n > 3 ? { ...r, config: { ...r.config, modo: "prueba" } } : r))[Symbol.iterator]()) as any;
+    const r = await s.correr(); cfg.values = get;
+    expect(n).toBeGreaterThan(3);
+    expect(r.errores[0].error).toMatch(/no está encendido/);
     expect(aClientes()).toEqual([]);
-    expect(enviados.every((e) => !e.cc && e.subject.startsWith("[Prueba]"))).toBe(true);
-    await expect(s.enviarUna("a", "x", INGRI)).rejects.toThrow();
   });
   it("automático: lo que ya estaba no sale, lo nuevo sale una vez y tras 10 min", async () => {
     await encender("automatico");

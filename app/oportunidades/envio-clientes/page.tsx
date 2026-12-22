@@ -20,7 +20,7 @@ type Detalle = { item: Item; mensaje: Mensaje; quitado: Quitado[]; conservar: st
 
 const MODO: Record<Modo, { nombre: string; que: string }> = {
   apagado: { nombre: "Apagado", que: "No sale nada." },
-  prueba: { nombre: "Prueba", que: "Todo te llega solo a ti, con los destinatarios reales arriba." },
+  prueba: { nombre: "Prueba", que: "Todo le llega a Ingri con copia a Robin. Ningún cliente recibe nada." },
   aprobacion: { nombre: "Con tu aprobación", que: "Cada mensaje espera que aprietes Enviar." },
   automatico: { nombre: "Automático", que: "Lo completo sale solo a los 10 minutos. Lo que tiene dudas te espera aquí." },
 };
