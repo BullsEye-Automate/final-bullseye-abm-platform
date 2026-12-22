@@ -54,7 +54,7 @@ export default function Compromisos({ sdr, name }: { sdr: string; name: string }
   };
   const on = d?.mail?.mode === "activo";
   const toggle = () => {
-    if (!on && !window.confirm("¿Activar el correo diario? Desde el próximo día hábil, a las 8:00, cada SDR activo recibirá sus compromisos.")) return;
+    if (!on && !window.confirm("¿Activar el correo diario? Desde el próximo día hábil, a las 8:00, cada SDR activo recibirá sus reuniones de hoy por confirmar y sus compromisos.")) return;
     post("mode", { action: "mode", mode: on ? "apagado" : "activo" }, (j) => setD((x) => (x ? { ...x, mail: j.mail } : x)));
   };
 
@@ -97,6 +97,7 @@ export default function Compromisos({ sdr, name }: { sdr: string; name: string }
           <a href={`${API}?sdr=${encodeURIComponent(sdr)}&html=1`} target="_blank" rel="noopener noreferrer" className={BTN}>Ver el de {name.split(" ")[0]}</a>
           <button type="button" disabled={!!busy} onClick={() => post("test", { action: "test", sdr }, (j) => setMsg(`Prueba enviada solo a ${j.to}.`))} className={BTN}>{busy === "test" ? "Enviando…" : "Enviarme una prueba"}</button>
           <button type="button" disabled={!!busy} onClick={toggle} className={BTN}>{on ? "Apagar" : "Activar envío diario"}</button>
+          <span className="basis-full text-xs text-ink-muted">El correo lleva además sus reuniones de hoy por confirmar: las que siguen en «Pendiente» en la planilla. En Simplex salen al marcarlas reconfirmadas.</span>
         </div>
       )}
       {msg && <p className="text-sm text-ink-muted">{msg}</p>}

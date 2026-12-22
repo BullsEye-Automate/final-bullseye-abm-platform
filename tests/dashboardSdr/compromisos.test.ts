@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractCommitments, kindOf, mailHtml, mailSubject, nameKey, parseWhen, pendingBySdr, phoneKey, worthSending, type CommitCall, type HsActivity } from "@/lib/dashboardSdr/compromisos";
+import { extractCommitments, kindOf, mailHtml, mailSubject, meetingsToConfirm, nameKey, parseWhen, pendingBySdr, phoneKey, worthSending, type CommitCall, type HsActivity } from "@/lib/dashboardSdr/compromisos";
 
 // Textos con el formato real de Allo; personas y empresas inventadas.
 const steps = (...items: [string, string, string, string][]) => `# Llamada\n\n## Resultado de la llamada\nCallback acordado.\n\n## Próximos pasos\n${items.map(([a, r, f, c]) => `- **ACCIÓN:** ${a}\n- **RESPONSABLE:** ${r}\n- **FECHA / HORA:** ${f}\n- **CANAL:** ${c}`).join("\n")}\n\n## Score del desempeño del SDR\nPUNTAJE TOTAL: 80/100`;
@@ -103,5 +103,29 @@ describe("qué sigue pendiente", () => {
     const u = run([due("No definida")]);
     expect(worthSending(u, "2026-12-21")).toBe(false);
     expect(worthSending(u, "2026-12-17")).toBe(true);
+  });
+});
+
+describe("reuniones de hoy por confirmar", () => {
+  const row = (o: Record<string, string> = {}) => ({ "ID Reunión": "r1", Cliente: "Coderslab", Empresa: "Banco Uno", Contacto: "Ana Soto", Cargo: "Gerente TI", "Fecha de la reunión": "22/12/2026", Hora: "11:00", "País": "Chile", Realizado: "Pendiente", "Responsable de la reunión": "Marta Ruiz", Correo: "ana@uno.cl", "Teléfono": "56911112222", ...o });
+  it("solo las de hoy en Pendiente, por hora", () => {
+    const m = meetingsToConfirm([row({ Empresa: "B", Hora: "15:30" }), row({ Empresa: "A", Hora: "9:00" }), row({ Empresa: "S", Hora: "" }), row({ Realizado: "Reagendar" }), row({ Realizado: "Si" }), row({ "Fecha de la reunión": "23/12/2026" }), row({ "Fecha de la reunión": "" })], TODAY);
+    expect(m.map((x) => x.company)).toEqual(["A", "B", "S"]);
+  });
+  it("Simplex: sale al reconfirmarla, y vuelve si la reunión se movió", () => {
+    const s = row({ Cliente: "SIMPLEX", Reconfirmada: "Sí" });
+    expect(meetingsToConfirm([s], TODAY)).toHaveLength(0);
+    expect(meetingsToConfirm([s], TODAY, new Map([["r1", "2026-12-22 11:00"]]))).toHaveLength(0);
+    expect(meetingsToConfirm([s], TODAY, new Map([["r1", "2026-12-18 11:00"]]))).toHaveLength(1);
+    expect(meetingsToConfirm([row({ Cliente: "SIMPLEX", Reconfirmada: "No" })], TODAY)[0].pilot).toBe(true);
+  });
+  it("van en el correo, sin correo ni teléfono, con la hora del país", () => {
+    const p = { sdr: "Marta Ruiz", email: "marta@x.cl", today: [], late: [], undated: [], next: [], meetings: meetingsToConfirm([row({ "País": "Perú" })], TODAY) };
+    expect(worthSending(p, "2026-12-21")).toBe(true);
+    expect(mailSubject(p)).toBe("Hoy: 1 reunión por confirmar");
+    const html = mailHtml(p, TODAY, { link: "https://x.cl" });
+    expect(html).toContain("11:00 (hora de Perú)");
+    expect(html).toContain("Hoy tienes 1 reunión por confirmar.");
+    expect(html).not.toMatch(/ana@uno|11112222/);
   });
 });

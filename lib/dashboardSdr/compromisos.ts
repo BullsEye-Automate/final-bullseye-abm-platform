@@ -12,6 +12,7 @@
 // Archivo puro (sin Node ni red): lo usan el servidor, la página y las pruebas.
 import { addDays, dow } from "@/lib/celulasSdr/calendar";
 import { chileDayKey } from "@/lib/timezone";
+import { isPilotClient, isReconfValid, isYes, parseHour } from "@/lib/reconfirmacion/rules";
 
 export type CommitCall = {
   id: string; date: string; duration: number; result: string | null; summary: string | null;
@@ -162,7 +163,7 @@ export function extractCommitments(c: CommitCall): Commitment[] {
 export type HsActivity = { last: string | null; next: string | null; done: { created: string; completed: string }[] };
 export type LaterInfo = { hubspot?: Map<string, HsActivity>; booked?: (c: Commitment) => boolean };
 export type Pending = Commitment & { otherAt?: string };
-export type SdrPending = { sdr: string; email: string | null; today: Pending[]; late: Pending[]; undated: Pending[]; next: Pending[] };
+export type SdrPending = { sdr: string; email: string | null; today: Pending[]; late: Pending[]; undated: Pending[]; next: Pending[]; meetings?: DayMeeting[] };
 
 export const LATE_DAYS = 14;     // vencidos: hasta 2 semanas atrás
 export const UNDATED_DAYS = 7;   // sin fecha: solo de llamadas de la última semana
@@ -213,6 +214,33 @@ export function pendingBySdr(calls: CommitCall[], today: string, later: LaterInf
   return [...out.values()].filter((g) => g.today.length + g.late.length + g.undated.length + g.next.length).sort((a, b) => a.sdr.localeCompare(b.sdr));
 }
 
+// ---------- reuniones de hoy por confirmar ----------
+// (pedido de Ingri, 22-dic-2026). Por confirmar = con fecha de hoy y «Pendiente»
+// en la planilla, el mismo criterio de «Reuniones de hoy por confirmar» del
+// Reporte 360. La planilla solo guarda la confirmación («Reconfirmada») de los
+// clientes del piloto (Simplex): esas salen al marcarlas; en el resto no hay
+// dónde ver si ya se confirmó, y el correo lo dice.
+export type DayMeeting = {
+  key: string; sdr: string; time: string | null; country: string | null; // hora tal como está, en la hora de ese país
+  company: string; contact: string | null; title: string | null; client: string;
+  pilot: boolean;                // su confirmación sí queda registrada
+};
+// `movedTo`: ID Reunión → para qué fecha y hora se reconfirmó en el portal
+export function meetingsToConfirm(rows: Record<string, string>[], today: string, movedTo: Map<string, string | null> = new Map()): DayMeeting[] {
+  const out: DayMeeting[] = [];
+  for (const r of rows) {
+    const d = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec((r["Fecha de la reunión"] ?? "").trim());
+    if (!d || `${d[3]}-${pad(+d[2])}-${pad(+d[1])}` !== today) continue;
+    if (!["", "pendiente"].includes(norm(r["Realizado"] ?? "").trim())) continue;
+    const get = (k: string) => (r[k] ?? "").replace(/\s+/g, " ").trim();
+    const company = get("Empresa"), client = get("Cliente"), key = get("ID Reunión"), hour = get("Hora"), pilot = isPilotClient(client);
+    if (!company) continue;
+    if (pilot && isYes(r["Reconfirmada"]) && isReconfValid(movedTo.get(key), today, hour)) continue;
+    out.push({ key, sdr: get("Responsable de la reunión"), time: hour || null, country: get("País") || null, company, contact: get("Contacto") || null, title: get("Cargo") || null, client, pilot });
+  }
+  return out.sort((a, b) => (parseHour(a.time) ?? 1440) - (parseHour(b.time) ?? 1440));
+}
+
 // ---------- correo ----------
 const MN = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const DN = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
@@ -222,16 +250,21 @@ const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many
 const hhmm = (t: string) => t.replace(/^0/, "");
 export const MAIL_UNDATED = 5;
 
+const list = (x: string[]) => (x.length > 1 ? `${x.slice(0, -1).join(", ")} y ${x[x.length - 1]}` : x[0] ?? "");
 export function mailSubject(p: SdrPending): string {
-  const first = p.today.find((x) => x.time);
-  if (p.today.length) return `Hoy: ${p.today.length === 1 && p.today[0].contact ? `${p.today[0].kind === "llamar" ? "llamar a" : "pendiente con"} ${p.today[0].contact}${first ? ` a las ${hhmm(first.time!)}` : ""}` : `${n(p.today.length, "compromiso", "compromisos")}${first ? `, el primero a las ${hhmm(first.time!)}` : ""}`}${p.late.length ? ` y ${n(p.late.length, "vencido", "vencidos")}` : ""}`;
+  const first = p.today.find((x) => x.time), m = p.meetings?.length ?? 0, one = p.today.length === 1 ? p.today[0] : null;
+  const parts: string[] = [];
+  if (m) parts.push(n(m, "reunión por confirmar", "reuniones por confirmar"));
+  if (one?.contact) parts.push(`${one.kind === "llamar" ? "llamar a" : "pendiente con"} ${one.contact}${first ? ` a las ${hhmm(first.time!)}` : ""}`);
+  else if (p.today.length) parts.push(`${n(p.today.length, "compromiso", "compromisos")}${first ? ` (el primero a las ${hhmm(first.time!)})` : ""}`);
+  if (parts.length) return `Hoy: ${list([...parts, ...(p.late.length ? [n(p.late.length, "vencido", "vencidos")] : [])])}`;
   if (p.late.length) return `Tienes ${n(p.late.length, "compromiso vencido", "compromisos vencidos")} de tus llamadas`;
   return `Quedaron ${n(p.undated.length, "compromiso", "compromisos")} sin fecha en tus llamadas`;
 }
 
 // ¿Vale la pena el correo? Si solo hay compromisos sin fecha ya avisados, no se repite.
 export function worthSending(p: SdrPending, prevBusinessDay: string): boolean {
-  return p.today.length + p.late.length > 0 || p.undated.some((x) => x.callDay >= prevBusinessDay);
+  return (p.meetings?.length ?? 0) + p.today.length + p.late.length > 0 || p.undated.some((x) => x.callDay >= prevBusinessDay);
 }
 
 const itemHtml = (p: Pending, tag: string, color: string, clientOf?: (line: string) => string | null) => {
@@ -246,17 +279,29 @@ const itemHtml = (p: Pending, tag: string, color: string, clientOf?: (line: stri
 </td></tr>`;
 };
 
+const meetingHtml = (m: DayMeeting) => {
+  const abroad = m.time && m.country && norm(m.country) !== "chile" ? ` (hora de ${m.country})` : "";
+  return `<tr><td style="padding:12px 0;border-top:1px solid #ececf2">
+<div style="font-size:13px;font-weight:700;color:#185FA5">${esc(m.time ? `${hhmm(m.time)}${abroad}` : "Sin hora en la planilla")}</div>
+<div style="font-size:17px;font-weight:700;color:#1d1836;margin-top:2px">${esc(m.contact ?? "Contacto sin nombre")}</div>
+<div style="font-size:14px;color:#5b5870">${esc([m.title, m.company, m.client].filter(Boolean).join(" · "))}</div>${m.pilot ? `
+<div style="font-size:13px;color:#5b5870;margin-top:3px;line-height:1.4">Al confirmarla, márcala en el Registro de reuniones.</div>` : ""}
+</td></tr>`;
+};
+
 export function mailHtml(p: SdrPending, today: string, opts: { link: string; clientOf?: (line: string) => string | null; banner?: string }): string {
   const sec = (title: string, color: string, rows: string[], foot = "") => (rows.length ? `<h2 style="font-size:16px;color:${color};margin:24px 0 6px">${title}</h2><table role="presentation" width="100%" style="border-collapse:collapse">${rows.join("")}</table>${foot}` : "");
   const more = p.undated.length - MAIL_UNDATED;
-  const lead = p.today.length ? `Hoy tienes ${n(p.today.length, "compromiso", "compromisos")}${p.late.length ? ` y ${n(p.late.length, "vencido", "vencidos")}` : ""}.` : p.late.length ? `Hoy no tienes compromisos con fecha. ${p.late.length === 1 ? "Queda 1 vencido" : `Quedan ${p.late.length} vencidos`}.` : "Hoy no tienes compromisos con fecha.";
+  const mt = p.meetings ?? [];
+  const lead = mt.length || p.today.length ? `Hoy tienes ${list([...(mt.length ? [n(mt.length, "reunión por confirmar", "reuniones por confirmar")] : []), ...(p.today.length ? [n(p.today.length, "compromiso", "compromisos")] : []), ...(p.late.length ? [n(p.late.length, p.today.length ? "vencido" : "compromiso vencido", p.today.length ? "vencidos" : "compromisos vencidos")] : [])])}.` : p.late.length ? `Hoy no tienes compromisos con fecha. ${p.late.length === 1 ? "Queda 1 vencido" : `Quedan ${p.late.length} vencidos`}.` : "Hoy no tienes compromisos con fecha.";
   return `<div style="font-family:Arial,Helvetica,sans-serif;color:#1d1836;max-width:560px;margin:0 auto;padding:4px">
 ${opts.banner ?? ""}<p style="font-size:15px;margin:0 0 4px;color:#5b5870">Hola ${esc(p.sdr.split(" ")[0])}, ${shortDay(today)}</p>
 <h1 style="font-size:20px;line-height:1.3;color:#251762;margin:0">${esc(lead)}</h1>
-${sec("Hoy", "#0f766e", p.today.map((x) => itemHtml(x, x.time ? hhmm(x.time) : "Sin hora fija", "#0f766e", opts.clientOf)))}
+${sec("Reuniones de hoy por confirmar", "#185FA5", mt.map(meetingHtml), mt.some((m) => !m.pilot) ? `<p style="font-size:13px;color:#5b5870;margin:8px 0 0;line-height:1.4">Son las que siguen en «Pendiente» en la planilla de reuniones. Si ya la confirmaste, no tienes que hacer nada: la planilla no guarda ese dato${mt.some((m) => m.pilot) ? ", salvo en las que dicen márcala" : ""}.</p>` : "")}
+${sec(mt.length ? "Compromisos de hoy" : "Hoy", "#0f766e", p.today.map((x) => itemHtml(x, x.time ? hhmm(x.time) : "Sin hora fija", "#0f766e", opts.clientOf)))}
 ${sec("Vencidos, sin una llamada posterior", "#b42318", p.late.map((x) => itemHtml(x, `Era el ${shortDay(x.day!)}${x.time ? ` a las ${hhmm(x.time)}` : ""}`, "#b42318", opts.clientOf)))}
 ${sec(`Sin fecha exacta (${p.undated.length})`, "#5b5870", p.undated.slice(0, MAIL_UNDATED).map((x) => itemHtml(x, "Ponle fecha", "#5b5870", opts.clientOf)), more > 0 ? `<p style="font-size:14px;color:#5b5870;margin:8px 0 0">Y ${more} más en tu Dashboard.</p>` : "")}
 <p style="margin:24px 0"><a href="${opts.link}" style="display:inline-block;background:#251762;color:#fff;text-decoration:none;padding:13px 20px;border-radius:8px;font-size:15px;font-weight:700">Ver en Mi día</a></p>
-<p style="font-size:12px;color:#77748a;line-height:1.5">Sale de los «Próximos pasos» que Allo anota en tus llamadas, así que puede tener errores: ante la duda, revisa la llamada. Un compromiso sale de la lista cuando vuelves a llamar, agendas la reunión o completas o reprogramas su tarea en HubSpot. Las horas van como quedaron en la nota; en llamadas a otro país, confirma si es hora local.</p>
+<p style="font-size:12px;color:#77748a;line-height:1.5">${mt.length ? "Los compromisos salen" : "Sale"} de los «Próximos pasos» que Allo anota en tus llamadas, así que puede tener errores: ante la duda, revisa la llamada. Un compromiso sale de la lista cuando vuelves a llamar, agendas la reunión o completas o reprogramas su tarea en HubSpot. Las horas van como quedaron en la nota; en llamadas a otro país, confirma si es hora local.</p>
 </div>`;
 }

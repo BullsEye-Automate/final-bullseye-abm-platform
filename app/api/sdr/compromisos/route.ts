@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { currentUserEmail } from "@/lib/academiaSdr/server/client";
-import { canManageMail, getMailMode, getSnapshot, pendingFor, renderMail, sendTest, setMailMode } from "@/lib/dashboardSdr/compromisosMail";
+import { canManageMail, getMailMode, getSnapshot, mailContent, pendingFor, renderMail, sendTest, setMailMode } from "@/lib/dashboardSdr/compromisosMail";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,11 +20,12 @@ export async function GET(req: NextRequest) {
     const q = req.nextUrl.searchParams, sdr = q.get("sdr") ?? "";
     if (!sdr) return fail("Falta el SDR", 400);
     const snap = await getSnapshot(q.get("fresh") === "1");
-    const g = await pendingFor(snap, sdr);
     if (q.get("html") === "1") {
-      if (!g) return fail("Este SDR no tiene compromisos pendientes hoy: no habría correo.", 404);
-      return new NextResponse(renderMail(snap, g, false).html, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      const m = await mailContent(snap, sdr);
+      if (!m) return fail("Este SDR no tiene reuniones por confirmar ni compromisos pendientes hoy: no habría correo.", 404);
+      return new NextResponse(renderMail(snap, m, false).html, { headers: { "Content-Type": "text/html; charset=utf-8" } });
     }
+    const g = await pendingFor(snap, sdr);
     // El teléfono no viaja al navegador (regla del dashboard)
     const strip = <T extends { phone: string; line: string }>(l: T[]) => l.map(({ phone: _p, line, ...x }) => ({ ...x, client: snap.lines[line] || null }));
     const can = canManageMail(email);

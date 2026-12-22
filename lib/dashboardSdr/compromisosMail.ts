@@ -7,11 +7,14 @@ import { addDays, chileToday, isBusinessDay } from "@/lib/celulasSdr/calendar";
 import { TEST_RECIPIENT } from "@/lib/celulasSdr/server/alertsMail";
 import { isExcludedSdr } from "@/lib/celulasSdr/engine";
 import { resolveSdrKey } from "@/lib/sdrAnalytics";
-import { readMasterPeople } from "@/lib/respuestasLemlist/directory";
+import { readMasterPeople, resolveSdr } from "@/lib/respuestasLemlist/directory";
+import { readMaster } from "@/lib/celulasSdr/sheets";
+import { getSheetRows } from "@/lib/googleSheets";
+import { isPilotClient } from "@/lib/reconfirmacion/rules";
 import { personKey } from "./prevMeetings";
 import {
-  mailHtml, mailSubject, nameKey, pendingBySdr, phoneKey, worthSending,
-  type CommitCall, type Commitment, type HsActivity, type SdrPending,
+  mailHtml, mailSubject, meetingsToConfirm, nameKey, pendingBySdr, phoneKey, worthSending,
+  type CommitCall, type Commitment, type DayMeeting, type HsActivity, type SdrPending,
 } from "./compromisos";
 
 // Correo diario de compromisos a cada SDR (pedido de Ingri, 22-dic-2026: que
@@ -196,6 +199,39 @@ export async function pendingFor(snap: Snapshot, sdrKey: string): Promise<SdrPen
   return g ? { ...g, sdr: me?.name ?? g.sdr } : null;
 }
 
+// Reuniones de hoy por confirmar, por correo del SDR. La planilla se lee en vivo
+// en cada correo (la copia en `meetings` puede tener horas) y de `meetings` solo
+// para qué fecha y hora se reconfirmó en el portal (si se movió, no vale).
+async function readToConfirm(today: string): Promise<Map<string, DayMeeting[]>> {
+  const spreadsheetId = process.env.GOOGLE_SHEETS_MEETINGS_ID;
+  if (!spreadsheetId) throw new Error("GOOGLE_SHEETS_MEETINGS_ID no configurado");
+  const [rows, people] = await Promise.all([getSheetRows(spreadsheetId, "API Reuniones - IA"), readMasterPeople()]);
+  const ids = meetingsToConfirm(rows.filter((r) => isPilotClient(r["Cliente"])).map((r) => ({ ...r, Reconfirmada: "" })), today).map((m) => m.key).filter(Boolean);
+  const moved = new Map<string, string | null>();
+  if (ids.length) {
+    const { data, error } = await supabaseAdmin().from("meetings").select("sheet_row_key, reconfirmada_para").in("sheet_row_key", ids);
+    if (error) console.error("Compromisos SDR: no se pudo leer reconfirmada_para:", error.message);
+    for (const r of (data ?? []) as { sheet_row_key: string; reconfirmada_para: string | null }[]) moved.set(r.sheet_row_key, r.reconfirmada_para);
+  }
+  const out = new Map<string, DayMeeting[]>();
+  for (const m of meetingsToConfirm(rows, today, moved)) {
+    const email = resolveSdr(people, m.sdr).person?.email;
+    if (email) out.set(email, [...(out.get(email) ?? []), m]);
+  }
+  return out;
+}
+
+const empty = (sdr: string, email: string): SdrPending => ({ sdr, email, today: [], late: [], undated: [], next: [] });
+
+// Lo que lleva el correo de un SDR: compromisos + reuniones por confirmar (null = nada)
+export async function mailContent(snap: Snapshot, sdrKey: string): Promise<SdrPending | null> {
+  const [g, people, meetings] = await Promise.all([pendingFor(snap, sdrKey), readMasterPeople(), readToConfirm(snap.today)]);
+  const me = people.find((p) => resolveSdrKey(p.name) === sdrKey);
+  const mine = meetings.get(me?.email ?? g?.email ?? "") ?? [];
+  if (!g && !mine.length) return null;
+  return { ...(g ?? empty(me?.name ?? sdrKey, me?.email ?? "")), meetings: mine };
+}
+
 const testBanner = (to: string) => `<div style="background:#FAEEDA;border:1px solid #E8C98F;padding:8px 10px;border-radius:6px;font-size:13px;margin-bottom:14px">Prueba: en el envío real este correo iría a <b>${to}</b>.</div>`;
 export function renderMail(snap: Snapshot, g: SdrPending, test: boolean): { subject: string; html: string } {
   return {
@@ -208,8 +244,8 @@ const FROM_NAME = "BullsEye · Tus compromisos";
 
 export async function sendTest(sdrKey: string): Promise<{ to: string; subject: string }> {
   const snap = await getSnapshot();
-  const g = await pendingFor(snap, sdrKey);
-  if (!g) throw new Error("Este SDR no tiene compromisos pendientes hoy: no habría correo.");
+  const g = await mailContent(snap, sdrKey);
+  if (!g) throw new Error("Este SDR no tiene reuniones por confirmar ni compromisos pendientes hoy: no habría correo.");
   const m = renderMail(snap, g, true);
   await sendMail({ from: from(), fromName: FROM_NAME, to: [TEST_RECIPIENT], subject: m.subject, html: m.html });
   return { to: TEST_RECIPIENT, subject: m.subject };
@@ -230,9 +266,15 @@ export async function sendDaily(): Promise<DailyResult> {
   let prev = addDays(today, -1);
   while (!isBusinessDay(prev)) prev = addDays(prev, -1);
 
-  const snap = await buildSnapshot(today);
+  const [snap, meetings, master] = await Promise.all([buildSnapshot(today), readToConfirm(today), readMaster(process.env.GOOGLE_SHEETS_MEETINGS_ID ?? "", [])]);
   const res: DailyResult = { sent: [], errors: [], warnings: snap.warnings };
-  for (const g of snap.sdrs) {
+  // Solo con reuniones (sin compromisos), el correo va a quienes están en una célula:
+  // la planilla también trae reuniones de quienes no son SDR (ventas, webinar)
+  const inCell = new Set(master.cells.flatMap((c) => [c.leader, ...c.members]).map(resolveSdrKey));
+  const byMail = new Map(snap.sdrs.filter((g) => g.email).map((g) => [g.email!, g]));
+  for (const [email, name] of active) if (!byMail.has(email) && meetings.has(email) && inCell.has(resolveSdrKey(name))) byMail.set(email, empty(name, email));
+  for (const base of byMail.values()) {
+    const g: SdrPending = { ...base, meetings: meetings.get(base.email!) ?? [] };
     if (!g.email || !active.has(g.email) || log.to.includes(g.email) || !worthSending(g, prev)) continue;
     const m = renderMail(snap, { ...g, sdr: active.get(g.email)! }, false);
     try {
