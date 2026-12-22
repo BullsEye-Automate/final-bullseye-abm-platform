@@ -13,9 +13,10 @@ import {
   autoPicks, beforeAfter, coachingAlerts, critAvg, daysBetween, isOverdue, lastClosedQuincena,
   type Agreement, type Review, type Session,
 } from "@/lib/celulasSdr/coaching";
+import { HIST_REVIEWS, HIST_SESSIONS } from "@/lib/celulasSdr/coachingHistory";
 import { AlertItem, CardH, Ic, Pending, QChip, Seg, useCells } from "../components/ui";
 
-type Data = { reviews: Review[]; sessions: Session[]; canEdit: boolean; me: string; sheet: { url: string; state: { ok: boolean; at: string; error?: string } | null } | null };
+type Data = { reviews: Review[]; sessions: Session[]; canEdit: boolean; me: string; historyPending?: boolean; sheet: { url: string; state: { ok: boolean; at: string; error?: string } | null } | null };
 type Tab = "rev" | "calls" | "agr" | "ses" | "sdr";
 
 const dmy = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` : "—");
@@ -76,12 +77,40 @@ export function ViewCoaching() {
     api({ action: "auto", period: period.key, picks }).then((j) => { if (j.added?.length) load(); }).catch(() => {});
   }, [data, periodLoaded, M, period, callPayload, load]);
 
+  // Historial de las planillas de Tati: se importa una vez (la primera
+  // persona con permiso que abre la vista), con los nombres de la Maestra.
+  const histRan = useRef(false);
+  useEffect(() => {
+    if (!data?.historyPending || !data.canEdit || histRan.current || !M.sdrs.length) return;
+    histRan.current = true;
+    const people: Record<string, { key: string; name: string }> = {};
+    for (const n of new Set([...HIST_REVIEWS, ...HIST_SESSIONS].map((h) => h.sdr))) {
+      const p = matchPerson(M.sdrs, n);
+      if (p) people[n] = { key: p.key, name: p.name };
+    }
+    const clients: Record<string, { id: string; name: string }> = {};
+    for (const n of new Set(HIST_REVIEWS.map((h) => h.client).filter((x): x is string => !!x))) {
+      const c = matchClient(Object.entries(M.CL).map(([id, c]) => ({ id, name: c.name })), n);
+      if (c) clients[n] = c;
+    }
+    api({ action: "history", people, clients }).then((j) => { if (j.added) load(); }).catch(() => {});
+  }, [data, M, load]);
+
+  // Prospecto de las llamadas que aún no lo tienen (lo lee el servidor de Allo).
+  const fillRan = useRef(0);
+  useEffect(() => {
+    if (!data || fillRan.current >= 5 || !data.reviews.some((r) => r.callId && !r.prospect && !r.prospectTried)) return;
+    fillRan.current++;
+    api({ action: "fill_prospects" }).then((j) => { if (j.checked) load(); }).catch(() => {});
+  }, [data, load]);
+
   const reviews = useMemo(() => (data?.reviews ?? [])
     .filter((r) => fl.sdrOk(r.sdr) && (!f.client || r.client === f.client))
     .sort((a, b) => (b.markedAt > a.markedAt ? 1 : -1)), [data, fl, f.client]);
   const byCall = useMemo(() => new Map((data?.reviews ?? []).filter((r) => r.callId).map((r) => [r.callId!, r])), [data]);
   const sessions = useMemo(() => (data?.sessions ?? []).filter((s) => fl.sdrOk(s.sdr)), [data, fl]);
-  const alerts = useMemo(() => coachingAlerts(reviews, sessions, today), [reviews, sessions, today]);
+  const activeSdrs = useMemo(() => new Set(M.sdrs.filter((s) => s.group !== "none" && s.active !== false).map((s) => s.key)), [M]);
+  const alerts = useMemo(() => coachingAlerts(reviews, sessions, today, activeSdrs), [reviews, sessions, today, activeSdrs]);
 
   if (err) return <div className="cs-card"><p className="cs-rt">No se pudo cargar el coaching: {err}</p></div>;
   if (!data) return <div className="cs-card"><p className="cs-muted">Cargando…</p></div>;
@@ -628,4 +657,24 @@ function SheetLine({ sheet, canEdit, reload }: { sheet: Data["sheet"]; canEdit: 
       {canEdit ? <> <button className="cs-btn ghost" disabled={busy} onClick={async () => { setBusy(true); try { await api({ action: "sync" }); await reload(); } finally { setBusy(false); } }}>Copiar ahora</button></> : null}
     </p>
   );
+}
+
+// Nombre corto de la planilla de Tati («Jacque», «Matias», «María José») →
+// SDR de la Maestra: nombre completo igual, o primer(os) nombre(s) que calzan
+// con un solo SDR (prefiere los activos).
+const normN = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+function matchPerson<T extends { key: string; name: string; active?: boolean | null }>(xs: T[], raw: string): T | null {
+  const n = normN(raw).replace(/^jacque|^jaque/, "jacqueline");
+  const full = xs.filter((x) => normN(x.name) === n);
+  if (full.length) return full[0];
+  const alt = n.replace("jacqueline", "jaqueline");
+  const pre = xs.filter((x) => { const m = normN(x.name); return m.startsWith(n + " ") || m.startsWith(alt + " ") || m === alt; });
+  if (pre.length === 1) return pre[0];
+  const act = pre.filter((x) => x.active !== false);
+  return act.length === 1 ? act[0] : null;
+}
+function matchClient(xs: { id: string; name: string }[], raw: string): { id: string; name: string } | null {
+  const c = (x: string) => normN(x).replace(/[^a-z0-9]/g, "");
+  const n = c(raw);
+  return xs.find((x) => c(x.name) === n) ?? xs.find((x) => c(x.name).startsWith(n) || n.startsWith(c(x.name))) ?? null;
 }

@@ -4,15 +4,16 @@ import { getAlloCallDetail } from "@/lib/allo";
 import { AGREEMENT_STATES, COACH_CRIT, type Agreement, type Review, type Session } from "@/lib/celulasSdr/coaching";
 import {
   canEditCoaching, coachingSheetId, coachingSheetUrl, deleteReview, deleteSession, getReview, loadReviews, loadSessions,
-  saveReview, saveSession, sheetState, syncCoachingSheet, autoDone, setAutoDone, notifyMarked,
+  saveReview, saveSession, sheetState, syncCoachingSheet, autoDone, setAutoDone, notifyMarked, historyImported, setHistoryImported,
 } from "@/lib/celulasSdr/server/coaching";
+import { HIST_REVIEWS, HIST_SESSIONS } from "@/lib/celulasSdr/coachingHistory";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 // Score y coaching de Células SDR (ver lib/celulasSdr/coaching.ts).
 // GET  = revisiones, sesiones, permisos y estado de la planilla.
-// POST = { action: mark | auto | unmark | save | prospect | session | session_delete | sync }.
+// POST = { action: mark | auto | unmark | save | prospect | session | session_delete | sync | history }.
 // Marcar para revisar: cualquier persona del equipo. El resto: habilitadora,
 // líderes e Ingri (canEditCoaching). Nunca se guarda teléfono ni correo del
 // prospecto.
@@ -35,9 +36,9 @@ export async function GET() {
   const email = await sessionEmail();
   if (!email) return NextResponse.json({ error: "Sin sesión" }, { status: 401 });
   try {
-    const [reviews, sessions, st] = await Promise.all([loadReviews(), loadSessions(), sheetState()]);
+    const [reviews, sessions, st, hist] = await Promise.all([loadReviews(), loadSessions(), sheetState(), historyImported()]);
     const id = coachingSheetId();
-    return NextResponse.json({ reviews, sessions, canEdit: canEditCoaching(email), me: email, sheet: id ? { url: coachingSheetUrl(id), state: st } : null });
+    return NextResponse.json({ reviews, sessions, canEdit: canEditCoaching(email), me: email, historyPending: !hist, sheet: id ? { url: coachingSheetUrl(id), state: st } : null });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Error leyendo el coaching" }, { status: 500 });
   }
@@ -71,6 +72,7 @@ function newReview(c: ReturnType<typeof callFields>, by: string, extra: Partial<
 }
 async function fillProspect(r: Review): Promise<Review> {
   if (!r.callId || r.prospect) return r;
+  r.prospectTried = true;
   try {
     const d = await getAlloCallDetail(r.callId);
     r.prospect = d.crm_contact?.name || d.extracted_contact.name || null;
@@ -139,6 +141,22 @@ export async function POST(req: NextRequest) {
       if (r.prospect !== before) await saveReview(r);
       return NextResponse.json({ review: r });
     }
+    if (action === "fill_prospects") {
+      // Completa el prospecto (nombre, cargo y empresa leídos de Allo) de las
+      // llamadas que aún no lo tienen: la selección automática las guarda sin
+      // consultar a Allo. Hasta 60 por llamada, de a 6 en paralelo.
+      const todo = (await loadReviews()).filter((r) => r.callId && !r.prospect && !r.prospectTried).slice(0, 60);
+      let filled = 0;
+      for (let i = 0; i < todo.length; i += 6) {
+        await Promise.all(todo.slice(i, i + 6).map(async (r) => {
+          await fillProspect(r);
+          if (r.prospect) filled++;
+          await saveReview(r);
+        }));
+      }
+      if (filled) await syncCoachingSheet();
+      return NextResponse.json({ checked: todo.length, filled, more: todo.length === 60 });
+    }
     if (action === "unmark") {
       const r = await getReview(String(body.id ?? ""));
       if (!r) return NextResponse.json({ ok: true });
@@ -205,6 +223,46 @@ export async function POST(req: NextRequest) {
       await deleteSession(String(body.id ?? ""));
       await syncCoachingSheet();
       return NextResponse.json({ ok: true });
+    }
+    if (action === "history") {
+      // Evaluaciones y sesiones de las planillas de Tati (una sola vez). La
+      // vista manda cómo se llama cada SDR y cliente en la Maestra.
+      if (!editor) return needEdit();
+      if (await historyImported()) return NextResponse.json({ added: 0, already: true });
+      const people = (body.people ?? {}) as Record<string, { key?: string; name?: string }>;
+      const clients = (body.clients ?? {}) as Record<string, { id?: string; name?: string }>;
+      const who = (n: string) => ({ key: str(people[n]?.key, 120) ?? n.toLowerCase(), name: str(people[n]?.name, 120) ?? n });
+      const [all, allS] = await Promise.all([loadReviews(), loadSessions()]);
+      const have = new Set([...all.map((r) => r.id), ...allS.map((s) => s.id)]);
+      const today = new Date().toISOString().slice(0, 10);
+      let added = 0;
+      for (const h of HIST_REVIEWS) {
+        if (have.has(h.id)) continue;
+        const p = who(h.sdr);
+        const c = h.client ? clients[h.client] : null;
+        const at = `${h.evalDate}T12:00:00.000Z`;
+        const evaluated = !!(h.strengths || h.improve || h.agreements.length || h.feedbackDate || h.callType);
+        await saveReview({
+          id: h.id, callId: null, sdr: p.key, sdrName: p.name, leader: h.leader, client: str(c?.id, 120), clientName: str(c?.name, 120) ?? h.client,
+          callDate: h.callDate, dur: null, prospect: h.prospect, prospectJob: null, prospectCompany: null, alloScore: null, alloCrit: [],
+          alloStrength: null, alloImprove: null, reason: "Planilla de feedback de Tati (antes del panel)", auto: null, autoPeriod: null,
+          markedBy: "Planilla de Tati", markedAt: at, status: h.feedbackDate ? "feedback" : evaluated ? "evaluada" : "por_revisar",
+          evalDate: evaluated ? h.evalDate : null, evaluator: evaluated ? "tzavala@bullseye-abm.com" : null, callType: h.callType, result: h.result,
+          crit: {}, strengths: h.strengths, improve: h.improve, feedbackDate: h.feedbackDate,
+          agreements: h.agreements.map((a, i) => ({ id: `${h.id}-${i + 1}`, text: a.text, resp: "SDR", due: a.due ?? null, state: "En curso" })),
+          leaderComment: h.comment, updatedAt: at, updatedBy: "Planilla de Tati",
+        });
+        added++;
+      }
+      for (const h of HIST_SESSIONS) {
+        if (have.has(h.id)) continue;
+        const p = who(h.sdr);
+        await saveSession({ id: h.id, sdr: p.key, sdrName: p.name, date: h.date, time: h.time, done: h.date < today, note: "Del calendario de la planilla de Tati", by: "Planilla de Tati", at: new Date().toISOString() });
+        added++;
+      }
+      await setHistoryImported(email);
+      const sheet = await syncCoachingSheet();
+      return NextResponse.json({ added, sheet });
     }
     if (action === "sync") {
       return NextResponse.json({ sheet: await syncCoachingSheet() });
