@@ -28,52 +28,35 @@ export function ViewExec() {
     const fl = makeFilter(M, f);
     const a = agg(M, P, fl), b = Pp ? agg(M, Pp, fl) : null;
     const fc = forecast(M, fl, endOf(P));
-    const al = buildAlerts(M, f, P);
-    const wk = lastWeeks(M, endOf(P), 8).map((w) => ({ w, x: agg(M, weekPeriod(M, w), fl) }));
-    return { a, b, fc, al, att: attention(al), wk };
+    return { a, b, fc };
   }, [M, f, P, Pp]);
-  const { a, b, fc, al, att, wk } = d;
+  const { a, b, fc } = d;
   const cfg = M.cfg;
   const nsS = !ok(a.nsRate) ? "n" : a.nsRate <= cfg.noshowMax ? "g" : a.nsRate <= cfg.noshowMax * 1.25 ? "y" : "r";
   const cards: KCard[] = [
-    { ic: "target", l: "Cumplimiento general", v: pct(a.compl), of: "100%", prog: a.compl, progTxt: `Realizadas vs meta. Ponderado por cliente: ${pct(a.wcompl)}`, dl: dPP(ptype, a.compl, b?.compl), hl: true },
     { ic: "flag", l: "Meta de reuniones", v: fmt(a.goal), sub: ptype === "mes" && cfg.goalBase === "mes" ? `Meta completa del mes. Esperado a la fecha: ${fmt((fc.goalM * fc.elapsed) / (fc.total || 1), 1)}` : `Meta a la fecha. Meta del mes: ${fmt(fc.goalM)}` },
     { ic: "cal", l: "Reuniones agendadas", v: fmt(a.sched), of: fmt(a.schedGoal), prog: div(a.sched, a.schedGoal), dl: dPct(ptype, a.sched, b?.sched) },
     { ic: "check", l: "Reuniones realizadas", v: fmt(a.held), of: fmt(a.goal), prog: a.compl, dl: dPct(ptype, a.held, b?.held), hl: true },
     { ic: "clock", l: "Reuniones pendientes", v: fmt(a.pending), sub: "Agendadas que aún no ocurren" },
     { ic: "x", l: "No-show", v: fmt(a.noshow), sem: nsS, prog: ok(a.nsRate) ? c01(a.nsRate / cfg.noshowMax) : null, progTxt: `Tasa ${pct(a.nsRate)}, límite ${pct(cfg.noshowMax)}`, dl: dPct(ptype, a.noshow, b?.noshow, true) },
-    { ic: "pctg", l: "Tasa de asistencia", v: pct(a.attend), of: pct(cfg.attendTarget), prog: div(a.attend, cfg.attendTarget), dl: dPP(ptype, a.attend, b?.attend) },
-    { ic: "star", l: "Oportunidades generadas", v: fmt(a.opps), of: fmt(a.oppGoal), prog: div(a.opps, a.oppGoal), dl: dPct(ptype, a.opps, b?.opps) },
-    { ic: "zap", l: "Reunión → oportunidad", v: pct(a.m2o), of: pct(cfg.oppTarget), prog: div(a.m2o, cfg.oppTarget), dl: dPP(ptype, a.m2o, b?.m2o), hl: true },
     { ic: "phone", l: "Llamadas realizadas", v: fmt(a.calls), of: fmt(a.callGoal), prog: a.callPct, dl: dPct(ptype, a.calls, b?.calls) },
-    { ic: "users", l: "Contactados", v: fmt(a.contacted), of: fmt(a.contGoal), prog: div(a.contacted, a.contGoal), dl: dPct(ptype, a.contacted, b?.contacted) },
     { ic: "wifi", l: "Tasa de conexión", v: pct(a.conn, 1), of: pct(cfg.connectTarget), prog: div(a.conn, cfg.connectTarget), dl: dPP(ptype, a.conn, b?.conn) },
-    a.chUnavailable
-      ? { ic: "act", l: "Actividades realizadas", v: "—", sub: "Solo llamadas: el cliente no tiene HubSpot conectado (o hay filtro de país)" }
-      : { ic: "act", l: "Actividades realizadas", v: fmt(a.acts), of: fmt(a.actGoal), prog: a.actPct, dl: dPct(ptype, a.acts, b?.acts) },
-    { ic: "mic", l: "Puntaje de llamadas", v: fmt(a.qScore), of: fmt(cfg.qTarget), sem: qSt(M, a.qScore), prog: a.qPct, progTxt: ok(a.qScore) ? `${QBN[qBand(M, a.qScore)]}. ${fmt(a.qN)} llamadas evaluadas` : "Sin evaluaciones", dl: dPts(ptype, a.qScore, b?.qScore), hl: true },
   ];
   const gs = sem(M, a.compl);
   const fcol = fc.st === "n" ? COLORS.n : COLORS[fc.st];
   const scale = Math.max(fc.goalM, fc.proj) * 1.05 || 1;
-  const fs: [string, number, string][] = [["Llamadas", a.calls, COLORS.primary], ["Contactados", a.contacted, COLORS.sky], ["Agendadas", a.sched, COLORS.violet], ["Realizadas", a.held, COLORS.teal], ["Oportunidades", a.opps, COLORS.magenta]];
-  const mx = Math.log10(a.calls + 1) || Math.log10(a.sched + 1) || 1;
-  const convs = [a.conn, a.c2m, a.concr, a.m2o];
-  const cl = ["Llamada → contacto", "Contacto → reunión", "Agendada → realizada", "Realizada → oportunidad"];
-  const weekData = wk.map(({ w, x }) => ({ l: `Sem ${w.short}`, held: x.held, goal: +x.goal.toFixed(1), sched: x.sched, st: sem(M, x.compl) }));
 
   return (
     <>
       <DecideToday />
-      <div className="cs-hero">
+      <div className="cs-hero" style={{ gridTemplateColumns: "minmax(0, 1.15fr) minmax(0, 1fr)" }}>
         <div className="cs-card">
           <CardH t="Cumplimiento general" p={`Reuniones realizadas vs meta. Ponderado por cliente: ${pct(a.wcompl)}`} right={<div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}><SemPill s={gs} />{ptype === "mes" ? <GoalSeg /> : null}</div>} />
           <div className="cs-target">
-            <Rings items={[{ v: a.compl, col: COLORS[gs] }, { v: div(a.attend, cfg.attendTarget), col: COLORS.teal }, { v: div(a.m2o, cfg.oppTarget), col: COLORS.magenta }]} center={pct(a.compl)} sub="de la meta" />
+            <Rings items={[{ v: a.compl, col: COLORS[gs] }, { v: div(a.attend, cfg.attendTarget), col: COLORS.teal }]} center={pct(a.compl)} sub="de la meta" />
             <div className="cs-rl">
               <div><i style={{ background: COLORS[gs] }} /><span>Realizadas vs meta</span><b>{pct(a.compl)}</b></div>
               <div><i style={{ background: COLORS.teal }} /><span>Asistencia vs objetivo</span><b>{pct(div(a.attend, cfg.attendTarget))}</b></div>
-              <div><i style={{ background: COLORS.magenta }} /><span>Reunión → opp vs objetivo</span><b>{pct(div(a.m2o, cfg.oppTarget))}</b></div>
             </div>
           </div>
           <div className="cs-stats">
@@ -100,40 +83,10 @@ export function ViewExec() {
             <div><span>Promedio diario actual</span><b>{fmt(fc.avg, 1)}</b></div>
             <div><span>Ritmo necesario para la meta</span><b className={fc.need > fc.avg ? "cs-rt" : "cs-gt"}>{fc.remaining ? `${fmt(fc.need, 1)} / día` : "—"}</b></div>
             <div><span>Reuniones pendientes en agenda</span><b>{fmt(fc.pending)}</b></div>
-            <div><span>Oportunidades proyectadas</span><b>{fmt(fc.oppProj)}</b></div>
           </div>
-        </div>
-        <div className="cs-card cs-att-card">
-          <CardH t="Atención del líder" p="Las 5 situaciones que requieren intervención" right={<button className="cs-btn" onClick={() => go("alerts")}><Ic n="bell" s={14} /> Ver todas ({al.filter((x) => x.lvl !== "g").length})</button>} />
-          <div className="cs-att">{att.length ? att.map((x, i) => <AlertItem key={i} a={x} />) : <p className="cs-muted">Sin situaciones críticas en este período.</p>}</div>
         </div>
       </div>
       <KGrid cards={cards} />
-      <div className="cs-g21 cs-mt">
-        <div className="cs-card">
-          <CardH t="Ritmo semanal" p="Reuniones realizadas por semana vs meta. El color de la barra indica el semáforo de esa semana" />
-          <div className="cs-cw l">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={weekData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                <CartesianGrid vertical={false} stroke={COLORS.border} />
-                <XAxis dataKey="l" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fontSize: 12 }} tickLine={false} axisLine={false} allowDecimals={false} />
-                <Tooltip formatter={(v: any) => fmt(Number(v), 1)} />
-                {legend}
-                <Bar dataKey="held" name="Realizadas" radius={[8, 8, 0, 0]} maxBarSize={38}>
-                  {weekData.map((x, i) => <Cell key={i} fill={COLORS[x.st]} fillOpacity={0.85} />)}
-                </Bar>
-                <Line dataKey="goal" name="Meta" stroke={COLORS.text} strokeDasharray="5 4" strokeWidth={1.5} dot={false} />
-                <Line dataKey="sched" name="Agendadas" stroke={COLORS.primary} strokeWidth={2.5} dot={{ r: 3 }} type="monotone" />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-        <div className="cs-card">
-          <CardH t="De actividad a resultado" p="Conversión entre etapas del período" right={<button className="cs-btn" onClick={() => go("mtg")}>Ver embudo</button>} />
-          <Funnel stages={fs} convs={convs} labels={cl} mx={mx} />
-        </div>
-      </div>
     </>
   );
 }
@@ -161,7 +114,8 @@ export function Funnel({ stages, convs, labels, mx, extra }: { stages: [string, 
 }
 
 // ─── Ranking de SDR ─────────────────────────────────────────────────────────
-const RCOLS: [string, string, string?][] = [["name", "SDR", "l"], ["leader", "Líder", "l"], ["goal", "Meta"], ["mtgTotal", "Reuniones"], ["held", "Realizadas"], ["pending", "Pendientes"], ["resch", "Reagendar"], ["compl", "Cumplimiento"], ["qScore", "Puntaje llamadas"], ["noshow", "No-show"], ["calls", "Llamadas"], ["contacted", "Conectados"], ["conn", "Conexión"], ["opps", "Oportunidades"], ["m2o", "Reunión → opp"]];
+// Menos es más (22-dic-2026, pedido de Ingri): solo las columnas para decidir.
+const RCOLS: [string, string, string?][] = [["name", "SDR", "l"], ["leader", "Líder", "l"], ["goal", "Meta"], ["held", "Realizadas"], ["pending", "Pendientes"], ["compl", "Cumplimiento"], ["noshow", "No-show"], ["calls", "Llamadas"], ["conn", "Conexión"]];
 const MEDAL = ["🥇", "🥈", "🥉"];
 
 export function ViewRank() {
@@ -205,36 +159,13 @@ export function ViewRank() {
 
   return (
     <>
-      <div className="cs-podium">
-        {pod.map((r) => (
-          <div key={r.s.key} className={`cs-pod p${r.rank}`} onClick={() => openSdr(r.s.key)}>
-            <div className="md">{MEDAL[(r.rank ?? 1) - 1]}</div>
-            <Av s={r.s} z={44} />
-            <h4>{r.s.name}</h4>
-            <small className="cs-muted">{r.s.group === "cell" ? `Equipo ${leaderLabel(M, r.s)}` : leaderLabel(M, r.s)}</small>
-            <div className="big" style={{ color: COLORS[sem(M, r.a.compl)] }}>{pct(r.a.compl)}</div>
-            <small className="cs-muted">{fmt(r.a.held)} de {fmt(r.a.goal, 1)} reuniones</small>
-          </div>
-        ))}
-      </div>
-      <Sec t="Destacados del período" p="Haz clic para abrir la ficha del SDR" />
-      <div className="cs-hls">
-        {H.map(([i, l, b, fm, c]) =>
-          b ? (
-            <div key={l} className="cs-hlc" style={{ ["--c" as any]: c }} onClick={() => openSdr(b.r.s.key)}>
-              <span className="i"><Ic n={i} s={17} /></span>
-              <div><small>{l}</small><b>{b.r.s.name}</b><em>{fm(b.v)}</em></div>
-            </div>
-          ) : null
-        )}
-      </div>
       {ptype === "mes" ? (
         <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, margin: "18px 0 -8px" }}>
           <small className="cs-muted">Cumplimiento vs</small>
           <GoalSeg />
         </div>
       ) : null}
-      <Sec t="Ranking individual" p={`Ordenado por ${(RCOLS.find((c) => c[0] === k) ?? ["", ""])[1].toLowerCase()}. Haz clic en un encabezado para cambiar el criterio. Solo SDR activos en la Maestra. Reuniones, realizadas, pendientes, reagendar y no-show se cuentan por fecha de la reunión`} />
+      <Sec t="Ranking individual" p={`Ordenado por ${(RCOLS.find((c) => c[0] === k) ?? ["", ""])[1].toLowerCase()}. Haz clic en un encabezado para cambiar el criterio. Solo SDR activos en la Maestra. Realizadas, pendientes y no-show se cuentan por fecha de la reunión`} />
       <div className="cs-card">
         <div className="cs-tw">
           <table>
@@ -257,18 +188,12 @@ export function ViewRank() {
                     <td className="l"><Who s={r.s} /></td>
                     <td className="l"><span className="cs-tag" style={{ color: leaderColor(M, r.s) }}>{leaderLabel(M, r.s)}</span></td>
                     <td>{fmt(a.goal, 1)}</td>
-                    <td>{fmt(a.mtgTotal)}</td>
                     <td><b>{fmt(a.held)}</b></td>
                     <td>{fmt(a.pending)}</td>
-                    <td className={a.resch ? "cs-yt" : ""}>{fmt(a.resch)}</td>
                     <td><Pill v={a.compl} /><Mini v={a.compl} /></td>
-                    <td><QChip v={a.qScore} withNum /></td>
                     <td className={ok(a.nsRate) && a.nsRate > M.cfg.noshowMax ? "cs-rt" : ""}>{fmt(a.noshow)} <small className="cs-muted">({pct(a.nsRate)})</small></td>
                     <td>{fmt(a.calls)}</td>
-                    <td>{fmt(a.contacted)}</td>
                     <td className={ok(a.conn) && a.conn < M.cfg.connectMin ? "cs-rt" : ""}>{pct(a.conn, 1)}</td>
-                    <td>{fmt(a.opps)}</td>
-                    <td>{pct(a.m2o)}</td>
                   </tr>
                 );
               })}
@@ -406,15 +331,14 @@ export function ViewLeaders() {
   }
   const [A, B] = L;
   const cfg = M.cfg;
+  // Menos es más (22-dic-2026): solo lo que compara el cumplimiento de las células.
   const Mx: [string, (x: typeof A) => number | null, (v: number | null) => string, boolean?, boolean?][] = [
-    ["Meta del equipo", (x) => x.a.goal, (v) => fmt(v, 1), false, true], ["Reuniones agendadas", (x) => x.a.sched, (v) => fmt(v)], ["Reuniones realizadas", (x) => x.a.held, (v) => fmt(v)],
-    ["Cumplimiento", (x) => x.a.compl, (v) => pct(v)], ["No-show", (x) => x.a.noshow, (v) => fmt(v), true], ["Tasa de no-show", (x) => x.a.nsRate, (v) => pct(v), true],
-    ["Llamadas", (x) => x.a.calls, (v) => fmt(v)], ["Conexiones", (x) => x.a.contacted, (v) => fmt(v)], ["Tasa de conexión", (x) => x.a.conn, (v) => pct(v, 1)],
-    ["Oportunidades", (x) => x.a.opps, (v) => fmt(v)], ["Reunión → opp", (x) => x.a.m2o, (v) => pct(v)], ["Puntaje de llamadas", (x) => x.a.qScore, (v) => (ok(v) ? fmt(v, 1) + " pts" : "—")],
-    ["Realizadas por SDR", (x) => div(x.a.held, x.n), (v) => fmt(v, 1)], ["Llamadas por SDR/día", (x) => x.a.callsPerDay, (v) => fmt(v)], ["Oportunidades por SDR", (x) => div(x.a.opps, x.n), (v) => fmt(v, 1)],
+    ["Meta del equipo", (x) => x.a.goal, (v) => fmt(v, 1), false, true], ["Reuniones realizadas", (x) => x.a.held, (v) => fmt(v)],
+    ["Cumplimiento", (x) => x.a.compl, (v) => pct(v)], ["Tasa de no-show", (x) => x.a.nsRate, (v) => pct(v), true],
+    ["Llamadas por SDR/día", (x) => x.a.callsPerDay, (v) => fmt(v)], ["Tasa de conexión", (x) => x.a.conn, (v) => pct(v, 1)],
   ];
   const lead = (A.a.compl || 0) >= (B.a.compl || 0) ? A : B, other = lead === A ? B : A;
-  const gaps = ([["tasa de conexión", (x: typeof A) => x.a.conn], ["asistencia", (x: typeof A) => x.a.attend], ["reunión → oportunidad", (x: typeof A) => x.a.m2o], ["cumplimiento de llamadas", (x: typeof A) => x.a.callPct]] as const)
+  const gaps = ([["tasa de conexión", (x: typeof A) => x.a.conn], ["asistencia", (x: typeof A) => x.a.attend], ["cumplimiento de llamadas", (x: typeof A) => x.a.callPct]] as const)
     .map(([n, fn]) => ({ n, a: fn(A), b: fn(B), d: (fn(A) || 0) - (fn(B) || 0) }))
     .filter((g) => ok(g.a) || ok(g.b))
     .sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
@@ -454,74 +378,6 @@ export function ViewLeaders() {
           );
         })}
         <p className="cs-note">Las células suman solo a sus integrantes: la meta y las reuniones propias de cada líder se cuentan aparte (grupo &quot;Líderes&quot;).</p>
-      </div>
-      <div className="cs-g2 cs-mt">
-        <div className="cs-card">
-          <CardH t="Perfil de desempeño" p="Cada eje muestra el % del objetivo alcanzado" />
-          <div className="cs-cw l">
-            <ResponsiveContainer width="100%" height="100%">
-              <RadarChart data={radar} outerRadius="72%">
-                <PolarGrid stroke={COLORS.border} />
-                <PolarAngleAxis dataKey="ax" tick={{ fontSize: 12, fill: "#6B6884" }} />
-                <PolarRadiusAxis domain={[0, 1.2]} tick={false} axisLine={false} />
-                <Radar name={A.l.name} dataKey="A" stroke={A.col} fill={A.col} fillOpacity={0.18} strokeWidth={2} />
-                <Radar name={B.l.name} dataKey="B" stroke={B.col} fill={B.col} fillOpacity={0.18} strokeWidth={2} />
-                <Tooltip formatter={(v: any) => `${pct(Number(v))} del objetivo`} />
-                {legend}
-              </RadarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-        <div className="cs-card">
-          <CardH t="Tendencia semanal" p="Cumplimiento semanal de cada célula" />
-          <div className="cs-cw l">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={trend} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-                <CartesianGrid vertical={false} stroke={COLORS.border} />
-                <XAxis dataKey="l" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} />
-                <YAxis tickFormatter={pctTick} tick={{ fontSize: 12 }} tickLine={false} axisLine={false} />
-                <Tooltip formatter={(v: any) => pct(Number(v))} />
-                {legend}
-                <Line dataKey="A" name={`Equipo ${A.l.short}`} stroke={A.col} strokeWidth={2.5} dot={{ r: 3 }} type="monotone" connectNulls />
-                <Line dataKey="B" name={`Equipo ${B.l.short}`} stroke={B.col} strokeWidth={2.5} dot={{ r: 3 }} type="monotone" connectNulls />
-                <Line dataKey={() => cfg.green} name="Umbral verde" stroke={COLORS.n} strokeDasharray="5 4" dot={false} strokeWidth={1} />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-      <div className="cs-card cs-mt">
-        <CardH t="Cumplimiento por SDR" p="Color según la célula de cada SDR. Haz clic para abrir su ficha" />
-        <div className="cs-cw">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={team.map((r) => ({ l: r.s.short, v: r.a.compl, key: r.s.key, col: leaderColor(M, r.s) }))} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke={COLORS.border} />
-              <XAxis dataKey="l" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} interval={0} />
-              <YAxis tickFormatter={pctTick} tick={{ fontSize: 12 }} tickLine={false} axisLine={false} />
-              <Tooltip formatter={(v: any) => ["Cumplimiento: " + pct(Number(v)), ""]} />
-              <Bar dataKey="v" radius={[8, 8, 0, 0]} maxBarSize={34}>
-                {team.map((r) => <Cell key={r.s.key} fill={leaderColor(M, r.s)} fillOpacity={0.85} />)}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-      <div className="cs-g2 cs-mt">
-        {[A, B].map((x) => (
-          <div className="cs-card" key={x.l.key}>
-            <CardH t={`Equipo ${x.l.short}`} p={`${x.n} SDR`} />
-            <div className="cs-tw">
-              <table>
-                <thead><tr><th className="l">SDR</th><th>Meta</th><th>Realizadas</th><th>Cumplimiento</th><th>Conexión</th><th>Reunión → opp</th></tr></thead>
-                <tbody>
-                  {rowsAll.filter((r) => r.s.leaderKey === x.l.key).map((r) => (
-                    <tr key={r.s.key}><td className="l"><Who s={r.s} /></td><td>{fmt(r.a.goal, 1)}</td><td><b>{fmt(r.a.held)}</b></td><td><Pill v={r.a.compl} /></td><td>{pct(r.a.conn, 1)}</td><td>{pct(r.a.m2o)}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ))}
       </div>
     </>
   );
