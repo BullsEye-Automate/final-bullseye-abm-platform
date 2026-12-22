@@ -2,8 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getActiSession } from "@/lib/acti/server";
+import { isTrialPlan } from "@/lib/acti/plans";
 import { loadActiHome, type ActiHome } from "@/lib/acti/home";
 import { nextEventForMember } from "@/lib/acti/events";
+import { loadBillingProfile } from "@/lib/acti/billingServer";
+import { profileComplete } from "@/lib/acti/payments";
 
 export const dynamic = "force-dynamic";
 
@@ -25,10 +28,14 @@ export default async function ActiHomePage() {
   const s = await getActiSession();
   if (!s) redirect("/login");
   const db = supabaseAdmin();
-  const [home, nextEvent] = await Promise.all([
+  const paidPlan = !isTrialPlan(s.plan) && (s.plan.baseUf > 0 || s.plan.perMeetingUf > 0);
+  const [home, nextEvent, billingProfile] = await Promise.all([
     loadActiHome(db, s.user.clientId, s.member, s.plan, s.config),
     nextEventForMember(db, s.user.clientId).catch(() => null),
+    // undefined = no se pudo leer (sin migración): no se muestra el aviso
+    paidPlan ? loadBillingProfile(db, s.user.clientId).catch(() => undefined) : Promise.resolve(undefined),
   ]);
+  const missingBilling = paidPlan && billingProfile !== undefined && !profileComplete(billingProfile);
   const firstName = s.user.fullName?.split(/\s+/)[0];
 
   return (
@@ -41,6 +48,13 @@ export default async function ActiHomePage() {
             : `Tu plan ${home.planName} garantiza ${home.month.goal} reuniones al mes.`}
         </p>
       </div>
+
+      {missingBilling && (
+        <div className="acti-banner warn">
+          <span><b>Completa tus datos de facturación</b> (razón social, RUT, giro, dirección y contacto) antes de tu primer cobro.</span>
+          <Link href="/acti/facturacion#datos-facturacion" className="acti-btn sm">Completar</Link>
+        </div>
+      )}
 
       {home.isTrial && home.trial ? <TrialBlock home={home} /> : <MonthBlock home={home} />}
 

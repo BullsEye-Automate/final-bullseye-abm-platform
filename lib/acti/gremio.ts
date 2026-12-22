@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listActiMembers, loadActiConfig, type ActiMember } from "@/lib/acti/server";
-import { billForMonth, closedBills, monthOverview } from "@/lib/acti/billingServer";
+import { billForMonth, closedBillRows, closedBills, monthOverview } from "@/lib/acti/billingServer";
+import { revenueShareReleased, revenueShareReport, splitRevenueShare, type PaymentStatus } from "@/lib/acti/payments";
 import { lastDayOf, prevMonth, round2 } from "@/lib/acti/billing";
 import { monthlyCompanyQuota, PLAN_IDS, type ActiPlanId } from "@/lib/acti/plans";
 import { chileToday } from "@/lib/acti/home";
@@ -33,6 +34,10 @@ export type SocioRow = {
   opportunities: number;
   totalUf: number;
   revenueShareUf: number;
+  billClosed: boolean;
+  paymentStatus: PaymentStatus | null;   // null = mes en curso o sin cerrar
+  paidAt: string | null;
+  revenueShareReleased: boolean;         // el 10% se libera solo con la factura pagada
 };
 
 const monthOf = (iso: string) => iso.slice(0, 7);
@@ -112,6 +117,10 @@ export async function socioRows(db: SupabaseClient, month: string): Promise<Soci
         opportunities: feedback.filter((f) => f.oportunidad === "si").length,
         totalUf: bill?.totalUf ?? 0,
         revenueShareUf: bill?.revenueShareUf ?? 0,
+        billClosed: bill?.closed ?? false,
+        paymentStatus: bill?.closed ? bill.paymentStatus : null,
+        paidAt: bill?.paidAt ?? null,
+        revenueShareReleased: bill ? revenueShareReleased(bill) : false,
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -123,6 +132,7 @@ export async function gremioOverview(db: SupabaseClient, month: string) {
   const live = rows.filter((r) => r.status !== "baja");
   const byPlan = PLAN_IDS.map((p) => ({ plan: p, socios: live.filter((r) => r.plan === p).length }));
   const sum = (k: "done" | "scheduled" | "noShows" | "requested" | "opportunities" | "guaranteed") => live.reduce((s, r) => s + r[k], 0);
+  const share = splitRevenueShare(live.map((r) => ({ closed: r.billClosed, paymentStatus: r.paymentStatus, revenueShareUf: r.revenueShareUf })));
   const today = chileToday();
   const { data: events } = await db
     .from("acti_events")
@@ -155,6 +165,8 @@ export async function gremioOverview(db: SupabaseClient, month: string) {
       requested: sum("requested"),
       opportunities: sum("opportunities"),
       revenueShareUf: round2(live.reduce((s, r) => s + r.revenueShareUf, 0)),
+      revenueShareReleasedUf: share.releasedUf,
+      revenueSharePendingUf: share.pendingUf,
     },
     rows,
     events: evs.map((e) => ({ ...e, attendees: regCount.get(e.id) ?? 0, meetingsConfirmed: mtgCount.get(e.id) ?? 0 })),
@@ -169,7 +181,7 @@ function countBy(rows: { event_id: string }[]) {
 
 // Revenue share de ACTI mes a mes (últimos n meses, el actual en vivo)
 export async function revenueShareSeries(db: SupabaseClient, months = 6) {
-  const out: { month: string; closed: boolean; socios: number; baseUf: number; revenueShareUf: number; revenueShareClp: number | null }[] = [];
+  const out: { month: string; closed: boolean; socios: number; baseUf: number; revenueShareUf: number; revenueShareClp: number | null; releasedUf: number; pendingUf: number; paidInvoices: number }[] = [];
   let m = monthOf(chileToday());
   for (let i = 0; i < Math.max(1, Math.min(12, months)); i++) {
     const o = await monthOverview(db, m);
@@ -182,6 +194,8 @@ export async function revenueShareSeries(db: SupabaseClient, months = 6) {
       baseUf: o.totals.baseUf,
       revenueShareUf: o.totals.revenueShareUf,
       revenueShareClp: clp.length && clp.every((x) => x !== null) ? Math.round(clp.reduce((s, x) => s + (x ?? 0), 0)) : null,
+      ...splitRevenueShare(o.rows),
+      paidInvoices: paying.filter((r) => r.closed && r.paymentStatus === "pagada").length,
     });
     m = prevMonth(m);
   }
@@ -221,34 +235,53 @@ export async function gremioSocioDetail(db: SupabaseClient, member: ActiMember, 
       };
     }),
     requests: board.map((b) => ({ company: b.company, stage: b.stage, detail: b.detail, requestedAt: b.requestedAt, meetingDate: b.meetingDate, personas: b.personas })),
-    bill: { ...bill, lines: bill.lines.map((l) => ({ ...l })) },
-    history,
+    bill: { ...bill, lines: bill.lines.map((l) => ({ ...l })), revenueShareReleased: revenueShareReleased(bill) },
+    history: history.map((h) => ({ ...h, revenueShareReleased: revenueShareReleased(h) })),
   };
 }
 
 // Reporte mensual del revenue share (al cerrar el mes, cron acti-facturacion):
-// a los administradores ACTI activos y al equipo. Solo totales por socio
-// (base y revenue share), sin reuniones ni prospectos.
+// a los administradores ACTI activos y al equipo. Solo totales por socio, sin
+// reuniones ni prospectos.
+//
+// Convenio BullsEye–ACTI: el 10% se libera solo cuando el socio pagó esa
+// factura. El correo separa (revenueShareReport en payments.ts):
+//   1. Liberado para pago = facturas que el socio pagó durante `month`.
+//   2. Por liberar = facturas cerradas aún pendientes o atrasadas (informativo).
+//   3. Generado por las facturas de `month` (informativo).
 export async function sendRevenueShareReport(db: SupabaseClient, month: string) {
   const { activeAdminEmails } = await import("@/lib/acti/admins");
   const { teamAlertRecipients } = await import("@/lib/acti/demand");
   const { escHtml, sendActiMail } = await import("@/lib/acti/mail");
-  const o = await monthOverview(db, month);
-  const paying = o.rows.filter((r) => r.revenueShareUf > 0);
+  const [o, all] = await Promise.all([monthOverview(db, month), closedBillRows(db)]);
+  const ids = [...new Set(all.map((r) => r.clientId))];
+  const { data: clients } = ids.length ? await db.from("clients").select("id, name").in("id", ids) : { data: [] };
+  const names = new Map(((clients ?? []) as { id: string; name: string }[]).map((c) => [c.id, c.name]));
+  const report = revenueShareReport(all.map((r) => ({ ...r, clientName: names.get(r.clientId) ?? "—" })), month);
+
+  const fmt = (n: number) => `${n.toLocaleString("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} UF`;
   const clp = (n: number | null) => (n === null ? "—" : `$${Math.round(n).toLocaleString("es-CL")}`);
   const td = (v: string, right = false) => `<td style="padding:4px 8px${right ? ";text-align:right" : ""}">${v}</td>`;
-  const rows = paying
-    .map((r) => `<tr>${td(escHtml(r.clientName))}${td(escHtml(r.plan))}${td(`${r.baseUf} UF`, true)}${td(`${r.revenueShareUf} UF`, true)}</tr>`)
+  const th = (v: string, right = false) => `<th align="${right ? "right" : "left"}" style="padding:4px 8px">${v}</th>`;
+  const table = (head: string, body: string) => `<table style="border-collapse:collapse;font-size:13px"><tr style="color:#666">${head}</tr>${body}</table>`;
+  const releasedRows = report.released
+    .map((r) => `<tr>${td(escHtml(r.clientName))}${td(escHtml(r.month))}${td(escHtml(r.paidAt ?? "—"))}${td(fmt(r.revenueShareUf), true)}${td(clp(r.revenueShareClp), true)}</tr>`)
     .join("");
-  const totalClp = paying.every((r) => r.revenueShareClp !== null) ? paying.reduce((s, r) => s + (r.revenueShareClp ?? 0), 0) : null;
+  const pendingRows = report.pending
+    .map((r) => `<tr>${td(escHtml(r.clientName))}${td(escHtml(r.month))}${td(r.paymentStatus === "atrasada" ? "Atrasada" : "Pendiente")}${td(fmt(r.revenueShareUf), true)}</tr>`)
+    .join("");
   const html =
-    `<p>Revenue share de ACTI del mes <b>${month}</b>${o.closed ? " (mes cerrado)" : " (en vivo)"}: <b>${o.totals.revenueShareUf} UF</b> (${clp(totalClp)}), ` +
-    `${paying.length} ${paying.length === 1 ? "socio" : "socios"} con base mensual.</p>` +
-    (rows
-      ? `<table style="border-collapse:collapse;font-size:13px"><tr style="color:#666"><th align="left">Socio</th><th align="left">Plan</th><th align="right">Base</th><th align="right">Revenue share</th></tr>${rows}</table>`
-      : "<p>Ningún socio con base mensual en el mes.</p>");
+    `<p><b>Revenue share de ACTI liberado para pago en ${escHtml(month)}: ${fmt(report.releasedUf)}</b> (${clp(report.releasedClp)}). ` +
+    `Es el 10% del fee fijo de las facturas que los socios pagaron durante el mes.</p>` +
+    (releasedRows
+      ? table(`${th("Socio")}${th("Factura de")}${th("Pagada el")}${th("10% ACTI", true)}${th("CLP", true)}`, releasedRows)
+      : "<p>Ningún socio pagó facturas en el mes.</p>") +
+    `<p style="margin-top:18px"><b>Por liberar: ${fmt(report.pendingUf)}</b> en ${report.pending.length} ${report.pending.length === 1 ? "factura" : "facturas"} aún sin pagar. ` +
+    `<i>No es pagable todavía:</i> se libera cuando el socio pague cada factura.</p>` +
+    (pendingRows ? table(`${th("Socio")}${th("Factura de")}${th("Estado")}${th("10% ACTI", true)}`, pendingRows) : "") +
+    `<p style="margin-top:18px;color:#666">Generado por las facturas de ${escHtml(month)}${o.closed ? " (mes cerrado)" : " (en vivo)"}: ${fmt(o.totals.revenueShareUf)}; se libera a medida que los socios paguen.</p>`;
   const admins = await activeAdminEmails().catch(() => [] as string[]);
-  return sendActiMail([...admins, ...teamAlertRecipients()], `ACTI · Revenue share ${month}: ${o.totals.revenueShareUf} UF`, html, {
+  return sendActiMail([...admins, ...teamAlertRecipients()], `ACTI · Revenue share liberado en ${month}: ${fmt(report.releasedUf)}`, html, {
     href: "/acti-gremio",
     label: "Abrir la vista ACTI",
   });
