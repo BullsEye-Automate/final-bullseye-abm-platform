@@ -116,31 +116,6 @@ export function ViewEvo() {
           </ResponsiveContainer>
         </div>
       </div>
-      <div className="cs-card cs-mt">
-        <CardH t="Agendadas por SDR, mes a mes" p="Promedio = agendadas ÷ meses con al menos una agendada. Ordenado por promedio" />
-        <div className="cs-tw">
-          <table>
-            <thead><tr><th className="l">SDR</th>{months.map((x) => <th key={x.m}>{x.l}{x.partial ? "*" : ""}</th>)}<th>Total</th><th>Promedio</th></tr></thead>
-            <tbody>
-              {sdrs.map((r) => (
-                <tr key={r.key} className={r.inRoster ? "click" : ""} onClick={() => r.inRoster && openSdr(r.key)}>
-                  <td className="l"><div className="cs-who"><Av s={r.s} /><div><b>{r.s.name}</b></div></div></td>
-                  {r.vals.map((v, i) => <td key={i} className={v ? "" : "cs-muted"}>{v || "—"}</td>)}
-                  <td><b>{fmt(r.total)}</b></td>
-                  <td><b>{fmt(r.avg, 1)}</b></td>
-                </tr>
-              ))}
-              <tr className="tot">
-                <td className="l"><b>Promedio por SDR</b></td>
-                {months.map((x) => <td key={x.m}><b>{fmt(x.avg, 1)}</b></td>)}
-                <td><b>{fmt(months.reduce((a, x) => a + x.sched, 0))}</b></td>
-                <td><b>{fmt(yearAvg, 1)}</b></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        {months.some((x) => x.partial) ? <p className="cs-note">* Mes en curso (no entra en el promedio del año).</p> : null}
-      </div>
     </>
   );
 }
