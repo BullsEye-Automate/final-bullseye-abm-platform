@@ -10,7 +10,7 @@ import { chileToday, dayLong, dayShort, monthLabel, monthOf, shiftMonth, MN } fr
 import {
   DEFAULT_CONFIG, type AlloMonthResponse, type BaseResponse, type CellsConfig, type HubspotMonthResponse,
 } from "@/lib/celulasSdr/types";
-import { CellsCtx, Ic, type ViewState } from "./components/ui";
+import { CellsCtx, Ic, useCells, type ViewState } from "./components/ui";
 import { ViewAlerts, ViewExec, ViewLeaders, ViewRank } from "./views/Direccion";
 import { ViewAct, ViewAvg, ViewClients, ViewConn, ViewMtg, ViewQual } from "./views/Operacion";
 import { ViewCal, ViewEff, ViewFicha, ViewTrend } from "./views/Analisis";
@@ -26,26 +26,44 @@ import ConfigModal from "./ConfigModal";
 // Oportunidad → Resultado. Todos los usuarios ven toda la información.
 
 // np = la vista no usa el período ni los filtros del módulo (se ocultan).
-const VIEWS: Record<string, { t: string; s: string; ic: string; g?: string; np?: boolean; C: () => JSX.Element }> = {
-  exec: { t: "Resumen ejecutivo", s: "¿Estamos cumpliendo la meta?", ic: "gauge", g: "Dirección", C: ViewExec },
-  rank: { t: "Ranking de SDR", s: "Quién cumple y quién necesita apoyo", ic: "trophy", C: ViewRank },
-  leaders: { t: "Comparación de líderes", s: "Célula contra célula", ic: "users", C: ViewLeaders },
-  alerts: { t: "Alertas de gestión", s: "Situaciones que requieren intervención", ic: "bell", C: ViewAlerts },
-  act: { t: "Actividad SDR", s: "Actividad realizada vs actividad esperada", ic: "act", g: "Operación", C: ViewAct },
-  avg: { t: "Promedio diario de actividad", s: "Promedio diario del equipo, semana a semana y mes a mes", ic: "cal", C: ViewAvg },
-  conn: { t: "Tasa de conexión", s: "Eficiencia de las llamadas", ic: "wifi", C: ViewConn },
-  qual: { t: "Calidad de llamadas", s: "Puntaje y calificación de las llamadas de cada SDR", ic: "mic", C: ViewQual },
-  mtg: { t: "Reuniones y no-show", s: "Del contacto a la oportunidad", ic: "funnel", C: ViewMtg },
-  clients: { t: "Cumplimiento por cliente", s: "Ponderado según meta y peso de cada cuenta", ic: "bld", C: ViewClients },
+// hide = fuera del menú (se abre con ?vista=<clave> o desde otra vista).
+// Menú reducido a 8 vistas (22-dic-2026, pedido de Ingri: dejar solo lo que se
+// usa para decidir): Comparación de líderes va dentro de Ranking, Calidad de
+// llamadas dentro de Actividad y Reuniones y no-show dentro de Evolución de
+// reuniones. Las demás quedan fuera del menú, sin borrarse.
+const VIEWS: Record<string, { t: string; s: string; ic: string; g?: string; np?: boolean; hide?: boolean; C: () => JSX.Element }> = {
+  exec: { t: "Resumen ejecutivo", s: "¿Estamos cumpliendo la meta? Y qué decidir hoy", ic: "gauge", g: "Decidir hoy", C: ViewExec },
+  rank: { t: "Ranking de SDR", s: "Quién cumple, célula contra célula y reparto por cuenta", ic: "trophy", C: ViewRankFull },
   registro: { t: "Registro de reuniones", s: "La planilla API Reuniones, con filtros y la reconfirmación del piloto", ic: "cal", C: ViewRegistro },
   feriados: { t: "Alerta de feriados", s: "Feriados de Chile, México, Colombia, Perú y Argentina, y reuniones agendadas en feriado.", ic: "flag", np: true, C: ViewFeriados },
-  cal: { t: "Calendario de desempeño", s: "Desempeño de cada SDR por día", ic: "grid", g: "Análisis", C: ViewCal },
-  trend: { t: "Tendencia semanal", s: "Ritmo de desempeño semana a semana", ic: "trend", C: ViewTrend },
-  evo: { t: "Evolutivo mensual", s: "Reuniones agendadas por SDR mes a mes, de enero a la fecha", ic: "trend", C: ViewEvo },
+  clients: { t: "Cumplimiento por cliente", s: "Ponderado según meta y peso de cada cuenta", ic: "bld", g: "Seguimiento", C: ViewClients },
+  act: { t: "Actividad y calidad", s: "Llamadas vs meta, conexión y puntaje de las llamadas de cada SDR", ic: "act", C: ViewActQual },
+  evo: { t: "Evolución de reuniones", s: "Del contacto a la reunión, no-show y reuniones mes a mes", ic: "trend", g: "Análisis", C: ViewMtgEvo },
   devol: { t: "Devoluciones", s: "Empresas y contactos que los SDR devuelven a prospección, y por qué", ic: "repeat", C: ViewDevoluciones },
-  eff: { t: "Indicadores de eficiencia", s: "Cantidad vs calidad de la actividad", ic: "zap", C: ViewEff },
-  ficha: { t: "Ficha individual", s: "Productividad detallada por SDR", ic: "user", C: ViewFicha },
+  // fuera del menú
+  ficha: { t: "Ficha individual", s: "Productividad detallada por SDR", ic: "user", hide: true, C: ViewFicha },
+  alerts: { t: "Alertas de gestión", s: "Situaciones que requieren intervención", ic: "bell", hide: true, C: ViewAlerts },
+  avg: { t: "Promedio diario de actividad", s: "Promedio diario del equipo, semana a semana y mes a mes", ic: "cal", hide: true, C: ViewAvg },
+  conn: { t: "Tasa de conexión", s: "Eficiencia de las llamadas", ic: "wifi", hide: true, C: ViewConn },
+  cal: { t: "Calendario de desempeño", s: "Desempeño de cada SDR por día", ic: "grid", hide: true, C: ViewCal },
+  trend: { t: "Tendencia semanal", s: "Ritmo de desempeño semana a semana", ic: "trend", hide: true, C: ViewTrend },
+  eff: { t: "Indicadores de eficiencia", s: "Cantidad vs calidad de la actividad", ic: "zap", hide: true, C: ViewEff },
 };
+// Claves antiguas de vistas fusionadas
+const VIEW_ALIAS: Record<string, string> = { leaders: "rank", qual: "act", mtg: "evo" };
+const viewKey = (v: string) => VIEW_ALIAS[v] ?? v;
+
+const H = ({ t }: { t: string }) => <h2 style={{ fontSize: 17, fontWeight: 600, margin: "26px 0 12px" }}>{t}</h2>;
+function ViewRankFull() {
+  const { f } = useCells();
+  return <>{!f.leader && !f.sdr ? <><ViewLeaders /><H t="Ranking de SDR" /></> : null}<ViewRank /></>;
+}
+function ViewActQual() {
+  return <><ViewAct /><H t="Calidad de llamadas" /><ViewQual /></>;
+}
+function ViewMtgEvo() {
+  return <><ViewMtg /><H t="Mes a mes (de enero a la fecha)" /><ViewEvo /></>;
+}
 
 const EMPTY_F: Filters = { leader: "", sdr: "", client: "", country: "" };
 const FIRST_MONTH = "2026-01";
@@ -161,10 +179,10 @@ export default function CelulasSdrPage() {
   // el correo de la Alerta de feriados).
   useEffect(() => {
     const v = new URLSearchParams(window.location.search).get("vista");
-    if (v && VIEWS[v]) setView(v);
+    if (v && VIEWS[viewKey(v)]) setView(viewKey(v));
   }, []);
 
-  const go = useCallback((v: string) => { setView(v); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); }, []);
+  const go = useCallback((v: string) => { setView(viewKey(v)); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); }, []);
   const openSdr = useCallback((key: string) => { setS({ ficha: key }); setF((x) => (x.sdr ? { ...x, sdr: key } : x)); go("ficha"); }, [go, setS]);
   const openLeader = useCallback((key: string) => { setF((x) => ({ ...x, leader: key, sdr: "" })); go("rank"); }, [go]);
   const openClient = useCallback((id: string) => { setF((x) => ({ ...x, client: id, country: "" })); go("exec"); }, [go]);
@@ -248,7 +266,7 @@ export default function CelulasSdrPage() {
       <div className="cs-root" style={{ maxWidth: 1640 }}>
         <div className="cs-layout">
           <nav className="cs-nav" aria-label="Vistas de Células SDR">
-            {Object.entries(VIEWS).map(([k, v]) => (
+            {Object.entries(VIEWS).filter(([, v]) => !v.hide).map(([k, v]) => (
               <div key={k} style={{ display: "contents" }}>
                 {v.g ? <div className="cs-grp">{v.g}</div> : null}
                 <button className={view === k ? "on" : ""} onClick={() => go(k)}><Ic n={v.ic} s={16} />{v.t}</button>
