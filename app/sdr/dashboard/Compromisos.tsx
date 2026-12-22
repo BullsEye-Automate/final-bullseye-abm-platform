@@ -1,0 +1,105 @@
+"use client";
+
+// Mi día → «Compromisos de tus llamadas» (22-dic-2026, pedido de Ingri): lo que
+// el SDR acordó en sus llamadas según los «Próximos pasos» de Allo, y el correo
+// de la mañana con lo mismo (lib/dashboardSdr/compromisos.ts y compromisosMail.ts).
+// Solo Ingri ve los controles del correo.
+import { useCallback, useEffect, useState } from "react";
+import { IconLoader2, IconMail, IconPhoneCall, IconRefresh } from "@tabler/icons-react";
+import { useClient } from "@/lib/clientContext";
+import { shortDay, type Pending } from "@/lib/dashboardSdr/compromisos";
+
+type Item = Omit<Pending, "phone" | "line"> & { client: string | null };
+type Res = {
+  at: string; warnings: string[]; canManage: boolean; mail: { mode: "apagado" | "activo"; by: string | null; at: string | null } | null;
+  pending: { today: Item[]; late: Item[]; undated: Item[]; next: Item[] } | null;
+};
+const API = "/api/sdr/compromisos";
+const BTN = "text-xs px-2.5 py-1.5 rounded-lg border bg-white hover:bg-black/5 disabled:opacity-50";
+
+export default function Compromisos({ sdr, name }: { sdr: string; name: string }) {
+  const { demoMode } = useClient();
+  const [d, setD] = useState<Res | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>("load");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+
+  const load = useCallback(async (fresh: boolean, alive: () => boolean = () => true) => {
+    setBusy("load"); setErr(null);
+    try {
+      const r = await fetch(`${API}?sdr=${encodeURIComponent(sdr)}${fresh ? "&fresh=1" : ""}`);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+      if (alive()) setD(j);
+    } catch (e) { if (alive()) setErr((e as Error).message); } finally { if (alive()) setBusy(null); }
+  }, [sdr]);
+  useEffect(() => {
+    if (demoMode) return;
+    let on = true;
+    setD(null); setMsg(null); setAll(false);
+    load(false, () => on);
+    return () => { on = false; };
+  }, [load, demoMode]);
+  if (demoMode) return null;
+
+  const post = async (key: string, body: Record<string, unknown>, ok: (j: any) => void) => {
+    setBusy(key); setMsg(null);
+    try {
+      const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+      ok(j);
+    } catch (e) { setMsg((e as Error).message); } finally { setBusy(null); }
+  };
+  const on = d?.mail?.mode === "activo";
+  const toggle = () => {
+    if (!on && !window.confirm("¿Activar el correo diario? Desde el próximo día hábil, a las 8:00, cada SDR activo recibirá sus compromisos.")) return;
+    post("mode", { action: "mode", mode: on ? "apagado" : "activo" }, (j) => setD((x) => (x ? { ...x, mail: j.mail } : x)));
+  };
+
+  const p = d?.pending;
+  const groups: [string, Item[], string][] = p ? [["Hoy", p.today, "text-success-fg"], ["Vencidos, sin una llamada posterior", p.late, "text-danger-fg"], ["Sin fecha exacta", p.undated, "text-ink-muted"], ["Próximos", p.next, "text-ink-muted"]] : [];
+  return (
+    <section className="card space-y-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h2 className="text-base font-semibold flex items-center gap-2"><IconPhoneCall size={18} className="text-brand" /> Compromisos de tus llamadas</h2>
+        <button type="button" onClick={() => load(true)} disabled={!!busy} className={`${BTN} flex items-center gap-1`}>{busy === "load" ? <IconLoader2 size={12} className="animate-spin" /> : <IconRefresh size={12} />} Releer Allo</button>
+      </div>
+      <p className="text-xs text-ink-muted">Salen de los «Próximos pasos» que Allo anota en cada llamada. Se quitan cuando vuelves a llamar, agendas la reunión o completas o reprogramas su tarea en HubSpot.</p>
+      {err && <p className="text-sm text-danger-fg">{err}</p>}
+      {d?.warnings.map((w) => <p key={w} className="text-xs text-warning-fg">{w}</p>)}
+      {busy === "load" && !d && <p className="text-sm text-ink-muted flex items-center gap-2"><IconLoader2 size={14} className="animate-spin" /> Leyendo las llamadas del último mes; la primera vez del día puede tardar un par de minutos.</p>}
+      {d && !p && <p className="text-sm text-ink-muted">Sin compromisos pendientes en las llamadas del último mes.</p>}
+      {groups.map(([label, list, tone]) => {
+        if (!list.length) return null;
+        const show = label === "Sin fecha exacta" && !all ? list.slice(0, 5) : list;
+        return (
+          <div key={label}>
+            <div className={`text-xs font-semibold uppercase tracking-wide mt-2 ${tone}`}>{label} ({list.length})</div>
+            <ul className="divide-y">
+              {show.map((x) => (
+                <li key={x.id} className="py-2">
+                  <div className="text-sm"><b className="tabular-nums">{x.day ? `${label === "Hoy" ? "" : shortDay(x.day)} ${x.time ?? (label === "Hoy" ? "Sin hora" : "")}`.trim() : ""}</b> <span className="font-medium">{x.contact ?? "Contacto sin nombre"}</span> <span className="text-ink-muted">{[x.company, x.client].filter(Boolean).join(" · ")}</span></div>
+                  <div className="text-sm">{x.action}</div>
+                  <div className="text-xs text-ink-muted">Llamada del {shortDay(x.callDay)}{x.said && !(x.day && x.time) ? ` · La nota dice: «${x.said}»` : ""}{x.note ? ` · ${x.note}` : ""}{x.otherAt ? " · En HubSpot hay actividad posterior" : ""}</div>
+                </li>
+              ))}
+            </ul>
+            {show.length < list.length && <button type="button" onClick={() => setAll(true)} className="text-xs text-brand hover:underline">Ver los {list.length}</button>}
+          </div>
+        );
+      })}
+      {d?.canManage && (
+        <div className="border-t pt-3 mt-2 flex items-center gap-2 flex-wrap text-sm">
+          <IconMail size={16} className="text-brand" />
+          <span><b>Correo diario a los SDR:</b> {on ? "activo, a las 8:00 de lunes a viernes hábiles" : "apagado"}</span>
+          <a href={`${API}?sdr=${encodeURIComponent(sdr)}&html=1`} target="_blank" rel="noopener noreferrer" className={BTN}>Ver el de {name.split(" ")[0]}</a>
+          <button type="button" disabled={!!busy} onClick={() => post("test", { action: "test", sdr }, (j) => setMsg(`Prueba enviada solo a ${j.to}.`))} className={BTN}>{busy === "test" ? "Enviando…" : "Enviarme una prueba"}</button>
+          <button type="button" disabled={!!busy} onClick={toggle} className={BTN}>{on ? "Apagar" : "Activar envío diario"}</button>
+        </div>
+      )}
+      {msg && <p className="text-sm text-ink-muted">{msg}</p>}
+    </section>
+  );
+}

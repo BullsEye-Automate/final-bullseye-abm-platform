@@ -17,6 +17,7 @@ import { analyze, monthRef, CO_GROUP_LABEL, CO_LISTS, companyList, FIX_KINDS, is
 import { STALE_BUSINESS_DAYS } from "@/lib/dashboardSdr/stale";
 import FichaDrawer from "./Ficha";
 import { ALLO_LINKS_HELP, callNow } from "./callNow";
+import Compromisos from "./Compromisos";
 import type { DayTask, DayTasks } from "@/lib/dashboardSdr/miDia";
 import { IconCalendarEvent, IconCheck, IconChecklist, IconPhone } from "@tabler/icons-react";
 import { sdrFetch } from "@/lib/demoMode/sdrFetch";
@@ -1692,6 +1693,9 @@ function DayView({ A, slice, today, ed, myself, onCartera }: { A: NonNullable<Re
             {" "}{mtgFix.slice(0, 5).map((f) => `${f.who} (${f.what.replace("Reunión del ", "").replace(" sigue en Pendiente", "")})`).join(", ")}{mtgFix.length > 5 ? "…" : ""}</p>
         )}
       </section>
+
+      {/* Compromisos que quedaron en las llamadas (Allo) y su correo de la mañana */}
+      <Compromisos sdr={slice.key} name={slice.name} />
 
       {/* Seguimientos */}
       <section className="card space-y-2">

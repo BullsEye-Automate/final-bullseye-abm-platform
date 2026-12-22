@@ -1,0 +1,248 @@
+import { supabaseAdmin } from "@/lib/supabase";
+import { searchAlloCallsPage, type AlloCallItem } from "@/lib/allo";
+import { hsFetchWithRetry, hsHeaders } from "@/lib/hubspot";
+import { batchAssociations, batchRead } from "@/lib/radarAbm/server/hubspot";
+import { sendMail } from "@/lib/mailer";
+import { addDays, chileToday, isBusinessDay } from "@/lib/celulasSdr/calendar";
+import { TEST_RECIPIENT } from "@/lib/celulasSdr/server/alertsMail";
+import { isExcludedSdr } from "@/lib/celulasSdr/engine";
+import { resolveSdrKey } from "@/lib/sdrAnalytics";
+import { readMasterPeople } from "@/lib/respuestasLemlist/directory";
+import { personKey } from "./prevMeetings";
+import {
+  mailHtml, mailSubject, nameKey, pendingBySdr, phoneKey, worthSending,
+  type CommitCall, type Commitment, type HsActivity, type SdrPending,
+} from "./compromisos";
+
+// Correo diario de compromisos a cada SDR (pedido de Ingri, 22-dic-2026: que
+// salgan solos cada mañana). Reglas en ./compromisos.ts. Solo lectura en Allo y
+// HubSpot. Sin IA y sin migración: el resultado del día y lo enviado van en
+// allo_response_cache; el modo, en sdr_cells_config (id = "compromisos_mail").
+//
+// Modo (lo cambia solo Ingri desde Mi día): "apagado" por defecto — el cron no
+// envía nada —, "activo" = un correo a cada SDR activo en la Maestra.
+// La prueba (POST test) va siempre y solo a TEST_RECIPIENT.
+
+export const SEND_HOUR = 8;            // 8:00 de Chile, antes de los primeros compromisos (9:00)
+const LOOKBACK_DAYS = 30;
+const HS = "https://api.hubapi.com";
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://portal.bullseye-abm.com";
+const CONFIG_ID = "compromisos_mail";
+
+export type MailMode = "apagado" | "activo";
+export type Snapshot = { at: string; today: string; calls: number; sdrs: SdrPending[]; lines: Record<string, string>; warnings: string[] };
+
+// ---------- modo ----------
+// Si no se puede leer, se trata como apagado: ante la duda no se envía.
+export async function getMailMode(): Promise<{ mode: MailMode; by: string | null; at: string | null }> {
+  const { data, error } = await supabaseAdmin().from("sdr_cells_config").select("config").eq("id", CONFIG_ID).maybeSingle();
+  if (error) console.error("Compromisos SDR: no se pudo leer el modo:", error.message);
+  const c = (data?.config ?? {}) as { mode?: string; by?: string; at?: string };
+  return { mode: c.mode === "activo" ? "activo" : "apagado", by: c.by ?? null, at: c.at ?? null };
+}
+export async function setMailMode(mode: MailMode, by: string): Promise<void> {
+  const { error } = await supabaseAdmin().from("sdr_cells_config").upsert({ id: CONFIG_ID, config: { mode, by, at: new Date().toISOString() } }, { onConflict: "id" });
+  if (error) throw new Error(`No se pudo guardar: ${error.message}`);
+}
+export const canManageMail = (email: string | null | undefined) => (email ?? "").trim().toLowerCase() === TEST_RECIPIENT;
+
+// ---------- caché ----------
+async function cacheGet<T>(key: string): Promise<T | null> {
+  const { data } = await supabaseAdmin().from("allo_response_cache").select("response, expires_at").eq("cache_key", key).maybeSingle();
+  return data && new Date(data.expires_at).getTime() > Date.now() ? (data.response as T) : null;
+}
+async function cacheSet(key: string, value: unknown, days: number): Promise<void> {
+  const { error } = await supabaseAdmin().from("allo_response_cache").upsert(
+    { cache_key: key, response: value, expires_at: new Date(Date.now() + days * 86_400_000).toISOString() }, { onConflict: "cache_key" });
+  if (error) throw new Error(`No se pudo guardar ${key}: ${error.message}`);
+}
+const snapKey = (day: string) => `compromisos_sdr:v1:${day}`;
+const sentKey = (day: string) => `compromisos_sdr_sent:${day}`;
+
+// ---------- lecturas ----------
+async function readCalls(today: string): Promise<CommitCall[]> {
+  // Tres tramos en paralelo (comparten el límite por segundo de lib/allo.ts)
+  const step = LOOKBACK_DAYS / 3;
+  const parts = await Promise.all([0, 1, 2].map(async (i) => {
+    const to = addDays(today, -i * step), from = addDays(to, -step + 1);
+    const out: AlloCallItem[] = [];
+    for (let page = 1; page <= 120; page++) {
+      const r = await searchAlloCallsPage({ date_from: from, date_to: to, page });
+      out.push(...r.items);
+      if (!r.hasMore) break;
+    }
+    return out;
+  }));
+  const seen = new Map<string, AlloCallItem>();
+  for (const c of parts.flat()) seen.set(c.id, c);
+  return [...seen.values()].map((c) => ({
+    id: c.id, date: c.date, duration: c.duration, result: c.result, summary: c.summary,
+    phone: c.contact_number, line: c.allo_number, sdr: c.user?.name ?? "", sdrEmail: c.user?.email?.toLowerCase() ?? null,
+    contact: c.crm_contact?.name ?? c.extracted_contact.name, company: c.crm_contact?.company ?? c.extracted_contact.company,
+  }));
+}
+
+async function hsSearch(object: string, body: Record<string, unknown>, maxPages: number): Promise<{ id: string; properties: Record<string, string | null> }[]> {
+  const rows: { id: string; properties: Record<string, string | null> }[] = [];
+  let after: string | undefined;
+  for (let i = 0; i < maxPages; i++) {
+    const r = await hsFetchWithRetry(`${HS}/crm/v3/objects/${object}/search`, { method: "POST", headers: hsHeaders(), body: JSON.stringify({ limit: 200, ...body, ...(after ? { after } : {}) }) });
+    if (!r.ok) throw new Error(`HubSpot respondió ${r.status} al leer ${object}`);
+    const j = await r.json();
+    rows.push(...(j.results ?? []));
+    after = j.paging?.next?.after;
+    if (!after) break;
+  }
+  return rows;
+}
+
+// Actividad y tareas en el HubSpot de BullsEye. Los clientes con HubSpot propio
+// (Simplex) no se revisan aquí: ahí solo cuentan las llamadas y la planilla.
+async function readHubspot(pending: Commitment[], today: string): Promise<Map<string, HsActivity>> {
+  const map = new Map<string, HsActivity>();
+  const at = (k: string) => { if (!map.has(k)) map.set(k, { last: null, next: null, done: [] }); return map.get(k)!; };
+  const iso = (v: string | null | undefined) => (v ? new Date(/^\d+$/.test(v) ? Number(v) : v).toISOString() : null);
+
+  // 1) Tareas creadas en el período, con su contacto
+  const tasks = await hsSearch("tasks", {
+    filterGroups: [{ filters: [{ propertyName: "hs_createdate", operator: "GTE", value: String(Date.now() - LOOKBACK_DAYS * 86_400_000) }] }],
+    properties: ["hs_timestamp", "hs_task_status", "hs_createdate", "hs_task_completion_date"],
+    sorts: [{ propertyName: "hs_createdate", direction: "DESCENDING" }],
+  }, 25);
+  const links = tasks.length ? await batchAssociations("tasks", "contacts", tasks.map((t) => t.id)) : new Map<string, string[]>();
+  const ids = [...new Set([...links.values()].flat())];
+  const contacts = new Map((ids.length ? await batchRead("contacts", ids, ["firstname", "lastname", "phone", "mobilephone"]) : []).map((c) => [c.id, c.properties]));
+  for (const t of tasks) {
+    const p = t.properties, due = iso(p.hs_timestamp), created = iso(p.hs_createdate), completed = iso(p.hs_task_completion_date);
+    for (const id of links.get(t.id) ?? []) {
+      const c = contacts.get(id);
+      if (!c) continue;
+      const keys = [nameKey([c.firstname, c.lastname].filter(Boolean).join(" ")), ...[c.phone, c.mobilephone].filter(Boolean).map((x) => phoneKey(x!))];
+      for (const k of new Set(keys)) {
+        if (!k || (!k.startsWith("n:") && k.length < 8)) continue;
+        const o = at(k);
+        if (p.hs_task_status === "COMPLETED") { if (created && completed) o.done.push({ created, completed }); }
+        else if (due && due.slice(0, 10) >= today && (!o.next || due < o.next)) o.next = due;
+      }
+    }
+  }
+
+  // 2) Última actividad de los contactos con algo pendiente
+  const phones = [...new Set(pending.map((c) => phoneKey(c.phone)).filter((k) => k.length >= 8))];
+  const values = [...new Set(pending.flatMap((c) => { const d = c.phone.replace(/\D/g, ""); return [d.slice(-9), d.slice(-10)]; }))];
+  for (let i = 0; i < values.length; i += 100) {
+    const chunk = values.slice(i, i + 100);
+    const rows = await hsSearch("contacts", {
+      filterGroups: ["hs_searchable_calculated_phone_number", "hs_searchable_calculated_mobile_number"].map((propertyName) => ({ filters: [{ propertyName, operator: "IN", values: chunk }] })),
+      properties: ["phone", "mobilephone", "notes_last_contacted"],
+    }, 5);
+    for (const r of rows) for (const ph of [r.properties.phone, r.properties.mobilephone]) {
+      const k = phoneKey(ph ?? ""), last = iso(r.properties.notes_last_contacted);
+      if (phones.includes(k) && last) { const o = at(k); if (last > (o.last ?? "")) o.last = last; }
+    }
+  }
+  return map;
+}
+
+async function readBooked(today: string): Promise<(c: Commitment) => boolean> {
+  const { data, error } = await supabaseAdmin().from("meetings").select("contacto_nombre, fecha_agendamiento").gte("fecha_agendamiento", addDays(today, -LOOKBACK_DAYS)).limit(3000);
+  if (error) throw new Error(error.message);
+  const by = new Map<string, string>();
+  for (const r of (data ?? []) as { contacto_nombre: string | null; fecha_agendamiento: string }[]) {
+    const k = personKey(r.contacto_nombre ?? "");
+    if (k.split(" ").length >= 2 && String(r.fecha_agendamiento) > (by.get(k) ?? "")) by.set(k, String(r.fecha_agendamiento).slice(0, 10));
+  }
+  // Mismo nombre (o contenido en el otro: «Edmundo Guzman» / «Edmundo Guzman Alarcon»)
+  const names = [...by.entries()].map(([k, d]) => ({ w: k.split(" "), d }));
+  return (c) => {
+    const w = personKey(c.contact ?? "").split(" ").filter(Boolean);
+    if (w.length < 2) return false;
+    return names.some((x) => x.d >= c.callDay && x.w[0] === w[0] && (x.w.every((y) => w.includes(y)) || w.every((y) => x.w.includes(y))));
+  };
+}
+
+// ---------- resultado del día ----------
+export async function buildSnapshot(today = chileToday()): Promise<Snapshot> {
+  const warnings: string[] = [];
+  const calls = await readCalls(today); // si Allo falla no hay correo: se reintenta
+  const first = pendingBySdr(calls, today);
+  const all = first.flatMap((g) => [...g.today, ...g.late, ...g.undated, ...g.next]);
+  const [hubspot, booked, lines] = await Promise.all([
+    readHubspot(all, today).catch((e) => { warnings.push(`No se pudo revisar HubSpot: ${(e as Error).message}`); return undefined; }),
+    readBooked(today).catch((e) => { warnings.push(`No se pudo revisar la planilla de reuniones: ${(e as Error).message}`); return undefined; }),
+    lineClients().catch(() => ({} as Record<string, string>)),
+  ]);
+  const snap: Snapshot = { at: new Date().toISOString(), today, calls: calls.length, sdrs: pendingBySdr(calls, today, { hubspot, booked }), lines, warnings };
+  await cacheSet(snapKey(today), snap, 2).catch((e) => console.error("Compromisos SDR:", (e as Error).message));
+  return snap;
+}
+async function lineClients(): Promise<Record<string, string>> {
+  const db = supabaseAdmin();
+  const [{ data: nums }, { data: cl }] = await Promise.all([db.from("client_allo_numbers").select("allo_number, client_id"), db.from("clients").select("id, name")]);
+  const name = new Map(((cl ?? []) as { id: string; name: string }[]).map((c) => [c.id, c.name]));
+  return Object.fromEntries(((nums ?? []) as { allo_number: string; client_id: string }[]).map((n) => [n.allo_number, name.get(n.client_id) ?? ""]));
+}
+export async function getSnapshot(fresh = false): Promise<Snapshot> {
+  const today = chileToday();
+  return (!fresh && (await cacheGet<Snapshot>(snapKey(today)))) || buildSnapshot(today);
+}
+
+// SDR del dashboard (clave) → sus compromisos. Allo y la Maestra pueden escribir
+// distinto el nombre («David Steven» / «David Stevens»): manda el correo.
+export async function pendingFor(snap: Snapshot, sdrKey: string): Promise<SdrPending | null> {
+  const people = await readMasterPeople().catch(() => []);
+  const me = people.find((p) => resolveSdrKey(p.name) === sdrKey);
+  const g = snap.sdrs.find((x) => (me?.email && x.email === me.email) || resolveSdrKey(x.sdr) === sdrKey);
+  return g ? { ...g, sdr: me?.name ?? g.sdr } : null;
+}
+
+const testBanner = (to: string) => `<div style="background:#FAEEDA;border:1px solid #E8C98F;padding:8px 10px;border-radius:6px;font-size:13px;margin-bottom:14px">Prueba: en el envío real este correo iría a <b>${to}</b>.</div>`;
+export function renderMail(snap: Snapshot, g: SdrPending, test: boolean): { subject: string; html: string } {
+  return {
+    subject: `${test ? "[Prueba] " : ""}${mailSubject(g)}`,
+    html: mailHtml(g, snap.today, { link: `${APP_URL}/sdr/dashboard?vista=dia`, clientOf: (l) => snap.lines[l] || null, banner: test ? testBanner(g.email ?? "(SDR sin correo)") : undefined }),
+  };
+}
+const from = () => process.env.CELULAS_ALERTS_FROM || "onboarding@resend.dev";
+const FROM_NAME = "BullsEye · Tus compromisos";
+
+export async function sendTest(sdrKey: string): Promise<{ to: string; subject: string }> {
+  const snap = await getSnapshot();
+  const g = await pendingFor(snap, sdrKey);
+  if (!g) throw new Error("Este SDR no tiene compromisos pendientes hoy: no habría correo.");
+  const m = renderMail(snap, g, true);
+  await sendMail({ from: from(), fromName: FROM_NAME, to: [TEST_RECIPIENT], subject: m.subject, html: m.html });
+  return { to: TEST_RECIPIENT, subject: m.subject };
+}
+
+// ---------- envío de la mañana ----------
+export type DailyResult = { skipped?: string; sent: string[]; errors: { to: string; error: string }[]; warnings: string[] };
+export async function sendDaily(): Promise<DailyResult> {
+  const today = chileToday();
+  const none = (skipped: string): DailyResult => ({ skipped, sent: [], errors: [], warnings: [] });
+  if ((await getMailMode()).mode !== "activo") return none("El envío está apagado");
+  if (!isBusinessDay(today)) return none("No es día hábil");
+  const log = (await cacheGet<{ done: boolean; to: string[] }>(sentKey(today))) ?? { done: false, to: [] };
+  if (log.done) return none("Los correos de hoy ya se enviaron");
+
+  const people = await readMasterPeople(); // sin la Maestra no se sabe quién está activo: no se envía
+  const active = new Map(people.filter((p) => p.active && p.email && !isExcludedSdr(resolveSdrKey(p.name))).map((p) => [p.email!, p.name]));
+  let prev = addDays(today, -1);
+  while (!isBusinessDay(prev)) prev = addDays(prev, -1);
+
+  const snap = await buildSnapshot(today);
+  const res: DailyResult = { sent: [], errors: [], warnings: snap.warnings };
+  for (const g of snap.sdrs) {
+    if (!g.email || !active.has(g.email) || log.to.includes(g.email) || !worthSending(g, prev)) continue;
+    const m = renderMail(snap, { ...g, sdr: active.get(g.email)! }, false);
+    try {
+      await sendMail({ from: from(), fromName: FROM_NAME, to: [g.email], subject: m.subject, html: m.html });
+      log.to.push(g.email); res.sent.push(g.email);
+      await cacheSet(sentKey(today), log, 14); // tras cada envío: un reintento no repite correos
+    } catch (e) {
+      res.errors.push({ to: g.email, error: (e as Error).message });
+    }
+  }
+  if (!res.errors.length) await cacheSet(sentKey(today), { ...log, done: true }, 14);
+  return res;
+}

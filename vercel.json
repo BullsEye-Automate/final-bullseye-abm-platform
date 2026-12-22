@@ -104,6 +104,7 @@
     { "path": "/api/cron/centro-alertas", "schedule": "30 12 * * 1-5" },
     { "path": "/api/cron/reconfirmaciones", "schedule": "*/15 11-23 * * 1-5" },
     { "path": "/api/cron/cuentas-estancadas", "schedule": "0 12,13 * * 1,2" },
+    { "path": "/api/cron/compromisos-sdr", "schedule": "*/15 11,12 * * 1-5" },
     { "path": "/api/cron/allo-llamadas-hubspot", "schedule": "5 17,18,23 * * 1-5" },
     { "path": "/api/cron/allo-llamadas-hubspot", "schedule": "5 0 * * 2-6" }
   ],
