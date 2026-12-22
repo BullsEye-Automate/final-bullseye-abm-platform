@@ -6,7 +6,7 @@ import { TEST_RECIPIENT } from "@/lib/celulasSdr/server/alertsMail";
 import { getSheetFormulasByKey, getSheetRows } from "@/lib/googleSheets";
 import { sendMail } from "@/lib/mailer";
 import { chileNow } from "@/lib/respuestasLemlist/hours";
-import { findMeetingReport } from "@/lib/formularioReunion/reportStore";
+import { findMeetingReport, findPartialReport } from "@/lib/formularioReunion/reportStore";
 import { generateMeetingSummary, type SummaryAi } from "@/lib/formularioReunion/summary";
 import { enviarConGmail, gmailConectado, NoSalio } from "./gmail";
 import {
@@ -121,6 +121,16 @@ async function leerClientes(): Promise<Clientes> {
   return out;
 }
 
+// El formulario guarda el informe con el id del cliente en la app, que puede
+// llamarse más corto que en la planilla («Sr Soluciones» / «SR Soluciones
+// Digitales», «Nisum» / «Nisum Perú»): mismo criterio que findClient en summary.ts.
+export function clavesInforme(clientes: Clientes, cliente: string): string[] {
+  const k = compactName(cliente);
+  if (!k) return [];
+  const parecidos = [...clientes].filter(([n]) => n !== k && (n.startsWith(k) || k.startsWith(n))).flatMap(([, ids]) => ids);
+  return [...new Set([...(clientes.get(k) ?? []), ...parecidos, k])];
+}
+
 export type Item = {
   id: string; destino: string; canal: Destino["canal"]; cliente: string; empresa: string; empresaPlanilla: string; contacto: string; sdr: string;
   fecha: string; hora: string; agendada: string; tipo: "nueva" | "reagendada"; antes: Cuando | null;
@@ -157,12 +167,13 @@ async function evaluar(): Promise<Foto> {
     // se pueden revisar y mandar a mano (ej. una que Robin no alcanzó a enviar)
     if (!toca && !env && m.agendada >= reciente) { toca = queToca(m, null, hoy); yaEstaba = true; }
     if (!toca) continue;
-    const claves = [...(clientes.get(compactName(m.cliente)) ?? []), compactName(m.cliente)];
+    const claves = clavesInforme(clientes, m.cliente);
     let crudo = estado.ai ?? null;
     if (!crudo) {
       const r = await findMeetingReport(claves, m.contacto, m.empresa);
       // Por empresa puede ser de otro contacto: ese informe no sirve
       if (r && (r.match === "contacto" || compactName(r.report.contacto) === compactName(m.contacto))) crudo = r.report.informe;
+      else crudo = (await findPartialReport(claves, m.contacto))?.informe ?? null;
     }
     const { ai, quitado } = neutralizar(crudo, estado.omitir, estado.conservar);
     const sociedad = ruts?.[compactName(m.empresa)] ?? null;
