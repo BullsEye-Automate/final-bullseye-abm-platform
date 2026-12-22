@@ -6,6 +6,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { makePersonResolver, readMaster } from "@/lib/celulasSdr/sheets";
 import { resolveSdrKey } from "@/lib/sdrAnalytics";
 import type { SdrContact, SdrSlice } from "./types";
+import { listMatches, listMembers, sdrCompanyLists } from "./hsLists";
 
 // Dashboard SDR → «Mis listas» en vivo (26-nov-2026, pedido de BullsEye: con
 // la licencia de HubSpot las listas son estáticas y el informe de Pulso ABM
@@ -33,6 +34,8 @@ export async function liveCompanies(sdrKey: string, accts: SdrSlice["accts"]): P
   const master = await readMaster(spreadsheetId, []);
   const resolvePerson = makePersonResolver(master.people);
   const isMine = (raw: string | null) => !!raw?.trim() && resolveSdrKey(resolvePerson(raw.trim()).name) === sdrKey;
+  // Nombre del SDR (para sus listas «Empresas - <nombre>» en HubSpot propios de clientes, ej. Simplex)
+  const sdrName = master.people.find((pp) => resolveSdrKey(pp.name) === sdrKey)?.name ?? null;
   const cfg = await loadRadarConfig();
   const official = CO_ORDER.filter((s) => s !== "CONV");
   const canonMap = new Map(official.map((o) => [canon(o), o]));
@@ -54,7 +57,15 @@ export async function liveCompanies(sdrKey: string, accts: SdrSlice["accts"]): P
       const mapping = a.sub ? subMapping(cfg, settings, a.sub) : effectiveProperties(cfg, settings);
       const P = Object.fromEntries(detectProperties(mapping, catalog, a.sub || name).map((d) => [d.key, d]));
       const statusProp = P.companyStatus?.property, sdrProp = P.companySdr?.property;
-      if (!statusProp || !sdrProp) { out.clients[client] = { ok: false, error: "No se encontró la propiedad de status o de SDR de este cliente en HubSpot." }; continue; }
+      const own = settings.hubspot_source === "client";
+      // HubSpot propio del cliente: también sus listas «Empresas - <SDR>» (16-dic-2026, Simplex)
+      let listIds: Set<string> | null = null;
+      if (own && sdrName) {
+        const lists = await sdrCompanyLists(token).catch(() => null);
+        const mine = (lists ?? []).filter((l) => listMatches(l, sdrName));
+        if (mine.length) { listIds = new Set(); for (const l of mine) for (const id of (await listMembers(l.listId, token).catch(() => null)) ?? []) listIds.add(id); }
+      }
+      if (!statusProp || (!sdrProp && !listIds)) { out.clients[client] = { ok: false, error: "No se encontró la propiedad de status o de SDR de este cliente en HubSpot." }; continue; }
       // Titular de la cuenta (mismo criterio que el sync de Pulso)
       const uniCo = (catalog.companies ?? []).find((x) => x.name === (settings.properties?.universeCompanyClient || "cliente_bullseye_empresa"));
       const uniValue = (a.sub ? "" : (settings.hubspot_client_value ?? "").trim()) || a.sub || name;
@@ -62,16 +73,23 @@ export async function liveCompanies(sdrKey: string, accts: SdrSlice["accts"]): P
       const opt = (uniCo?.options ?? []).find((o) => compact(o.label) === c || compact(o.value) === c)
         ?? (c.length >= 4 ? (uniCo?.options ?? []).find((o) => { const l = compact(o.label); return l.length >= 4 && (l.startsWith(c) || c.startsWith(l)); }) : undefined);
       const wl = wishlistOnly(settings, name) ? P.companyWishlist?.property : null;
-      const props = ["name", statusProp, sdrProp, "pais_g", "country", ...(uniCo && opt ? [uniCo.name] : []), ...(wl ? [wl] : [])];
-      const raw = await searchAll("companies", [{ filters: [{ propertyName: statusProp, operator: "HAS_PROPERTY" }, { propertyName: sdrProp, operator: "HAS_PROPERTY" }] }], props, token);
+      const props = ["name", statusProp, ...(sdrProp ? [sdrProp] : []), "pais_g", "country", ...(uniCo && opt ? [uniCo.name] : []), ...(wl ? [wl] : [])];
+      const raw = sdrProp ? await searchAll("companies", [{ filters: [{ propertyName: statusProp, operator: "HAS_PROPERTY" }, { propertyName: sdrProp, operator: "HAS_PROPERTY" }] }], props, token) : [];
+      if (listIds?.size) {
+        const have = new Set(raw.map((r) => r.id));
+        const extra = Array.from(listIds).filter((id) => !have.has(id));
+        if (extra.length) raw.push(...(await batchRead("companies", extra.slice(0, 2000), props, token)));
+      }
       const stLabel = labeler(P.companyStatus), sdrLabel = labeler(P.companySdr), wlLabel = labeler(P.companyWishlist);
       const list: LiveCompany[] = [];
       for (const r of raw) {
         const p = r.properties;
-        if (!isMine(sdrLabel(p[sdrProp]))) continue;
+        const sdrVal = sdrProp ? sdrLabel(p[sdrProp]) : null;
+        // con SDR en la propiedad manda la propiedad; vacía, la lista del SDR
+        if (sdrVal?.trim() ? !isMine(sdrVal) : !listIds?.has(r.id)) continue;
         if (uniCo && opt && !(p[uniCo.name] ?? "").split(";").map((x) => x.trim()).includes(opt.value)) continue;
         if (wl && !["si", "yes", "true", "1"].includes(normLabel(wlLabel(p[wl]) ?? ""))) continue;
-        const label = (stLabel(p[statusProp]) ?? "").trim();
+        const label = (stLabel(p[statusProp]) ?? "").trim() || (listIds?.has(r.id) ? "Asignada" : "");
         if (!label) continue;
         const st = canonMap.get(canon(label)) ?? label;
         if (st === EXCLUDE) continue;

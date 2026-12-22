@@ -7,6 +7,9 @@
 //     confirman con un segundo clic.
 //  3. Reemplaza el resumen para WhatsApp por el formato con contexto: se muestra
 //     al tiro con los datos del formulario y la plataforma lo completa con IA.
+//  4. Si la reunión queda en «Reagendar» o «No», el motivo es obligatorio; se
+//     guarda en la planilla (columnas «Motivo del reagendamiento» / «Motivo de
+//     no realización») con la API de la plataforma, después del Apps Script.
 (function () {
   var CFG = window.__BE_FORM || {};
   var HOLIDAYS = CFG.holidays || [];
@@ -407,5 +410,146 @@
     reqId++; lastData = null; lastAi = null; setStatus("", ""); setSubject(null); stopTimer(); setCopy("ok");
     note.style.display = "none"; confirmedKey = null;
     return origReset();
+  };
+  // ── 4. Motivo obligatorio en «Reagendar» y «No» ───────────────────────
+  var MOTIVO_MIN = 10;
+  function motivoKind(v) {
+    var n = norm(v);
+    return n === "reagendar" ? "Reagendar" : n === "no" ? "No" : null;
+  }
+  function motivoLabel(kind) {
+    return kind === "Reagendar" ? "Motivo del reagendamiento" : "Motivo por el que no se realizó";
+  }
+  function motivoBox(id, extraStyle) {
+    var wrap = document.createElement("div");
+    wrap.className = "field";
+    wrap.style.cssText = "display:none;" + (extraStyle || "");
+    wrap.innerHTML = '<label><span class="be-mot-label"></span> <span class="req">*</span></label>' +
+      '<textarea id="' + id + '" rows="2" maxlength="1000" placeholder="Ej: el contacto pidió moverla por viaje / no se conectó y no responde"></textarea>' +
+      '<span class="field-err">Escribe el motivo (mínimo ' + MOTIVO_MIN + ' caracteres)</span>';
+    return wrap;
+  }
+  function syncBox(wrap, kind) {
+    if (!wrap) return;
+    wrap.style.display = kind ? "" : "none";
+    if (kind) wrap.querySelector(".be-mot-label").textContent = motivoLabel(kind);
+    else wrap.classList.remove("err");
+  }
+  function motivoOk(wrap) {
+    var t = wrap.querySelector("textarea");
+    var ok = t.value.trim().length >= MOTIVO_MIN;
+    wrap.classList.toggle("err", !ok);
+    if (!ok) { t.focus(); wrap.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    return ok;
+  }
+
+  // Envío a la plataforma por postMessage (la página llama a la API con la sesión).
+  var motReq = 0, motWait = {};
+  function sendMotivo(payload, cb) {
+    var id = "m" + (++motReq);
+    motWait[id] = cb;
+    window.parent.postMessage({ type: "be-form:motivo", id: id, data: payload }, "*");
+  }
+  window.addEventListener("message", function (e) {
+    if (e.source !== window.parent) return;
+    var m = e.data || {};
+    if (m.type !== "be-form:motivo-result" || !motWait[m.id]) return;
+    var cb = motWait[m.id]; delete motWait[m.id];
+    cb(m.ok ? null : (m.error || "error"));
+  });
+
+  // 4a. Registrar reunión nueva
+  var regSel = document.getElementById("s-realizado");
+  var regBox = motivoBox("be-motivo-reg", "grid-column:1/-1");
+  if (regSel && regSel.closest(".field")) {
+    regSel.closest(".field").insertAdjacentElement("afterend", regBox);
+    regSel.addEventListener("change", function () { syncBox(regBox, motivoKind(regSel.value)); });
+  }
+  var valWithHolidays = window.validate;
+  window.validate = function () {
+    var ok = valWithHolidays();
+    if (regSel && motivoKind(regSel.value) && !motivoOk(regBox)) {
+      showToast("toast", "fail", "Escribe el motivo de «" + regSel.value + "» antes de registrar.");
+      return false;
+    }
+    return ok;
+  };
+  var showWithAi = window.showSummary;
+  window.showSummary = function (data) {
+    showWithAi(data);
+    var kind = motivoKind(data && data.realizado);
+    var txt = document.getElementById("be-motivo-reg");
+    if (!kind || !txt || !txt.value.trim()) return;
+    sendMotivo({
+      estado: kind, motivo: txt.value.trim(), empresa: data.empresa, contacto: data.contactos,
+      responsable: data.responsable, fecha: data.fecha_reunion,
+    }, function (err) {
+      if (err) showToast("toast", "fail", "⚠️ La reunión quedó registrada, pero el motivo no se guardó (" + err + "). Avísale a tu líder.");
+    });
+  };
+  var resetWithAi = window.resetForm;
+  window.resetForm = function () {
+    var r = resetWithAi();
+    var t = document.getElementById("be-motivo-reg");
+    if (t) t.value = "";
+    syncBox(regBox, null);
+    return r;
+  };
+
+  // 4b. Actualizar reunión pendiente: un cuadro por tarjeta, bajo el estado.
+  function cardBox(idx) {
+    var existing = document.getElementById("be-motwrap-" + idx);
+    if (existing) return existing;
+    var sel = document.getElementById("est-" + idx);
+    if (!sel || !sel.closest(".field")) return null;
+    var wrap = motivoBox("be-motivo-" + idx, "grid-column:1/-1");
+    wrap.id = "be-motwrap-" + idx;
+    sel.closest(".field").insertAdjacentElement("afterend", wrap);
+    return wrap;
+  }
+  document.addEventListener("change", function (e) {
+    var t = e.target;
+    if (!t || !t.id || t.id.indexOf("est-") !== 0) return;
+    var idx = t.id.slice(4);
+    syncBox(cardBox(idx), motivoKind(t.value));
+  });
+  var updWithHolidays = window.updateMeeting;
+  window.updateMeeting = function (idx, rowNum) {
+    var sel = document.getElementById("est-" + idx);
+    var kind = sel ? motivoKind(sel.value) : null;
+    var wrap = kind ? cardBox(idx) : null;
+    var status = document.getElementById("ust-" + idx);
+    if (kind) {
+      syncBox(wrap, kind);
+      if (!motivoOk(wrap)) {
+        if (status) { status.textContent = "Escribe el motivo de «" + sel.value + "» antes de actualizar."; status.className = "update-status fail"; }
+        return;
+      }
+    }
+    var meeting = (typeof allMeetings !== "undefined" ? allMeetings : []).find(function (m) { return m.row === rowNum; }) || {};
+    var before = { empresa: meeting.empresa, contacto: meeting.contacto, fecha: meeting.fecha };
+    var sdrTs = tom("edit-sdr-select");
+    var sdrEl = document.getElementById("edit-sdr-select");
+    var responsable = sdrTs ? sdrTs.getValue() : (sdrEl ? sdrEl.value : "");
+    var p = updWithHolidays(idx, rowNum);
+    if (!kind || !p || typeof p.then !== "function") return p;
+    var motivo = wrap.querySelector("textarea").value.trim();
+    return p.then(function (r) {
+      if (!status || status.className.indexOf("fail") >= 0) return r;
+      status.textContent = "Guardando el motivo…";
+      sendMotivo({
+        estado: kind, motivo: motivo, row: rowNum, empresa: before.empresa, contacto: before.contacto,
+        responsable: responsable, fecha: before.fecha,
+      }, function (err) {
+        if (err) {
+          status.textContent = "⚠️ Estado actualizado, pero el motivo no se guardó (" + err + "). Avísale a tu líder.";
+          status.className = "update-status fail";
+        } else {
+          status.textContent = "✅ Actualizado correctamente (con motivo)";
+          wrap.querySelector("textarea").disabled = true;
+        }
+      });
+      return r;
+    });
   };
 })();

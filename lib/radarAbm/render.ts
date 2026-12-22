@@ -166,6 +166,8 @@ const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct
 // los últimos 6 meses. Tarjeta oscura en los dos temas.
 function meetingPanel(M: any, realization: number | null) {
   const held: any[] = M.held, past = M.held.length + M.noshow.length + M.canc.length;
+  // «Reagendar» de la planilla (Reprogramada) va aparte de las pendientes
+  const reag = M.agM.filter((m: any) => m.st === "Reprogramada").length, pendOnly = M.agM.filter((m: any) => m.st === "Pendiente").length;
   const pct = realization == null ? null : Math.max(0, Math.min(1, realization));
   // Velocímetro: arco de 240° (de 150° a 390°), ticks cada 10%
   const cx = 110, cy = 112, r = 86, a0 = 150, span = 240;
@@ -189,16 +191,16 @@ function meetingPanel(M: any, realization: number | null) {
     <rect x="${cx - 34}" y="${cy + 34}" width="68" height="28" rx="6" fill="#0b1640" stroke="#62E0D8" stroke-opacity=".5"/>
     <text x="${cx}" y="${cy + 54}" text-anchor="middle" font-size="17" font-weight="700" fill="#fff">${pct == null ? "—" : P(pct)}</text>
   </svg>`;
-  // Barras: realizadas por mes (últimos 6 meses con datos)
+  // Barras: realizadas por mes (últimos 6 meses con datos; 8 en el Modo Demo)
   const byMonth = new Map<string, number>();
   for (const m of held) if (m.fecha) byMonth.set(m.fecha.slice(0, 7), (byMonth.get(m.fecha.slice(0, 7)) ?? 0) + 1);
-  const months = [...byMonth.keys()].sort().slice(-6), maxB = Math.max(1, ...months.map((k) => byMonth.get(k) ?? 0));
+  const months = [...byMonth.keys()].sort().slice(M.source === "demo" ? -8 : -6), maxB = Math.max(1, ...months.map((k) => byMonth.get(k) ?? 0));
   const bw = 26, gap = 12, bh = 92;
   const barsSvg = months.length ? `<svg viewBox="0 0 ${months.length * (bw + gap)} ${bh + 30}" class="ra-ip-bars">${months.map((k, i) => {
     const v = byMonth.get(k) ?? 0, h = Math.max(3, (v / maxB) * bh), x = i * (bw + gap);
     return `<rect x="${x}" y="${bh - h + 14}" width="${bw}" height="${h}" rx="3" fill="#62E0D8" fill-opacity="${0.45 + 0.55 * (i + 1) / months.length}"><title>${MES[Number(k.slice(5)) - 1]} ${k.slice(0, 4)}: ${v} realizadas</title></rect><text x="${x + bw / 2}" y="${bh - h + 10}" text-anchor="middle" font-size="10" fill="#fff">${v}</text><text x="${x + bw / 2}" y="${bh + 27}" text-anchor="middle" font-size="9.5" fill="#cfe9ff">${MES[Number(k.slice(5)) - 1]}</text>`;
   }).join("")}</svg>` : `<p class="ra-ip-sub">Sin reuniones realizadas aún.</p>`;
-  return `<div class="ra-ip"><div class="ra-ip-head"><b>Panel de instrumentos · Reuniones</b><span>${N(M.agM.length)} agendadas · ${N(held.length)} realizadas · ${N(M.pendM.length)} pendientes</span></div>
+  return `<div class="ra-ip"><div class="ra-ip-head"><b>Panel de instrumentos · Reuniones</b><span>${N(M.agM.length)} agendadas · ${N(held.length)} realizadas · ${N(pendOnly)} pendientes · ${N(reag)} por reagendar${M.noshow.length ? ` · ${N(M.noshow.length)} no-show` : ""}</span></div>
   <div class="ra-ip-grid">
     <div class="ra-ip-cell ra-ip-g"><span class="ra-ip-lbl">Tasa de realización</span>${gauge}<span class="ra-ip-sub">${N(held.length)} de ${N(past)} con fecha pasada</span></div>
     <div class="ra-ip-cell ra-ip-b"><span class="ra-ip-lbl">Realizadas por mes</span>${barsSvg}</div>
@@ -389,13 +391,17 @@ export function render(M: Model, mapping?: { label: string; property: string | n
   const INTR = new Set(["En seguimiento", "Reunión Agendada", "CONV"]);
   const sResp = C.filter((c) => c.worked && (RESP.has(c.key) || c.M.length)), sInt = sResp.filter((c) => INTR.has(c.key) || c.M.length);
   const sMt = C.filter((c) => c.M.length), sHeld = C.filter((c) => c.mheld), sOpp = C.filter((c) => c.opp);
+  const isDemo = M.source === "demo";
   const fsteps: { l: string; d: string; set: any[] }[] = [
     { l: "Empresas asignadas", d: "con Status de la asignación", set: C },
     { l: "Empresas en gestión", d: "status distinto de Asignada", set: M.worked },
     { l: "Con respuesta", d: "seguimiento, reunión, conversación, retomar o no interesado", set: sResp },
     { l: "Interés / avance", d: "en seguimiento, reunión agendada o en conversaciones", set: sInt },
-    { l: "Con reunión agendada", d: `${N(M.agM.length)} reuniones agendadas${M.source === "hubspot" ? " en la planilla" : ""}`, set: sMt },
-    { l: "Con reunión realizada", d: `${N(M.held.length)} reuniones realizadas`, set: sHeld },
+    // En modo demo el embudo cuenta solo empresas: el conteo de reuniones se
+    // leía como contradicción con el número de empresas (pedido de BullsEye).
+    // Los clientes reales siguen viendo el conteo de reuniones.
+    { l: "Con reunión agendada", d: isDemo ? "reunión agendada con la empresa" : `${N(M.agM.length)} reuniones agendadas${M.source === "hubspot" ? " en la planilla" : ""}`, set: sMt },
+    { l: "Con reunión realizada", d: isDemo ? "la reunión ya se hizo" : `${N(M.held.length)} reuniones realizadas`, set: sHeld },
     { l: "Con oportunidad", d: "reunión con propuesta/oportunidad o negocio abierto", set: sOpp },
   ];
   const fmax = C.length || 1;
@@ -415,7 +421,7 @@ export function render(M: Model, mapping?: { label: string; property: string | n
     return `${conv}<div class="fst"><button type="button" class="fbar" data-ra-stage="${i}" style="width:${w}%;background:${col}" data-tip="${esc(st.l + ": " + st.d + " · clic para ver las empresas")}"><span>${st.l}<small>${st.d}</small></span><b>${N(v)}</b></button></div>${stays(i)}`;
   }).join("")}${money}</div>
   ${fsteps.map((st, i) => `<div class="fco-list" data-ra-stage-list="${i}" hidden><h4>${esc(st.l)} · ${N(st.set.length)} empresas</h4>${coList(st.set)}</div>`).join("")}</div>
-  <p class="note">Unidad: empresas, según el Status de la asignación de cada una (las etapas son acumulativas: una empresa con reunión cuenta también en las anteriores). Reuniones desde la planilla de reuniones (una empresa puede tener varias). Haz clic en una etapa para ver sus empresas. A nivel contacto: ${N(M.mg.length)} gestionados → ${N(M.eff.length)} efectivos → ${N(cnt(K, (x) => POS.has(x.st)))} con resultado positivo.</p>`;
+  <p class="note">Unidad: empresas, según el Status de la asignación de cada una (las etapas son acumulativas: una empresa con reunión cuenta también en las anteriores).${isDemo ? "" : " Reuniones desde la planilla de reuniones (una empresa puede tener varias)."} Haz clic en una etapa para ver sus empresas. A nivel contacto: ${N(M.mg.length)} gestionados → ${N(M.eff.length)} efectivos → ${N(cnt(K, (x) => POS.has(x.st)))} con resultado positivo.</p>`;
 
   const coCount = by(C, (c) => c.key);
   const coMax = Math.max(1, ...Object.values(coCount).map((a) => a.length));
@@ -454,7 +460,7 @@ export function render(M: Model, mapping?: { label: string; property: string | n
 
   const mst: [string, string][] = [["Realizada", "var(--g-int)"], ["Pendiente", "var(--s1)"], ["Reprogramada", "var(--g-act)"], ["No-show", "var(--g-cont)"], ["Cancelada", "var(--g-rej)"]];
   const res: [string | null, string][] = [["Oportunidad", "var(--g-int)"], ["Seguimiento", "var(--s1)"], ["Sin avance", "var(--g-disp)"], ["Descartada", "var(--g-rej)"], [null, "var(--g-pend)"]];
-  s.reuniones = meetingPanel(M, k.realization) + `<div class="tiles">${tile("Agendadas", N(M.agM.length), M.range ? "con fecha de reunión en el rango" : "")}${tile("Realizadas", N(M.held.length))}${tile("Pendientes", N(M.pendM.length))}${tile("No-show", N(M.noshow.length))}${tile("Canceladas", N(M.canc.length))}${tile("Reagendar", N(M.reprog.length), "incluye las ya realizadas")}${tile("Tasa de realización", P(k.realization), "sobre reuniones con fecha pasada")}${tile("Empresas con reunión", N(M.coMt.length), `${F1(k.mPerAcc)} reuniones por empresa`)}${tile("Contactos con reunión", N(new Set(M.Mt.map((m: any) => m.ct)).size), `${F1(k.interlocutors)} interlocutores por empresa`)}</div>
+  s.reuniones = meetingPanel(M, k.realization) + `<div class="tiles">${tile("Agendadas", N(M.agM.length), M.range ? "con fecha de reunión en el rango" : "")}${tile("Realizadas", N(M.held.length))}${tile("Pendientes", N(cnt(M.agM, (m: any) => m.st === "Pendiente")), "sin las por reagendar")}${tile("No-show", N(M.noshow.length))}${tile("Canceladas", N(M.canc.length))}${tile("Por reagendar", N(cnt(M.agM, (m: any) => m.st === "Reprogramada")), M.reprog.length ? `${N(M.reprog.length)} reagendadas en total, incluye las ya realizadas` : "")}${tile("Tasa de realización", P(k.realization), "sobre reuniones con fecha pasada")}${tile("Empresas con reunión", N(M.coMt.length), `${F1(k.mPerAcc)} reuniones por empresa`)}${tile("Contactos con reunión", N(new Set(M.Mt.map((m: any) => m.ct)).size), `${F1(k.interlocutors)} interlocutores por empresa`)}</div>
   <div class="grid2" style="margin-top:14px"><div class="rcard"><h4>Estado de las ${M.agM.length} reuniones agendadas</h4>${stack(mst.map(([l, c]) => ({ l: mtStLabel(l), v: cnt(M.agM, (m: any) => m.st === l), c })))}</div>
   <div class="rcard"><h4>Qué pasó después de las ${M.held.length} realizadas</h4>${bars(res.map(([l, c]) => ({ l: l || "Sin información de resultado", v: cnt(M.held, (m: any) => (m.res || null) === l), c })))}<p class="note">Agendada ≠ realizada, y reunión ≠ oportunidad: solo se cuenta oportunidad cuando hay resultado registrado o un negocio asociado.</p></div></div>
   ${M.pipe ? `<div class="rcard" style="margin-top:14px"><h4>Pipeline asociado (${M.pipe.n} negocios)</h4>${bars(["Calificación", "Propuesta enviada", "Negociación", "Ganado", "Perdido"].map((st) => ({ l: st, v: sum(M.pipe.byStage[st] || [], (d: any) => d.amount), c: st === "Perdido" ? "var(--g-rej)" : st === "Ganado" ? "var(--g-rel)" : "var(--s1)", r: `(${(M.pipe.byStage[st] || []).length})`, tip: `${st}: ${USD(sum(M.pipe.byStage[st] || [], (d: any) => d.amount))}` })))}<p class="note">Montos en dólares; barras en miles.</p></div>` : `<p class="note">Pipeline: sin información disponible para este cliente.</p>`}`;

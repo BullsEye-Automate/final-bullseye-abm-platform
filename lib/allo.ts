@@ -246,6 +246,8 @@ export type AlloCallItem = {
     job_title: string | null;
     emails: string[];
   };
+  // Contacto y empresa del CRM de Allo (no lo que la IA extrajo de la llamada)
+  crm_contact?: { name: string | null; company: string | null };
 };
 
 function toAlloCallItem(raw: any): AlloCallItem {
@@ -268,6 +270,7 @@ function toAlloCallItem(raw: any): AlloCallItem {
       job_title: cleanExtracted(contact.job_title),
       emails: Array.isArray(contact.emails) ? contact.emails : [],
     },
+    crm_contact: { name: cleanExtracted(raw?.contacts?.[0]?.name), company: cleanExtracted(raw?.contacts?.[0]?.company?.name) },
   };
 }
 

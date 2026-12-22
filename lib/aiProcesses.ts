@@ -57,6 +57,7 @@ export const AI_PROCESSES = {
   cont_hibrida_senal:       { ...CONT_HIBRIDA, unidad: "empresa", functionName: "campana_hibrida_senal", descripcion: "Campaña híbrida: señal por empresa" },
   cont_hibrida_hipotesis:   { ...CONT_HIBRIDA, unidad: "contacto", functionName: "campana_hibrida_hipotesis", descripcion: "Campaña híbrida: hipótesis por contacto" },
   cont_entrenamiento_pdf:   { area: "Contenido", dueno: "jguajardo", keyName: "cont-entrenamiento-pdf-jguajardo", envVar: "ANTHROPIC_KEY_CONT_PDF", grupo: "P19", unidad: "PDF", functionName: "training_parse_pdf", descripcion: "Parseo de PDF para entrenar el modelo" },
+  cont_market_learnings:    { area: "Contenido", dueno: "jguajardo", keyName: "cont-market-learnings-jguajardo", envVar: "ANTHROPIC_KEY_CONT_LEARNINGS", grupo: "P20", unidad: "cliente", functionName: "market_learnings_analisis", descripcion: "Aprendizajes del mercado desde respuestas de Lemlist" },
 
   // ── Prospección ──────────────────────────────────────────────────────────
   pros_fit_empresas:        { ...PROS_FIT, functionName: "portal_wishlist_fit", descripcion: "Fit de empresas vs ICP (lotes de 8)" },

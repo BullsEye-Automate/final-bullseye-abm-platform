@@ -158,6 +158,12 @@ export function buildModel(
   cfg: CellsConfig
 ): Model {
   const keep = (k: string) => !isExcludedSdr(k);
+  // SDR inactivos en la Maestra ("Status Responsable" = Inactivo, confirmado
+  // con BullsEye): salen de las listas por SDR y no suman actividad
+  // (llamadas, puntaje, correo / WhatsApp / LinkedIn). Sus reuniones siguen
+  // sumando, también a su célula (por eso conservan célula y líder).
+  const inactive = new Set(rawBase.sdrs.filter((s) => s.active === false).map((s) => s.key));
+  const keepAct = (k: string) => keep(k) && !inactive.has(k);
   const base: BaseResponse = {
     ...rawBase,
     sdrs: rawBase.sdrs.filter((s) => keep(s.key)),
@@ -177,9 +183,9 @@ export function buildModel(
     const accs = c ? accByParent.get(c) : undefined;
     return accs ? pickAccount(accs, null, k).id : c;
   };
-  const calls = loadedAllo.flatMap((m) => allo[m].calls).filter((c) => keep(c.s)).map((c) => (accByParent.has(c.c ?? "") ? { ...c, c: acc(c.c, c.k) } : c));
-  const evals = loadedAllo.flatMap((m) => allo[m].evals).filter((e) => keep(e.s)).map((e) => (accByParent.has(e.c ?? "") ? { ...e, c: acc(e.c, e.k) } : e));
-  const channels = loadedHs.flatMap((m) => hubspot[m].channels).filter((h) => keep(h.s)).map((h) => (accByParent.has(h.c ?? "") ? { ...h, c: acc(h.c, null) } : h));
+  const calls = loadedAllo.flatMap((m) => allo[m].calls).filter((c) => keepAct(c.s)).map((c) => (accByParent.has(c.c ?? "") ? { ...c, c: acc(c.c, c.k) } : c));
+  const evals = loadedAllo.flatMap((m) => allo[m].evals).filter((e) => keepAct(e.s)).map((e) => (accByParent.has(e.c ?? "") ? { ...e, c: acc(e.c, e.k) } : e));
+  const channels = loadedHs.flatMap((m) => hubspot[m].channels).filter((h) => keepAct(h.s)).map((h) => (accByParent.has(h.c ?? "") ? { ...h, c: acc(h.c, null) } : h));
   const hsClients = new Set(loadedHs.flatMap((m) => hubspot[m].connectedClients ?? []).flatMap((p) => (accByParent.has(p) ? accByParent.get(p)!.map((a) => a.id) : [p])));
 
   // SDR: roster base + quienes solo aparecen en Allo (llamadas). Los
@@ -189,7 +195,7 @@ export function buildModel(
   let extra = 0;
   for (const m of loadedAllo) {
     for (const [key, name] of Object.entries(allo[m].sdrNames)) {
-      if (sdrMap.has(key) || !keep(key)) continue;
+      if (sdrMap.has(key) || !keepAct(key)) continue;
       sdrMap.set(key, {
         key, name, short: name.split(" ")[0], initials: initialsOf(name), group: "none", leaderKey: null,
         active: null, color: EXTRA_PALETTE[extra++ % EXTRA_PALETTE.length],
@@ -499,7 +505,7 @@ export function agg(M: Model, P: Period, fl: FL): Agg {
     let l = activeBy.get(m);
     if (!l) {
       l = M.sdrs.filter((s) => {
-        if (s.nodata || !fl.sdrOk(s.key)) return false;
+        if (s.nodata || s.active === false || !fl.sdrOk(s.key)) return false; // inactivos: sin meta de actividad
         const v = M.sdrMonth.get(`${s.key}|${m}`);
         return !!v && (v.goal > 0 || v.calls > 0);
       }).map((s) => s.key);
@@ -657,7 +663,8 @@ export type SdrRow = { s: Model["sdrs"][number]; a: Agg; b: Agg | null; gr: numb
 
 export function sdrList(M: Model, f: Filters) {
   const fl = makeFilter(M, { ...f, client: "", country: "" });
-  return M.sdrs.filter((s) => fl.sdrOk(s.key));
+  // los inactivos de la Maestra no aparecen en las vistas por SDR
+  return M.sdrs.filter((s) => s.active !== false && fl.sdrOk(s.key));
 }
 export function sdrFilter(M: Model, f: Filters, s: string): FL {
   return makeFilter(M, { ...f, sdr: s, leader: "" });

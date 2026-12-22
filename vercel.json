@@ -65,6 +65,10 @@
       "schedule": "10 12 1-5 * *"
     },
     {
+      "path": "/api/cron/reporte-sdr-360",
+      "schedule": "*/15 11-13 * * 1-5"
+    },
+    {
       "path": "/api/cron/reporte-sdr?slot=13",
       "schedule": "*/15 15-18 * * 1-5"
     },
@@ -92,13 +96,17 @@
       "path": "/api/cron/alerta-feriados",
       "schedule": "30 11,12,13 * * 1-5"
     },
+    { "path": "/api/cron/contratos-alertas", "schedule": "40 11,12,13 * * 1-5" },
     { "path": "/api/cron/centro-inteligencia", "schedule": "0,20,40 15-17 * * 5" },
     { "path": "/api/cron/centro-recomendaciones", "schedule": "0,20,40 23 * * 0" },
     { "path": "/api/cron/centro-recomendaciones?tramo=utc-lunes", "schedule": "0,20,40 0-2 * * 1" },
     { "path": "/api/cron/centro-alertas", "schedule": "30 11 * * 1-5" },
     { "path": "/api/cron/centro-alertas", "schedule": "30 12 * * 1-5" },
     { "path": "/api/cron/reconfirmaciones", "schedule": "*/15 11-23 * * 1-5" },
-    { "path": "/api/cron/cuentas-estancadas", "schedule": "0 12,13 * * 1,2" }
+    { "path": "/api/cron/cuentas-estancadas", "schedule": "0 12,13 * * 1,2" },
+    { "path": "/api/cron/compromisos-sdr", "schedule": "*/15 11-13 * * 1-5" },
+    { "path": "/api/cron/allo-llamadas-hubspot", "schedule": "5 17,18,23 * * 1-5" },
+    { "path": "/api/cron/allo-llamadas-hubspot", "schedule": "5 0 * * 2-6" }
   ],
   "framework": "nextjs",
   "buildCommand": "next build",

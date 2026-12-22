@@ -125,6 +125,7 @@ export default function MeetingDetail({ meetingId, onBack }: { meetingId: string
             initialStatus={meeting.pre_brief_status}
             researchRunCount={meeting.research_run_count}
             isClient
+            soloInforme={!!meeting.pre_brief?.solo_informe}
           />
         </div>
 

@@ -78,19 +78,31 @@ export function ViewRegistro() {
 
   const changeStatus = async (r: MeetingRecord, st: MeetingStatus) => {
     if (st === r.st) return;
+    // «Reagendar» y «No» llevan motivo obligatorio (columna propia en la planilla).
+    let motivo: string | undefined;
+    if (st === "resch" || st === "noshow") {
+      const ask = st === "resch" ? "Motivo del reagendamiento" : "Motivo por el que no se realizó";
+      const v = window.prompt(`${r.company || "Reunión"}: ${ask} (obligatorio)`, "");
+      if (v === null) return;
+      motivo = v.replace(/\s+/g, " ").trim();
+      if (motivo.length < 10) {
+        setMsg({ t: `${ask}: escribe al menos 10 caracteres. El estado no se cambió.`, err: true });
+        return;
+      }
+    }
     setSavingId(r.id);
     setMsg(null);
     try {
       const res = await fetch("/api/celulas-sdr/records/status", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: r.id, status: st, from: r.st }),
+        body: JSON.stringify({ id: r.id, status: st, from: r.st, motivo }),
       });
       const j = await res.json().catch(() => ({}));
       if (res.status === 409 && j.current) setRowStatus(r.id, j.current);
       if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
       setRowStatus(r.id, st);
-      setMsg({ t: `${r.company || "Reunión"}: estado cambiado a "${ST_LABEL[st]}" en la planilla.`, err: false });
+      setMsg(j.warning ? { t: `${r.company || "Reunión"}: ${j.warning}`, err: true } : { t: `${r.company || "Reunión"}: estado cambiado a "${ST_LABEL[st]}" en la planilla${motivo ? " con su motivo" : ""}.`, err: false });
     } catch (e) {
       setMsg({ t: (e as Error).message, err: true });
     } finally {

@@ -4,6 +4,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { updateSheetCellByKey } from "@/lib/googleSheets";
 import { canEditMeetings } from "@/lib/celulasSdr/editors";
 import type { MeetingStatus } from "@/lib/celulasSdr/types";
+import { cleanMotivo, MOTIVO_MIN, writeMotivo } from "@/lib/formularioReunion/motivo";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -39,6 +40,10 @@ export async function POST(request: NextRequest) {
     const status = body?.status as MeetingStatus;
     const from = body?.from as MeetingStatus;
     if (!id || !(status in TO_SHEET) || !(from in TO_SHEET)) return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
+    // «Reagendar» y «No» llevan motivo obligatorio (lib/formularioReunion/motivo.ts).
+    const needsMotivo = status === "resch" || status === "noshow";
+    const motivo = cleanMotivo(body?.motivo);
+    if (needsMotivo && motivo.length < MOTIVO_MIN) return NextResponse.json({ error: "Escribe el motivo (mínimo 10 caracteres)" }, { status: 400 });
 
     const spreadsheetId = process.env.GOOGLE_SHEETS_MEETINGS_ID;
     if (!spreadsheetId) return NextResponse.json({ error: "GOOGLE_SHEETS_MEETINGS_ID no configurado" }, { status: 500 });
@@ -77,10 +82,22 @@ export async function POST(request: NextRequest) {
     }
 
     await db.from("meetings").update({ realizado: TO_SHEET[status] }).eq("id", id);
+    let motivoError: string | null = null;
+    if (needsMotivo) {
+      try {
+        const w = await writeMotivo(TO_SHEET[status], motivo, { id: key });
+        if (!w.ok) motivoError = "no se encontró la columna o la fila";
+      } catch (e) {
+        motivoError = (e as Error).message;
+      }
+    }
     const { error: logErr } = await db.from("meeting_status_changes").insert({
       meeting_id: id, sheet_row_key: key, empresa: m.empresa, old_status: res.previous || null, new_status: TO_SHEET[status], changed_by: email,
     });
     if (logErr) console.error("meeting_status_changes:", logErr.message);
+    if (motivoError) {
+      return NextResponse.json({ ok: true, status, row: res.row, warning: `El estado se guardó, pero el motivo no (${motivoError}).` });
+    }
     return NextResponse.json({ ok: true, status, row: res.row });
   } catch (err) {
     console.error("Error en /api/celulas-sdr/records/status:", err);

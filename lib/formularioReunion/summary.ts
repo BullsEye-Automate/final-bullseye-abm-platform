@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { loadIcpContent } from "@/lib/icpStore";
 import { compactName } from "@/lib/academiaSdr/catalog";
 import { fixWeekdays, weekdayEs } from "./weekday";
+import { saveMeetingReport } from "./reportStore";
 
 // Resumen enriquecido de una reunión agendada para el cliente: lo usan el
 // Formulario de reuniones (SDR, mensaje de WhatsApp) y Oportunidades →
@@ -387,6 +388,19 @@ export async function generateMeetingSummary(
           at: prev?.at ?? new Date().toISOString(),
         });
       }
+      // Informe completo guardado para Peitho (ver reportStore.ts)
+      await saveMeetingReport(clientKey, {
+        client_id: ctx.id,
+        cliente: input.cliente,
+        empresa: out.empresa || input.empresa,
+        contacto: out.contacto || input.contacto,
+        cargo: out.cargo || input.cargo,
+        pais: out.pais || input.pais,
+        fecha_reunion: input.fecha_reunion || out.fecha,
+        comentario_sdr: opts.pasted ? "" : input.comentario.trim(),
+        informe: out,
+        at: new Date().toISOString(),
+      });
       return out;
     }
     if (res.stop_reason === "pause_turn") {

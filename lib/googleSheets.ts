@@ -103,3 +103,59 @@ export async function updateSheetCellByKey(opts: {
   });
   return { ok: true, row, previous: current };
 }
+
+// Escribe UNA celda en la fila que elige `pick` (recibe cada fila como
+// objeto por encabezado y su número de fila de Sheets; devuelve un puntaje,
+// 0 = no sirve; gana el mayor y, si empatan, la fila más abajo). Si la
+// columna `targetHeader` no existe y `createColumn` es true, la crea al final
+// del encabezado. La usa el motivo de reagendamiento / no realización.
+export async function updateSheetCellWhere(opts: {
+  spreadsheetId: string;
+  sheetName: string;
+  targetHeader: string;
+  value: string;
+  pick: (row: Record<string, string>, rowNumber: number) => number;
+  createColumn?: boolean;
+}): Promise<{ ok: true; row: number } | { ok: false; reason: "not_found" | "column_missing" }> {
+  const credentialsJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+  if (!credentialsJson) throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON no configurado");
+  const auth = new google.auth.GoogleAuth({
+    credentials: JSON.parse(credentialsJson),
+    scopes: ["https://www.googleapis.com/auth/spreadsheets"],
+  });
+  const sheets = google.sheets({ version: "v4", auth });
+  const tab = `'${opts.sheetName.replace(/'/g, "''")}'`;
+  const res = await sheets.spreadsheets.values.get({ spreadsheetId: opts.spreadsheetId, range: opts.sheetName });
+  const rows = (res.data.values ?? []) as string[][];
+  const headers = (rows[0] ?? []).map((h) => String(h ?? "").trim());
+  let targetCol = headers.indexOf(opts.targetHeader);
+  let best = -1;
+  let bestScore = 0;
+  for (let i = 1; i < rows.length; i++) {
+    const obj: Record<string, string> = {};
+    headers.forEach((h, c) => { if (h) obj[h] = String(rows[i][c] ?? "").trim(); });
+    const s = opts.pick(obj, i + 1);
+    if (s > 0 && s >= bestScore) { bestScore = s; best = i; }
+  }
+  if (best < 0) return { ok: false, reason: "not_found" };
+  if (targetCol < 0) {
+    if (!opts.createColumn) return { ok: false, reason: "column_missing" };
+    let last = headers.length - 1;
+    while (last >= 0 && !headers[last]) last--;
+    targetCol = last + 1;
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: opts.spreadsheetId,
+      range: `${tab}!${colLetter(targetCol)}1`,
+      valueInputOption: "RAW",
+      requestBody: { values: [[opts.targetHeader]] },
+    });
+  }
+  const row = best + 1;
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: opts.spreadsheetId,
+    range: `${tab}!${colLetter(targetCol)}${row}`,
+    valueInputOption: "RAW",
+    requestBody: { values: [[opts.value]] },
+  });
+  return { ok: true, row };
+}

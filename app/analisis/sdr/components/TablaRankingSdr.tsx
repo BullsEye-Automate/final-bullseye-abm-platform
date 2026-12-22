@@ -53,6 +53,8 @@ interface TablaRankingSdrProps {
   // keyed por sdr_key (mismo resolveSdrKey usado para cruzar Allo↔meetings).
   // A diferencia del resto de la tabla, no se filtra por cliente ni país.
   actividadesHubspot?: ActividadHubspotSdr[];
+  // Modo Demo: las columnas de actividades no nombran dónde se registran.
+  sinFuente?: boolean;
 }
 
 const COLUMNS: { key: NumericKey; label: string; description: string }[] = [
@@ -131,6 +133,13 @@ const COLUMNS: { key: NumericKey; label: string; description: string }[] = [
   },
 ];
 
+// Rótulos de las columnas de actividades sin la fuente (Modo Demo).
+const SIN_FUENTE: Partial<Record<NumericKey, { label: string; description: string }>> = {
+  actividades_email: { label: "Correos", description: "Correos registrados como actividad por el SDR en el período." },
+  actividades_linkedin: { label: "LinkedIn", description: "Mensajes de LinkedIn registrados como actividad por el SDR en el período." },
+  actividades_whatsapp: { label: "WhatsApp", description: "Mensajes de WhatsApp registrados como actividad por el SDR en el período." },
+};
+
 const PERCENT_KEYS = new Set<NumericKey>([
   "tasa_conectadas_por_contacto",
   "tasa_agendada_por_conectada",
@@ -140,7 +149,11 @@ const PERCENT_KEYS = new Set<NumericKey>([
 // Columnas de razón (no porcentaje, no entero) que se muestran con 1 decimal.
 const RATIO_KEYS = new Set<NumericKey>(["llamadas_por_contacto"]);
 
-export default function TablaRankingSdr({ data, onOrigenClick, actividadesHubspot }: TablaRankingSdrProps) {
+export default function TablaRankingSdr({ data, onOrigenClick, actividadesHubspot, sinFuente = false }: TablaRankingSdrProps) {
+  const columns = useMemo(
+    () => (sinFuente ? COLUMNS.map((c) => ({ ...c, ...SIN_FUENTE[c.key] })) : COLUMNS),
+    [sinFuente]
+  );
   const [sortKey, setSortKey] = useState<SortKey>("reuniones_realizadas");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -248,7 +261,7 @@ export default function TablaRankingSdr({ data, onOrigenClick, actividadesHubspo
                 <SortIcon column="sdr_nombre" />
               </button>
             </th>
-            {COLUMNS.map((col) => (
+            {columns.map((col) => (
               <th
                 key={col.key}
                 className="px-4 py-3 text-right font-semibold text-gray-700 cursor-pointer hover:bg-gray-100 bg-gray-50"
@@ -272,7 +285,7 @@ export default function TablaRankingSdr({ data, onOrigenClick, actividadesHubspo
               >
                 {sdr.sdr_nombre}
               </td>
-              {COLUMNS.map((col) => (
+              {columns.map((col) => (
                 <td key={col.key} className="px-4 py-3 text-right text-gray-700">
                   {onOrigenClick && ORIGEN_CLICKABLE_KEYS.has(col.key as OrigenClickableKey) ? (
                     <button
@@ -297,7 +310,7 @@ export default function TablaRankingSdr({ data, onOrigenClick, actividadesHubspo
         <tfoot>
           <tr className="border-t-2 border-gray-300 bg-gray-50 font-semibold sticky bottom-0">
             <td className="px-4 py-3 text-gray-900 sticky left-0 z-10 bg-gray-50 border-r border-gray-200">Total</td>
-            {COLUMNS.map((col) => (
+            {columns.map((col) => (
               <td key={col.key} className="px-4 py-3 text-right text-gray-900">
                 {onOrigenClick && ORIGEN_CLICKABLE_KEYS.has(col.key as OrigenClickableKey) ? (
                   <button

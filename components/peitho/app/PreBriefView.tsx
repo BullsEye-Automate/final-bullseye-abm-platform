@@ -1,4 +1,4 @@
-import type { PreBrief } from "./types";
+import type { InformeBullseye, PreBrief, SourcedText } from "./types";
 import { CardShell, SectionHeading, TagList } from "./AnalysisView";
 
 // Rediseño del research pre-reunión (10-09-2026) — pedido explícito del
@@ -44,12 +44,115 @@ function NumberedList({ items }: { items: string[] }) {
   );
 }
 
+// Informe de reunión (18-12-2026, pedido de BullsEye): el comentario del SDR
+// va en su propia sección y el informe que ya se le mandó al cliente al
+// agendar (con fuentes) se muestra tal cual, arriba del research de Peitho.
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+function Fuentes({ fuentes }: { fuentes?: string[] }) {
+  const ok = (fuentes ?? []).filter((u) => /^https?:\/\//i.test(u));
+  if (!ok.length) return null;
+  return (
+    <span className="ml-1 text-xs">
+      {ok.map((u, i) => (
+        <a key={i} href={u} target="_blank" rel="noopener noreferrer" className="underline text-gray-400 hover:text-gray-600 mr-1.5">
+          {hostOf(u)}
+        </a>
+      ))}
+    </span>
+  );
+}
+
+function Sourced({ t }: { t?: SourcedText }) {
+  if (!t?.texto) return null;
+  return (
+    <p className="text-sm text-gray-700 leading-relaxed">
+      {t.texto}
+      <Fuentes fuentes={t.fuentes} />
+    </p>
+  );
+}
+
+function ComentarioSdr({ comentario, loQueConto }: { comentario?: string; loQueConto?: string[] }) {
+  if (!comentario?.trim() && !loQueConto?.length) return null;
+  return (
+    <CardShell className="p-5">
+      <SectionHeading>Lo que contó el contacto al SDR</SectionHeading>
+      {!!loQueConto?.length && <TagList dotColor="#62E0D8" items={loQueConto.map((t) => ({ title: t }))} />}
+      {comentario?.trim() && (
+        <div className={loQueConto?.length ? "mt-3" : ""}>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400 mb-1">Comentario del SDR</p>
+          <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">{comentario.trim()}</p>
+        </div>
+      )}
+    </CardShell>
+  );
+}
+
+function InformeReunion({ informe }: { informe: InformeBullseye }) {
+  const contexto = (informe.contexto ?? []).filter((c) => c.texto);
+  if (!informe.sobre_empresa?.texto && !contexto.length && !informe.sobre_contacto?.texto && !informe.por_que_encaja) return null;
+  return (
+    <CardShell className="p-5">
+      <div className="flex items-start justify-between gap-3 mb-3">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Informe de la reunión</p>
+        <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full shrink-0" style={{ background: "rgba(37,23,98,0.08)", color: "#251762" }}>
+          Enviado al agendar
+        </span>
+      </div>
+      <div className="space-y-4">
+        {informe.sobre_empresa?.texto && (
+          <div>
+            <p className="text-sm font-semibold text-gray-900 mb-1">Sobre {informe.empresa || "la empresa"}</p>
+            <Sourced t={informe.sobre_empresa} />
+          </div>
+        )}
+        {!!contexto.length && (
+          <div>
+            <p className="text-sm font-semibold text-gray-900 mb-1">{informe.contexto_titulo || "Contexto"}</p>
+            <ul className="space-y-1.5 list-disc pl-5">
+              {contexto.map((c, i) => (
+                <li key={i} className="text-sm text-gray-700 leading-relaxed">
+                  {c.texto}
+                  <Fuentes fuentes={c.fuentes} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {informe.sobre_contacto?.texto && (
+          <div>
+            <p className="text-sm font-semibold text-gray-900 mb-1">Sobre {informe.contacto || "el contacto"}</p>
+            <Sourced t={informe.sobre_contacto} />
+          </div>
+        )}
+        {informe.por_que_encaja && (
+          <div>
+            <p className="text-sm font-semibold text-gray-900 mb-1">Por qué encaja</p>
+            <p className="text-sm text-gray-700 leading-relaxed border-l-2 pl-3" style={{ borderColor: "#62E0D8" }}>
+              {informe.por_que_encaja}
+            </p>
+          </div>
+        )}
+      </div>
+    </CardShell>
+  );
+}
+
 export default function PreBriefView({ preBrief }: { preBrief: PreBrief }) {
   const empresa = preBrief.perfil_empresa;
   const contacto = preBrief.perfil_contacto;
 
   return (
     <div className="space-y-5">
+      <ComentarioSdr comentario={preBrief.comentario_sdr} loQueConto={preBrief.informe_bullseye?.lo_que_conto} />
+      {preBrief.informe_bullseye && <InformeReunion informe={preBrief.informe_bullseye} />}
       {(preBrief.resumen_contexto || preBrief.es_primera_reunion !== undefined) && (
         <CardShell className="p-5">
           <div className="flex items-start justify-between gap-3 mb-2">
