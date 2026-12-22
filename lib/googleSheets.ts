@@ -58,6 +58,30 @@ function colLetter(i: number): string {
   return s;
 }
 
+// Lo que se escribió en una columna (no lo que se ve), por el valor de otra
+// columna clave. Sirve para celdas que Sheets toma como fórmula: un teléfono
+// «+56 9 …» se ve «#ERROR!» pero aquí llega tal cual. Las dos columnas se leen
+// en la misma petición: si alguien mueve filas, no se cruzan los datos.
+export async function getSheetFormulasByKey(spreadsheetId: string, sheetName: string, keyHeader: string, header: string): Promise<Map<string, string>> {
+  const credentialsJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+  if (!credentialsJson) throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON no configurado");
+  const auth = new google.auth.GoogleAuth({ credentials: JSON.parse(credentialsJson), scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"] });
+  const sheets = google.sheets({ version: "v4", auth });
+  const tab = `'${sheetName.replace(/'/g, "''")}'`;
+  const head = await sheets.spreadsheets.values.get({ spreadsheetId, range: `${tab}!1:1` });
+  const headers = ((head.data.values?.[0] ?? []) as unknown[]).map((h) => String(h ?? "").trim());
+  const cols = [keyHeader, header].map((h) => headers.indexOf(h));
+  if (cols.some((c) => c < 0)) throw new Error(`Faltan las columnas «${keyHeader}» o «${header}» en ${sheetName}`);
+  const res = await sheets.spreadsheets.values.batchGet({
+    spreadsheetId, valueRenderOption: "FORMULA",
+    ranges: cols.map((c) => `${tab}!${colLetter(c)}2:${colLetter(c)}`),
+  });
+  const [keys, vals] = [0, 1].map((i) => (res.data.valueRanges?.[i]?.values ?? []) as unknown[][]);
+  const out = new Map<string, string>();
+  keys.forEach((k, i) => { const id = String(k?.[0] ?? "").trim(); if (id) out.set(id, String(vals[i]?.[0] ?? "").trim()); });
+  return out;
+}
+
 export type CellWriteResult =
   | { ok: true; row: number; previous: string }
   | { ok: false; reason: "not_found" | "column_missing" | "conflict"; current?: string; row?: number };
