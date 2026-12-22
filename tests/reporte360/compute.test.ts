@@ -42,7 +42,7 @@ describe("fechas", () => {
     expect(prevBusinessDay("2026-12-28")).toBe("2026-12-24");
   });
   it("último día para agendar = último hábil − 8 días, llevado a hábil", () => {
-    expect(scheduleCutoff("2026-12")).toBe("2026-12-22"); // fijado a mano
+    expect(scheduleCutoff("2026-12")).toBe("2026-12-31"); // fijado a mano: todo diciembre
     expect(scheduleCutoff("2027-01")).toBe("2027-01-21");
   });
 });
@@ -100,5 +100,13 @@ describe("buildReport360", () => {
     const calls = g.calls.map((c) => ({ ...c, contacted: 0 }));
     const r2 = buildReport360({ today: "2026-12-16", base: g, calls, stock: [] });
     expect(r2.clients.every((c) => c.connectRate === null && c.diag !== "No contestan")).toBe(true);
+  });
+});
+
+describe("diciembre 2026: días hábiles hasta el 31", () => {
+  it("el 22-dic quedan 7 días hábiles (22, 23, 24, 28, 29, 30 y 31)", () => {
+    const r = buildReport360({ today: "2026-12-22", base: { sdrs: [], leaders: [], clients: [], goals: [], meetings: [], accounts: [] }, calls: [], stock: [] });
+    expect(r.cutoff).toBe("2026-12-31");
+    expect(r.daysLeft).toBe(7);
   });
 });

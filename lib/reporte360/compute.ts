@@ -106,7 +106,7 @@ export function prevBusinessDay(d: string): string {
 
 // Último día para agendar fijado a mano para un mes (ej. diciembre por las
 // fiestas: lo acordado con BullsEye). Sin entrada se usa la regla general.
-export const CUTOFF_OVERRIDE: Record<string, string> = { "2026-12": "2026-12-22" };
+export const CUTOFF_OVERRIDE: Record<string, string> = { "2026-12": "2026-12-31" }; // 22-dic-2026, pedido de Adolfo: todo diciembre menos el 25
 
 export function scheduleCutoff(month: string): string {
   if (CUTOFF_OVERRIDE[month]) return CUTOFF_OVERRIDE[month];
