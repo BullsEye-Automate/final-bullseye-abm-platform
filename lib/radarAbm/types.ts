@@ -40,6 +40,7 @@ export type RadarContact = {
   sen: string;
   sdr: string;
   st: string;                // Asignación BullsEye por Llamar
+  inf?: 1;                   // status deducido por actividad (no estaba marcado en HubSpot)
   att?: number;              // intentos (= llamadas)
   calls?: number;
   wa?: number;
