@@ -311,6 +311,8 @@ export interface KnowledgeBaseDocument {
 export interface ClientExecutive {
   id: string;
   name: string;
+  // 22-12-2026: a este correo le llega el análisis de sus reuniones.
+  email?: string | null;
 }
 
 // Fase E — sesión de Peitho del usuario logueado (distinto del rol de

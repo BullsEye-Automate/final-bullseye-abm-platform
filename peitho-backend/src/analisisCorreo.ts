@@ -2,10 +2,13 @@
 // ejecutivo que tome la reunión tenga el análisis de Peitho en su mail").
 // Cada 10 min: toda reunión de un cliente con Peitho contratado que quedó
 // analizada (status = 'analyzed') en los últimos 3 días le manda al
-// organizador de la reunión (quien invitó al bot, normalmente el ejecutivo
-// comercial del cliente; nunca un correo de BullsEye) un resumen del
-// análisis y el link público /analisis-compartido/<token> (el mismo de
-// "Compartir análisis"), una vez por reunión.
+// EJECUTIVO ASIGNADO (meetings.client_executive_id → client_executives.email,
+// se carga en Base de conocimiento > Ejecutivos) un resumen del análisis y
+// el link público /analisis-compartido/<token> (el mismo de "Compartir
+// análisis"), una vez por reunión. No se usa el organizador de la
+// invitación: en Noventiq, por ejemplo, invita el SDR de BullsEye o
+// marketing del cliente, no el ejecutivo. Sin ejecutivo asignado o sin
+// correo, no se manda nada. Nunca a un correo de BullsEye.
 //
 // PEITHO_ANALYSIS_EMAIL_MODE (si no está, usa PEITHO_RESEARCH_EMAIL_MODE;
 // si tampoco, ANALISIS_MODO_POR_DEFECTO):
@@ -18,6 +21,7 @@ import { randomUUID } from 'crypto';
 import { pool } from './db';
 import { clientTienePeitho } from './informeBullseye';
 import { INTERNAL_DOMAIN } from './routes/meetings';
+import { asegurarEmailEjecutivos } from './routes/clients';
 
 const ANALISIS_MODO_POR_DEFECTO = 'off';
 const DIAS_ATRAS = 3;
@@ -56,6 +60,7 @@ export async function runAnalisisCorreo(): Promise<void> {
     return;
   }
   await asegurarColumnas();
+  await asegurarEmailEjecutivos();
 
   let cupoTest = Infinity;
   if (mode === 'test') {
@@ -67,11 +72,14 @@ export async function runAnalisisCorreo(): Promise<void> {
   }
 
   const { rows } = await pool.query(
-    `select m.id, m.client_id, m.start_time, m.organizer_email, m.organizer_name, m.analysis_share_token, m.analysis,
+    `select m.id, m.client_id, m.start_time, m.analysis_share_token, m.analysis,
+            ce.email as ejecutivo_email, ce.name as ejecutivo_nombre,
             coalesce(m.empresa_nombre, m.empresa_contraparte) as empresa,
             coalesce(m.contacto_nombre, m.contraparte) as contacto
      from meetings m
+     join client_executives ce on ce.id = m.client_executive_id
      where m.status = 'analyzed'
+       and ce.email is not null
        and m.analysis is not null
        and m.client_id is not null
        and m.updated_at > now() - ($1 || ' days')::interval
@@ -83,7 +91,7 @@ export async function runAnalisisCorreo(): Promise<void> {
 
   for (const m of rows) {
     if (cupoTest <= 0) break;
-    const destinatario = String(m.organizer_email ?? '').trim().toLowerCase();
+    const destinatario = String(m.ejecutivo_email ?? '').trim().toLowerCase();
     if (!destinatario || destinatario.endsWith(`@${INTERNAL_DOMAIN}`)) continue;
     if ((await clientTienePeitho(m.client_id)) !== true) continue;
 
@@ -118,7 +126,7 @@ export async function runAnalisisCorreo(): Promise<void> {
     const recomendaciones: string[] = Array.isArray(a?.recomendaciones_proximos_pasos)
       ? a.recomendaciones_proximos_pasos.map((r: any) => [r?.titulo, r?.detalle].filter(Boolean).join(': '))
       : [];
-    const saludo = m.organizer_name ? `Hola ${esc(String(m.organizer_name).split(' ')[0])},` : 'Hola,';
+    const saludo = m.ejecutivo_nombre ? `Hola ${esc(String(m.ejecutivo_nombre).split(' ')[0])},` : 'Hola,';
 
     const subject = `Análisis de tu reunión con ${empresa}`;
     const html = `

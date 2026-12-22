@@ -25,6 +25,10 @@ export default function ClientExecutivesManager({
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
+  // Correo del ejecutivo (22-12-2026, pedido de Ingri): a este correo le
+  // llega el análisis de cada reunión que tiene asignada (ver
+  // analisisCorreo.ts en el backend). Opcional.
+  const [email, setEmail] = useState("");
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +39,7 @@ export default function ClientExecutivesManager({
   // backend, PUT /clients/:id/executives/:executiveId).
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
+  const [editingEmail, setEditingEmail] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
   const [rematching, setRematching] = useState(false);
   const [rematchMessage, setRematchMessage] = useState<string | null>(null);
@@ -48,7 +53,7 @@ export default function ClientExecutivesManager({
       const res = await fetch(`/api/clients/${clientId}/executives`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim() }),
+        body: JSON.stringify({ name: name.trim(), email: email.trim() }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -56,6 +61,7 @@ export default function ClientExecutivesManager({
         return;
       }
       setName("");
+      setEmail("");
       router.refresh();
     } finally {
       setSaving(false);
@@ -75,12 +81,14 @@ export default function ClientExecutivesManager({
   function startEdit(exec: ClientExecutive) {
     setEditingId(exec.id);
     setEditingName(exec.name);
+    setEditingEmail(exec.email ?? "");
     setError(null);
   }
 
   function cancelEdit() {
     setEditingId(null);
     setEditingName("");
+    setEditingEmail("");
   }
 
   async function handleSaveEdit(executiveId: string) {
@@ -91,7 +99,7 @@ export default function ClientExecutivesManager({
       const res = await fetch(`/api/clients/${clientId}/executives/${executiveId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: editingName.trim() }),
+        body: JSON.stringify({ name: editingName.trim(), email: editingEmail.trim() }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -139,7 +147,8 @@ export default function ClientExecutivesManager({
           <h2 className="text-sm font-semibold text-gray-900">Ejecutivos</h2>
           <p className="text-xs text-gray-500 mt-1">
             Equipo de este cliente que toma reuniones — cada reunión se vincula automático cuando el excel de metas
-            trae un nombre que calza, o se corrige a mano desde el detalle de la reunión.
+            trae un nombre que calza, o se corrige a mano desde el detalle de la reunión. Con su correo, a cada
+            ejecutivo le llega por mail el análisis de sus reuniones.
           </p>
         </div>
         {canManage && executives.length > 0 && (
@@ -163,6 +172,15 @@ export default function ClientExecutivesManager({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nombre del ejecutivo"
+            className="flex-1 text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2"
+            style={{ ["--tw-ring-color" as string]: "#62E0D8" }}
+          />
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Correo (opcional)"
+            aria-label="Correo del ejecutivo"
             className="flex-1 text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2"
             style={{ ["--tw-ring-color" as string]: "#62E0D8" }}
           />
@@ -190,6 +208,16 @@ export default function ClientExecutivesManager({
                   value={editingName}
                   onChange={(e) => setEditingName(e.target.value)}
                   autoFocus
+                  aria-label="Nombre del ejecutivo"
+                  className="flex-1 text-sm border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2"
+                  style={{ ["--tw-ring-color" as string]: "#62E0D8" }}
+                />
+                <input
+                  type="email"
+                  value={editingEmail}
+                  onChange={(e) => setEditingEmail(e.target.value)}
+                  placeholder="Correo (opcional)"
+                  aria-label="Correo del ejecutivo"
                   className="flex-1 text-sm border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2"
                   style={{ ["--tw-ring-color" as string]: "#62E0D8" }}
                 />
@@ -207,7 +235,10 @@ export default function ClientExecutivesManager({
               </li>
             ) : (
               <li key={exec.id} className="py-2.5 flex items-center justify-between gap-4">
-                <p className="text-sm text-gray-900">{exec.name}</p>
+                <div className="min-w-0">
+                  <p className="text-sm text-gray-900">{exec.name}</p>
+                  <p className="text-xs text-gray-500 truncate">{exec.email ?? "Sin correo: no le llega el análisis"}</p>
+                </div>
                 {canManage && (
                   <div className="flex items-center gap-3 shrink-0">
                     <button onClick={() => startEdit(exec)} className="text-xs hover:underline" style={{ color: "#251762" }}>

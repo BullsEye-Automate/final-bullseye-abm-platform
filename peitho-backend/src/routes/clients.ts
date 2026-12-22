@@ -367,6 +367,28 @@ clientsRouter.delete('/clients/:id/documents/:documentId', requireAdmin, async (
 // PUT /meetings/:id/executive para corregir una reunión, y eso está abierto
 // a cualquier "client" de esa empresa (no solo admin cliente). Incluye todo
 // el grupo de external_id, mismo criterio que los documentos.
+// Correo del ejecutivo (22-12-2026, pedido de Ingri): el análisis de la
+// reunión se le manda por correo al ejecutivo asignado (analisisCorreo.ts),
+// porque quien organiza la invitación suele ser el SDR o marketing del
+// cliente, no el ejecutivo. Opcional; la columna se crea sola si falta
+// (migración 045).
+let emailEjecutivosListo = false;
+export async function asegurarEmailEjecutivos(): Promise<void> {
+  if (emailEjecutivosListo) return;
+  await pool.query(`alter table client_executives add column if not exists email text`);
+  emailEjecutivosListo = true;
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// undefined = no vino en el body (no tocar); null = borrar; string = guardar.
+function leerEmail(raw: unknown): { ok: true; value: string | null | undefined } | { ok: false } {
+  if (raw === undefined) return { ok: true, value: undefined };
+  if (raw === null || (typeof raw === 'string' && !raw.trim())) return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false };
+  const v = raw.trim().toLowerCase();
+  return EMAIL_RE.test(v) && v.length <= 200 ? { ok: true, value: v } : { ok: false };
+}
+
 clientsRouter.get('/clients/:id/executives', async (req, res) => {
   const { id } = req.params;
   try {
@@ -376,8 +398,9 @@ clientsRouter.get('/clients/:id/executives', async (req, res) => {
       return;
     }
 
+    await asegurarEmailEjecutivos();
     const { rows } = await pool.query(
-      `select id, name from client_executives where client_id = any($1) order by name asc`,
+      `select id, name, email from client_executives where client_id = any($1) order by name asc`,
       [groupIds]
     );
     res.json(rows);
@@ -393,10 +416,15 @@ clientsRouter.get('/clients/:id/executives', async (req, res) => {
 // GET de arriba).
 clientsRouter.post('/clients/:id/executives', requireFullClientAccess, async (req, res) => {
   const { id } = req.params;
-  const { name } = req.body ?? {};
+  const { name, email } = req.body ?? {};
 
   if (typeof name !== 'string' || !name.trim()) {
     res.status(400).json({ error: 'Falta el nombre del ejecutivo' });
+    return;
+  }
+  const correo = leerEmail(email);
+  if (!correo.ok) {
+    res.status(400).json({ error: 'El correo no es válido' });
     return;
   }
 
@@ -407,9 +435,10 @@ clientsRouter.post('/clients/:id/executives', requireFullClientAccess, async (re
       return;
     }
 
+    await asegurarEmailEjecutivos();
     const { rows } = await pool.query(
-      `insert into client_executives (client_id, name) values ($1, $2) returning id, name`,
-      [id, name.trim()]
+      `insert into client_executives (client_id, name, email) values ($1, $2, $3) returning id, name, email`,
+      [id, name.trim(), correo.value ?? null]
     );
 
     // Reuniones que ya tenían cliente_sales_manager pero se habían quedado
@@ -460,10 +489,15 @@ clientsRouter.post('/clients/:id/executives/rematch', requireFullClientAccess, a
 // client_executives, no una copia guardada en la reunión.
 clientsRouter.put('/clients/:id/executives/:executiveId', requireFullClientAccess, async (req, res) => {
   const { id, executiveId } = req.params;
-  const { name } = req.body ?? {};
+  const { name, email } = req.body ?? {};
 
   if (typeof name !== 'string' || !name.trim()) {
     res.status(400).json({ error: 'Falta el nombre del ejecutivo' });
+    return;
+  }
+  const correo = leerEmail(email);
+  if (!correo.ok) {
+    res.status(400).json({ error: 'El correo no es válido' });
     return;
   }
 
@@ -474,9 +508,14 @@ clientsRouter.put('/clients/:id/executives/:executiveId', requireFullClientAcces
       return;
     }
 
+    await asegurarEmailEjecutivos();
     const { rows } = await pool.query(
-      `update client_executives set name = $1 where id = $2 and client_id = any($3) returning id, name`,
-      [name.trim(), executiveId, groupIds]
+      `update client_executives
+          set name = $1,
+              email = case when $4::boolean then $5 else email end
+        where id = $2 and client_id = any($3)
+        returning id, name, email`,
+      [name.trim(), executiveId, groupIds, correo.value !== undefined, correo.value ?? null]
     );
     if (rows.length === 0) {
       res.status(404).json({ error: 'Ejecutivo no encontrado' });
