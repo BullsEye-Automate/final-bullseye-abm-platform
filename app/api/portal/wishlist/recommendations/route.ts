@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { requireWishlistActor } from "@/lib/portalAuth";
 import { icpHash } from "@/lib/wishlistFit";
-import { getClientExclusions, getClientIcpText, isExcluded } from "@/lib/wishlist";
-import { MIN_FIT, RecoInputError, runRecommendationRound, toRecoCard as toCard, type RecoRow as Row } from "@/lib/wishlistRecommendations";
+import { getClientIcpText } from "@/lib/wishlist";
+import { isStale, MIN_FIT, RecoInputError, runRecommendationRound, toRecoCard as toCard, visibleRecommendations } from "@/lib/wishlistRecommendations";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -17,7 +17,6 @@ export const maxDuration = 60;
 
 // El cálculo de cada tanda está en lib/wishlistRecommendations.ts (lo
 // comparte el cron del Centro de prospección).
-const MAX_PENDING = 1000;
 
 // GET — recomendaciones pendientes (ICP vigente), de mayor a menor fit
 export async function GET(req: NextRequest) {
@@ -32,27 +31,21 @@ export async function GET(req: NextRequest) {
   if (!icpText.trim()) return NextResponse.json({ items: [], state: null, icp_missing: true });
   const hash = icpHash(icpText);
 
-  const [{ data, error }, { data: state }, exclusions] = await Promise.all([
-    db
-      .from("client_recommendations")
-      .select("source, source_ref, company_name, domain, linkedin_url, facts, fit_score, fit_reason")
-      .eq("client_id", user.clientId)
-      .eq("status", "pending")
-      .eq("icp_hash", hash)
-      .order("fit_score", { ascending: false })
-      .limit(MAX_PENDING),
-    db.from("client_reco_state").select("icp_hash, filters, exhausted").eq("client_id", user.clientId).maybeSingle(),
-    getClientExclusions(db, user.clientId),
-  ]);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  // Si después se agregaron a la lista de exclusión (o ya se pidieron) no se muestran
-  const items = ((data ?? []) as Row[]).filter((r) => !isExcluded(exclusions, r.company_name, r.domain)).map(toCard);
+  let visible: Awaited<ReturnType<typeof visibleRecommendations>>;
+  try {
+    visible = await visibleRecommendations(db, user.clientId, hash);
+  } catch (e) {
+    return NextResponse.json({ error: `No pudimos revisar las recomendaciones contra lo ya trabajado, así que no las mostramos. ${(e as Error).message}` }, { status: 500 });
+  }
+  const { data: state } = await db.from("client_reco_state").select("icp_hash, filters, exhausted, updated_at").eq("client_id", user.clientId).maybeSingle();
+  const items = visible.rows.map(toCard);
   const current = state && state.icp_hash === hash;
   return NextResponse.json({
     items,
     applied_filters: current ? state.filters : null,
-    exhausted: current ? state.exhausted : false,
+    worked_hidden: visible.hidden,
+    // Agotada hace más de 6 días: se puede volver a buscar
+    exhausted: current ? state.exhausted && !isStale(state.updated_at) : false,
     min_fit: MIN_FIT,
   });
 }

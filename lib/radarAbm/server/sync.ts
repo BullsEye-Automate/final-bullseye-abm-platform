@@ -239,7 +239,7 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
   // Industria: "Industria BullsEye" (industria_bullseye) y, si viene vacía, la estándar
   const industryProp = P.companyIndustry?.property ?? null;
   const companyProps = Array.from(new Set([
-    "name", "domain", "industry", "country", "numberofemployees", "hubspot_owner_id", "createdate", statusProp, countryProp, generalCountry,
+    "name", "domain", "website", "industry", "country", "numberofemployees", "hubspot_owner_id", "createdate", statusProp, countryProp, generalCountry,
     ...(industryProp ? [industryProp] : []),
     ...[P.companyAssignedAt, P.companyNextFollowUp, P.companyIcpTier, P.companySdr, P.companyWishlist, P.companyTramo].map((p) => p?.property).filter(Boolean) as string[],
   ]));
@@ -277,12 +277,19 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
   const companyStatusCanon = canonicalizer(CO_ORDER.filter((s) => s !== "CONV"), cfg.companyAliases);
   let excludedCompanies = 0;
 
+  // Empresas que ya son de este cliente en HubSpot pero no entran al informe
+  // ("No gestionar - Cliente", fuera de la wishlist, sin status…): no se
+  // muestran en Pulso, pero tampoco se le pueden volver a proponer
+  const others = new Map<string, { id: string; n: string; dom?: string }>();
   const companies: FlatCompany[] = [];
   const companyDomain = new Map<string, string>();
   const pendingStage = new Set<string>();
   for (const r of rawCompanies) {
     const p = r.properties;
+    const dom = normalizeDomain(p.domain) ?? normalizeDomain(p.website);
     if (p.domain) companyDomain.set(String(r.id), p.domain);
+    // Todas parten como "fuera del informe"; las que entran al universo se quitan abajo
+    others.set(String(r.id), { id: r.id, n: p.name || `Empresa ${r.id}`, ...(dom ? { dom } : {}) });
     const label = clientMode ? lifecycleStatus(p.lifecyclestage, name) : statusLabel(p[statusProp]);
     if (!label) continue; // sin status: no es parte del trabajo de BullsEye
     if (wlOnly && P.companyWishlist.property && !isYes(wishlistLabel(p[P.companyWishlist.property]))) { outOfWishlist++; continue; }
@@ -294,7 +301,7 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
     companies.push({
       id: r.id,
       n: p.name || `Empresa ${r.id}`,
-      ...(normalizeDomain(p.domain) ? { dom: normalizeDomain(p.domain)! } : {}),
+      ...(dom ? { dom } : {}),
       ind: (industryProp ? bullseyeIndustryLabel(p[industryProp]) : null) || industryLabel(p.industry),
       pais: countryLabel(p[countryProp]) || generalCountryLabel(p[generalCountry]) || countryLabel(p.country) || "Sin país",
       employees: p.numberofemployees ? Number(p.numberofemployees) : null,
@@ -307,6 +314,22 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
       ...(P.companyNextFollowUp.property && toDay(p[P.companyNextFollowUp.property]) ? { next: toDay(p[P.companyNextFollowUp.property]) } : {}),
     });
   }
+  // Las del cliente sin status ("Cliente BullsEye Empresa" = este cliente) y, en
+  // su propio HubSpot, sus clientes actuales (ciclo de vida = Customer)
+  try {
+    const groups: unknown[] = [];
+    if (uniCo && (coOpt || clientMode)) groups.push({ filters: [{ propertyName: uniCo.name, operator: uniCo.fieldType === "checkbox" ? "CONTAINS_TOKEN" : "EQ", value: coOpt?.value ?? optionValue(uniCo as any, uniValue) }] });
+    if (settings.hubspot_source === "client") groups.push({ filters: [{ propertyName: "lifecyclestage", operator: "EQ", value: "customer" }] });
+    if (groups.length) {
+      for (const r of await searchAll("companies", groups, ["name", "domain", "website"], token)) {
+        const dom = normalizeDomain(r.properties.domain) ?? normalizeDomain(r.properties.website);
+        others.set(String(r.id), { id: r.id, n: r.properties.name || `Empresa ${r.id}`, ...(dom ? { dom } : {}) });
+      }
+    }
+  } catch (e) {
+    warnings.push(`No se pudieron leer las empresas del cliente que quedan fuera del informe (se usan para no volver a proponerlas): ${(e as Error).message}`);
+  }
+  for (const c of companies) others.delete(String(c.id));
   if (outOfWishlist) warnings.push(`${outOfWishlist} empresas con status quedaron fuera por no tener "${P.companyWishlist.propLabel ?? "Wish List"}" = Sí.`);
   const companyIds = companies.map((c) => c.id as string);
   const coById = new Map(companies.map((c) => [c.id, c]));
@@ -578,6 +601,6 @@ export async function syncClientRadar(clientId: string, by: string, sub?: string
     excludedCompanies,
     excludedContacts,
   };
-  await saveSnapshot(clientId, dataset, stats, by, sub, subs);
+  await saveSnapshot(clientId, dataset, stats, by, sub, subs, Array.from(others.values()));
   return { stats, warnings, syncedAt: dataset.syncedAt };
 }

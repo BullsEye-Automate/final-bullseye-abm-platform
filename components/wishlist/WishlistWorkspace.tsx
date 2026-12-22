@@ -289,6 +289,9 @@ function AiTab({ catalog, onAdded }: { catalog: Catalog; onAdded: () => void }) 
   const [error, setError] = useState<string | null>(null);
   const [lowFitHidden, setLowFitHidden] = useState(0);
   const [existingHidden, setExistingHidden] = useState(0);
+  const [workedHidden, setWorkedHidden] = useState(0);
+  // Resumen de la última búsqueda: por qué se juntaron menos de las pedidas
+  const [summary, setSummary] = useState<string | null>(null);
   const [sort, setSort] = useState<SortMode>("fit");
   const stopRef = useRef(false);
 
@@ -299,6 +302,7 @@ function AiTab({ catalog, onAdded }: { catalog: Catalog; onAdded: () => void }) 
     if (!r.ok || !j) return setError(j?.error ?? "No pudimos cargar tus recomendaciones");
     if (j.icp_missing) return setError("Tu ICP todavía no está cargado. Complétalo en “ICP y buyer persona”.");
     setCards(j.items ?? []);
+    setWorkedHidden(j.worked_hidden ?? 0);
     setAppliedFilters(j.applied_filters ?? null);
     setExhausted(!!j.exhausted);
   }, []);
@@ -313,6 +317,9 @@ function AiTab({ catalog, onAdded }: { catalog: Catalog; onAdded: () => void }) 
     const maxRounds = Math.ceil(target / 5) + 2;
     let got = 0;
     let scanned = 0;
+    let worked = 0, lowFit = 0;
+    let endReason = "";
+    setSummary(null);
     let emptyStreak = 0;
     let failures = 0;
     let first = reset;
@@ -340,6 +347,8 @@ function AiTab({ catalog, onAdded }: { catalog: Catalog; onAdded: () => void }) 
       setLowFitHidden((n) => n + (j.low_fit_hidden ?? 0));
       setExistingHidden((n) => n + (j.existing_clients_hidden ?? 0));
       scanned += j.scanned ?? 0;
+      worked += j.worked_hidden ?? 0;
+      lowFit += j.low_fit_hidden ?? 0;
       const fresh = (j.cards ?? []) as Card[];
       setCards((prev) => {
         const keys = new Set(prev.map(dedupeKey));
@@ -347,12 +356,26 @@ function AiTab({ catalog, onAdded }: { catalog: Catalog; onAdded: () => void }) 
       });
       got += fresh.length;
       setProgress({ got, target, round, scanned });
-      if (j.exhausted) {
-        setExhausted(true);
+      if (j.source_error) {
+        setError(`${j.source_error}. Lo encontrado quedó guardado; vuelve a pulsar «Generar más» en unos minutos.`);
+        endReason = "la búsqueda se cortó por una falla de la base de Lemlist";
         break;
       }
-      emptyStreak = fresh.length ? 0 : emptyStreak + 1;
-      if (emptyStreak >= 4) break;
+      if (j.exhausted) {
+        setExhausted(true);
+        endReason = "no quedan más empresas con los filtros del ICP";
+        break;
+      }
+      if (fresh.length) emptyStreak = 0;
+      else if (j.evaluated) emptyStreak++;
+      if (emptyStreak >= 4) {
+        endReason = "4 tandas seguidas sin empresas con buen fit (puedes seguir con «Generar más»)";
+        break;
+      }
+    }
+    if (ws.operator && got < target) {
+      const why = endReason || (stopRef.current ? "la detuviste" : failures ? "la búsqueda se interrumpió" : "se llegó al máximo de tandas (puedes seguir con «Generar más»)");
+      setSummary(`Se juntaron ${got} de ${target}: ${why}. Se ocultaron ${worked} ya trabajadas o recomendadas y ${lowFit} con fit bajo el mínimo.`);
     }
     setProgress(null);
     setStopping(false);
@@ -471,6 +494,10 @@ function AiTab({ catalog, onAdded }: { catalog: Catalog; onAdded: () => void }) 
         </ResultsToolbar>
       )}
       {error && <div className="bg-red-50 text-red-700 text-sm px-4 py-3 rounded-xl mb-4">{error}</div>}
+      {ws.operator && summary && !generating && <div className="bg-amber-50 text-amber-800 text-sm px-4 py-3 rounded-xl mb-4">{summary}</div>}
+      {ws.operator && workedHidden > 0 && !generating && (
+        <div className="text-xs text-gray-500 mb-3">{workedHidden} recomendadas antes no se muestran porque ya están trabajadas o excluidas para este cliente.</div>
+      )}
       {ws.operator && cards.length > 0 && !generating && (
         <div className="flex items-center justify-end gap-3 mb-3">
           {bulk ? (

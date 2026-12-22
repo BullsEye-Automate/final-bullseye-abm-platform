@@ -139,11 +139,12 @@ export type RadarSnapshot = {
 // la fila guarda la lista (subs).
 const BUCKET = "radar-abm";
 type SlimCompany = { id: string | number; n: string; dom?: string };
-type StoredSub = { name: string; $storage: string; mapping?: RadarDataset["mapping"]; syncedAt: string | null; stats: Record<string, number>; warnings: string[]; companies: SlimCompany[] };
+type StoredSub = { name: string; $storage: string; mapping?: RadarDataset["mapping"]; syncedAt: string | null; stats: Record<string, number>; warnings: string[]; companies: SlimCompany[]; others?: SlimCompany[] };
 type StoredRef = {
   $storage: string;
   mapping?: RadarDataset["mapping"];
-  client: { companies: SlimCompany[] };
+  // others: del cliente en HubSpot pero fuera del informe; solo para no volver a proponerlas
+  client: { companies: SlimCompany[]; others?: SlimCompany[] };
   subs?: StoredSub[];
 };
 const isRef = (d: unknown): d is StoredRef => !!d && typeof (d as StoredRef).$storage === "string";
@@ -210,7 +211,7 @@ export async function loadAllDatasets(clientId: string): Promise<{ sub?: string;
 }
 
 // sub: cliente de la cuenta (subAccounts); order: orden configurado de las cuentas
-export async function saveSnapshot(clientId: string, ds: RadarDataset, stats: Record<string, number>, by: string, sub?: string, order: string[] = []): Promise<void> {
+export async function saveSnapshot(clientId: string, ds: RadarDataset, stats: Record<string, number>, by: string, sub?: string, order: string[] = [], others: SlimCompany[] = []): Promise<void> {
   const { warnings, mapping, ...file } = ds;
   await ensureBucket();
   const { gzipSync } = await import("zlib");
@@ -223,13 +224,13 @@ export async function saveSnapshot(clientId: string, ds: RadarDataset, stats: Re
   if (sub) {
     const { data: prev } = await supabaseAdmin().from("radar_abm_snapshots").select("dataset").eq("client_id", clientId).maybeSingle();
     const prevSubs = isRef(prev?.dataset) ? (prev!.dataset as StoredRef).subs ?? [] : [];
-    const entry: StoredSub = { name: sub, $storage: path, ...(mapping ? { mapping } : {}), syncedAt: ds.syncedAt ?? new Date().toISOString(), stats, warnings: warnings ?? [], companies };
+    const entry: StoredSub = { name: sub, $storage: path, ...(mapping ? { mapping } : {}), syncedAt: ds.syncedAt ?? new Date().toISOString(), stats, warnings: warnings ?? [], companies, others };
     const rank = (n: string) => { const i = order.indexOf(n); return i < 0 ? 99 : i; };
     // Solo las cuentas que siguen configuradas
     const subs = [...prevSubs.filter((x) => x.name !== sub && (!order.length || order.includes(x.name))), entry].sort((a, b) => rank(a.name) - rank(b.name));
-    ref = { $storage: subs[0].$storage, ...(subs[0].mapping ? { mapping: subs[0].mapping } : {}), client: { companies: subs.flatMap((x) => x.companies) }, subs };
+    ref = { $storage: subs[0].$storage, ...(subs[0].mapping ? { mapping: subs[0].mapping } : {}), client: { companies: subs.flatMap((x) => x.companies), others: subs.flatMap((x) => x.others ?? []) }, subs };
   } else {
-    ref = { $storage: path, ...(mapping ? { mapping } : {}), client: { companies } };
+    ref = { $storage: path, ...(mapping ? { mapping } : {}), client: { companies, others } };
   }
   const { error } = await supabaseAdmin().from("radar_abm_snapshots").upsert(
     { client_id: clientId, dataset: ref, synced_at: ds.syncedAt ?? new Date().toISOString(), synced_by: by, warnings: warnings ?? [], stats },

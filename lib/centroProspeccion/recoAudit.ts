@@ -2,6 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadClientLinks } from "./portalLink";
 import { readDocs } from "./store";
 import { getClientIcpText } from "@/lib/wishlist";
+import { businessGroups } from "./gruposEmpresas";
+import { checkClientHubspot, type LiveCheck } from "./clientHubspotCheck";
+import { normalizeDomain } from "@/lib/hubspotPool";
 
 // Revisión de empresas recomendadas por IA antes de mostrarlas (pedido de
 // BullsEye, 17-nov-2026: "confiar en el criterio de lo que se propone").
@@ -18,7 +21,7 @@ import { getClientIcpText } from "@/lib/wishlist";
 
 export type AuditLevel = "block" | "note" | "ok";
 export type AuditResult = { level: AuditLevel; reasons: string[] };
-type Ref = { name: string; dom: string | null; src: string; extra?: string; c: string; p: string; d: string | null; root: string | null; ctry: Set<string> };
+type Ref = { name: string; dom: string | null; src: string; extra?: string; c: string; p: string; d: string | null; root: string | null; ctry: Set<string>; tight: string; groups: string[]; soft?: boolean };
 type Text = { src: string; strong: boolean; norm: string };
 
 const COUNTRIES = ["chile", "peru", "mexico", "colombia", "argentina", "brasil", "brazil", "ecuador", "uruguay", "paraguay", "bolivia", "panama", "guatemala", "espana", "spain", "usa"];
@@ -42,6 +45,11 @@ export const coreName = (s: string) => {
   const w = words(s);
   const k = w.filter((x) => !LEGAL.has(x));
   return (k.length ? k : w).join("");
+};
+// Nombre sin espacios ni palabras de rubro: "Aguas Nuevo Sur" = "Nuevosur"
+const tightName = (s: string) => {
+  const t = distinctive(s).replace(/ /g, "");
+  return t.length >= 6 ? t : "";
 };
 const phrase = (s: string) => {
   const w = words(s);
@@ -90,16 +98,17 @@ const field = (text: string, label: string) => {
   return out.join("\n");
 };
 
-export type AuditContext = { refs: Ref[]; keywords: string[]; texts: Text[]; add(name: string, dom: string | null, src: string, extra?: string): void };
+export type AuditContext = { clientId: string; live: LiveCheck | null; refs: Ref[]; keywords: string[]; texts: Text[]; add(name: string, dom: string | null, src: string, extra?: string, soft?: boolean): void };
 
 /** Todo lo que se compara para un cliente. `skipPendingIds`: recomendaciones que no se cargan (la que se está revisando). */
-export async function loadAuditContext(db: SupabaseClient, clientId: string, opts: { pending?: boolean; historialBefore?: string } = {}): Promise<AuditContext> {
+export async function loadAuditContext(db: SupabaseClient, clientId: string, opts: { pending?: boolean; historialBefore?: string; related?: boolean } = {}): Promise<AuditContext> {
   const refs: Ref[] = [];
   const keywords: string[] = [];
-  const add = (name: string, dom: string | null, src: string, extra?: string) => {
+  // soft: nunca bloquea, solo deja nota (ej. trabajada para otro servicio del mismo cliente)
+  const add = (name: string, dom: string | null, src: string, extra?: string, soft?: boolean) => {
     if (!name?.trim() && !dom) return;
     const n = name?.trim() || dom || "";
-    refs.push({ name: n, dom, src, extra, c: distinctive(n) ? coreName(n) : "", p: distinctive(n).length >= 4 ? ` ${phrase(n)} ` : "", d: fullDomain(dom), root: domainRoot(dom), ctry: countriesOf(n, fullDomain(dom)) });
+    refs.push({ name: n, dom, src, extra, c: distinctive(n) ? coreName(n) : "", p: distinctive(n).length >= 4 ? ` ${phrase(n)} ` : "", d: fullDomain(dom), root: domainRoot(dom), ctry: countriesOf(n, fullDomain(dom)), tight: tightName(n), groups: businessGroups(n, fullDomain(dom)), ...(soft ? { soft } : {}) });
   };
   const links = await loadClientLinks();
   const fichas = links.fichasByClient.get(clientId) ?? [];
@@ -110,13 +119,15 @@ export async function loadAuditContext(db: SupabaseClient, clientId: string, opt
     all<{ kind: string; company_name: string | null; domain: string | null; keyword: string | null; reason: string | null }>((a, b) => db.from("client_exclusions").select("kind, company_name, domain, keyword, reason").eq("client_id", clientId).range(a, b)),
     all<{ company_name: string; domain: string | null }>((a, b) => db.from("client_omitted_companies").select("company_name, domain").eq("client_id", clientId).range(a, b)),
     all<{ company_name: string; company_website: string | null }>((a, b) => db.from("companies").select("company_name, company_website").eq("client_id", clientId).range(a, b)),
-    db.from("radar_abm_snapshots").select("companies:dataset->client->companies").eq("client_id", clientId).maybeSingle(),
+    db.from("radar_abm_snapshots").select("companies:dataset->client->companies, others:dataset->client->others").eq("client_id", clientId).maybeSingle(),
     readDocs(["cuentas", "historial"]),
     getClientIcpText(db, clientId).catch(() => ""),
     opts.pending === false
       ? Promise.resolve([] as { company_name: string; domain: string | null }[])
       : all<{ company_name: string; domain: string | null }>((a, b) => db.from("client_recommendations").select("company_name, domain").eq("client_id", clientId).eq("status", "pending").range(a, b)),
   ]);
+  // Sin el universo de HubSpot la revisión no sirve: mejor no mostrar nada que mostrar repetidas
+  if (snap.error) throw new Error(`No se pudieron leer las empresas ya trabajadas: ${snap.error.message}`);
   for (const r of wl) add(r.company_name, r.domain, "ya está en la wishlist del cliente", r.status);
   for (const r of exc) add(r.company_name, r.company_website, "empresas excluidas");
   for (const r of cex) {
@@ -127,6 +138,24 @@ export async function loadAuditContext(db: SupabaseClient, clientId: string, opt
   for (const r of co) add(r.company_name, r.company_website, "ya trabajada (Empresas, flujo anterior)");
   const worked = (Array.isArray((snap.data as any)?.companies) ? (snap.data as any).companies : []) as { n?: string; dom?: string }[];
   for (const c of worked) if (c.n) add(c.n, c.dom ?? null, "ya la trabaja BullsEye en HubSpot (Pulso ABM)");
+  const others = (Array.isArray((snap.data as any)?.others) ? (snap.data as any).others : []) as { n?: string; dom?: string }[];
+  for (const c of others) if (c.n) add(c.n, c.dom ?? null, "ya está en HubSpot para este cliente (fuera del informe de Pulso: cliente actual, no gestionar o sin status)");
+  // Clientes relacionados (campo «clientesRelacionados» de la ficha, ids de ficha separados por
+  // coma; ej. Umine Agente → umine): lo trabajado allá se muestra con nota, no se oculta
+  if (opts.related !== false) {
+    const relIds = new Set<string>();
+    for (const f of fichas) {
+      for (const id of String(f.data.clientesRelacionados ?? "").split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean)) {
+        const c = links.byFicha.get(id);
+        if (c && c.id !== clientId) relIds.add(c.id);
+      }
+    }
+    for (const relId of relIds) {
+      const relName = links.clients.find((c) => c.id === relId)?.name ?? "otro cliente";
+      const rel = await loadAuditContext(db, relId, { pending: false, related: false });
+      for (const r of rel.refs) add(r.name, r.dom, `${relName}: ${r.src}`, r.extra, true);
+    }
+  }
   for (const d of centroDocs) {
     if (!fichaIds.has(String(d.data?.clienteId ?? ""))) continue;
     if (d.collection === "cuentas" && d.data?.empresa) add(String(d.data.empresa), typeof d.data.web === "string" ? d.data.web : null, "cuentas del Centro", String(d.data.respuesta ?? ""));
@@ -148,13 +177,22 @@ export async function loadAuditContext(db: SupabaseClient, clientId: string, opt
     ...fichas.map((f) => mk("aparece en Exclusiones de la ficha", true, String(f.data.exclusiones ?? ""))),
     ...fichas.map((f) => mk("aparece en el Contexto de la ficha", false, String(f.data.contexto ?? ""))),
   ];
-  return { refs, keywords, texts, add };
+  return { clientId, live: null, refs, keywords, texts, add };
+}
+
+/** Busca los dominios en el HubSpot propio del cliente (si tiene) antes de clasificar con auditCompany. */
+export async function prefetchLive(ctx: AuditContext, domains: (string | null | undefined)[]): Promise<void> {
+  const r = await checkClientHubspot(ctx.clientId, domains);
+  if (!r) return;
+  const prev = ctx.live;
+  ctx.live = { hits: new Map([...(prev?.hits ?? []), ...r.hits]), error: r.error ?? prev?.error };
 }
 
 /** Clasifica una empresa. Las coincidencias seguras bloquean; las parecidas dejan nota. */
 export function auditCompany(ctx: AuditContext, name: string, domain: string | null): AuditResult {
   const dist = distinctive(name);
   const c = dist ? coreName(name) : "", pp = dist.length >= 4 ? ` ${phrase(name)} ` : "", d = fullDomain(domain), root = domainRoot(domain), p = phrase(name), ctry = countriesOf(name, d);
+  const tight = tightName(name), groups = businessGroups(name, d);
   const block: string[] = [];
   const note: string[] = [];
   const label = (x: Ref) => `«${x.name}» (${x.src}${x.extra ? `: ${x.extra}` : ""})`;
@@ -165,10 +203,16 @@ export function auditCompany(ctx: AuditContext, name: string, domain: string | n
     const sameRoot = !!root && root === x.root;
     const otherCountry = ctry.size > 0 && x.ctry.size > 0 && ![...ctry].some((k) => x.ctry.has(k));
     if ((d && x.d && d === x.d) || sameName || (sameRoot && similar)) {
-      if (otherCountry) note.push(`Misma marca en otro país que ${label(x)}`);
+      if (x.soft) note.push(`Trabajada para un cliente relacionado: ${label(x)}`);
+      else if (otherCountry) note.push(`Misma marca en otro país que ${label(x)}`);
       else block.push(`Coincide con ${label(x)}`);
-    } else if (sameRoot || similar) note.push(`Parecida a ${label(x)}`);
+    } else if (sameRoot || similar || (!!tight && tight === x.tight)) note.push(`Parecida a ${label(x)}`);
+    else if (!otherCountry && groups.some((g) => x.groups.includes(g))) note.push(`Mismo grupo que ${label(x)}`);
   }
+  const live = ctx.live?.hits.get(normalizeDomain(domain) ?? "");
+  if (live) (live.level === "block" ? block : note).push(live.reason);
+  // Nunca se da por nueva una empresa que no se pudo revisar
+  else if (ctx.live?.error) note.push("No se pudo revisar en el HubSpot del cliente");
   const nn = ` ${words(name).join(" ")} `;
   for (const k of ctx.keywords) {
     const kw = words(k).join(" ");

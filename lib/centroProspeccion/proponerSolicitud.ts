@@ -1,7 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase";
 import { readDoc, writeDoc } from "@/lib/centroProspeccion/store";
 import { loadClientLinks, type PortalClient } from "@/lib/centroProspeccion/portalLink";
-import { auditCompany, loadAuditContext } from "@/lib/centroProspeccion/recoAudit";
+import { auditCompany, loadAuditContext, prefetchLive } from "@/lib/centroProspeccion/recoAudit";
 import { TIPO_LISTADO, normEmp } from "@/lib/centroProspeccion/solicitudInstantanea";
 import { normalizeDomain } from "@/lib/hubspotPool";
 import { getClientIcpText } from "@/lib/wishlist";
@@ -77,6 +77,7 @@ export class HttpError extends Error {
 async function classify(ctx: Ctx): Promise<PreviewRow[]> {
   const db = supabaseAdmin();
   const audit = await loadAuditContext(db, ctx.client.id, { pending: false, historialBefore: ctx.creado.slice(0, 10) || undefined });
+  await prefetchLive(audit, ctx.rows.map((r) => webOf(r, ctx.cols)));
   const seen = new Set<string>();
   return ctx.rows.map((r, idx) => {
     const empresa = cell(r, ctx.cols.empresa);

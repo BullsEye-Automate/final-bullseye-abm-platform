@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isCentroOwner, requireCentroUser } from "@/lib/centroProspeccion/access";
 import { loadClientLinks } from "@/lib/centroProspeccion/portalLink";
-import { auditCompany, loadAuditContext, withAuditFact, type AuditResult } from "@/lib/centroProspeccion/recoAudit";
+import { auditCompany, loadAuditContext, prefetchLive, withAuditFact, type AuditResult } from "@/lib/centroProspeccion/recoAudit";
 import { supabaseAdmin } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +41,7 @@ async function run(desde: string, apply: boolean) {
   for (const [clientId, list] of byClient) {
     // Sin las pendientes en el contexto: se agregan de a una, de mayor a menor fit
     const ctx = await loadAuditContext(db, clientId, { pending: false });
+    await prefetchLive(ctx, list.map((r) => r.domain));
     list.sort((a, b) => b.fit_score - a.fit_score);
     const ocultas: { empresa: string; motivo: string }[] = [];
     const notas: { empresa: string; nota: string }[] = [];
