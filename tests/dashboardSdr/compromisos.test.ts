@@ -49,6 +49,7 @@ describe("próximos pasos", () => {
     expect(kindOf("Enviar un WhatsApp para confirmar la reunión.", "WhatsApp")).toBe("enviar");
     expect(kindOf("Enviar la invitación para la reunión.", "Correo electrónico")).toBe("reunion");
     expect(kindOf("Realizar la reunión confirmada.", null)).toBe("reunion");
+    expect(kindOf("Reunirse.", "Google Meet")).toBe("reunion");
   });
   it("deja fuera lo del contacto y la recomendación interna", () => {
     const c = call({ summary: steps(["Llamar a Pedro.", "Tú.", "No definida.", "Llamada"], ["Confirmar la recepción.", "Pedro.", "No definida.", "WhatsApp"]).replace("\n\n## Score", "\n\nSEGUIMIENTO INTERNO RECOMENDADO: buscar otro contacto.\n\n## Score") });
@@ -145,6 +146,15 @@ describe("reuniones de hoy por confirmar", () => {
     expect(html).toContain("Enviar la propuesta");
     expect(html).not.toContain("Tres Nada");
     expect(html).toContain("compromiso quedó sin fecha exacta");
+  });
+  it("quien no tiene Mi día recibe la lista completa, sin botón", () => {
+    const g = pendingBySdr([
+      call({ date: "2026-12-21T15:10:00Z", contact: "Tres Nada", phone: "+56966667777", summary: steps(["Llamar a Tres.", "Tú.", "Primera semana de enero", "Llamada"]) }),
+    ], TODAY)[0];
+    const html = mailBody(g, TODAY, { link: "https://x.cl", full: true });
+    expect(html).toContain("Tres Nada");
+    expect(html).toContain("La nota dice: «Primera semana de enero»");
+    expect(html).not.toMatch(/Mi día|https:\/\/x\.cl|66667777/);
   });
   it("una reunión que ya empezó no se pide confirmar", () => {
     const [cl, pe, sin] = [row(), row({ "País": "Perú" }), row({ Hora: "" })].map((r) => meetingsToConfirm([r], TODAY)[0]);

@@ -34,7 +34,7 @@ export type Commitment = {
 
 const norm = (s: string) => (s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 // Sin correo ni teléfono del prospecto (regla del portal): se ven en la ficha
-const clean = (s: string) => s.replace(/\*\*/g, "").replace(/[^\s@,;()]+@[^\s@,;()]+\.[a-z]+/gi, "su correo").replace(/\+?\d[\d .-]{7,}\d(?![-/\d])/g, (x) => (/^\d{4}-\d{2}-\d{2}|^\d{1,2}-\d{1,2}-\d{4}/.test(x.trim()) ? x : "su número")).replace(/\s+/g, " ").trim();
+const clean = (s: string) => s.replace(/\*\*/g, "").replace(/[^\s@,;()]+@[^\s@,;()]+\.[a-z]+/gi, "su correo").replace(/\+?\d[\d .-]{7,}\d(?![-/\d])/g, (x) => (/^\d{4}-\d{2}-\d{2}|^\d{1,2}-\d{1,2}-\d{4}/.test(x.trim()) ? x : "su número")).replace(/\b(correo|mail|email|e-mail)( electr[oó]nico)? a su correo\b/gi, "$1$2").replace(/\s+/g, " ").trim();
 
 // ---------- fecha ----------
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -108,7 +108,7 @@ export function kindOf(action: string, channel: string | null): CommitKind {
   const isCall = /^(llamar|volver|rellamar|contactar|devolver|retomar)/.test(a);
   const isConfirmMsg = /whatsapp|mensaje/.test(a) && /confirm/.test(a) && !/invitacion/.test(a);
   // La fecha de una invitación es la de la reunión, no la del envío: no es un compromiso que venza
-  if (!isCall && !isConfirmMsg && (/invitacion|\bcita\b|videoconferencia|\bagendar\b|\breserv/.test(a) || /^(realizar|tener|hacer|reunion|coordinar|asistir)\b.*(reunion|demo|sesion)|^reunion/.test(a))) return "reunion";
+  if (!isCall && !isConfirmMsg && (/invitacion|\bcita\b|videoconferencia|\bagendar\b|\breserv/.test(a) || /^(realizar|tener|hacer|reunion|coordinar|asistir)\b.*(reunion|demo|sesion)|^(reunion|reunirse|reunirte|juntarse|conectarse)\b/.test(a))) return "reunion";
   if (/whatsapp|correo|mail/.test(norm(channel ?? "")) && !/llam/.test(norm(channel ?? "")) && !/llam/.test(a)) return "enviar";
   if (isCall || /\bllamar|llamada|hablar|conversar/.test(a)) return "llamar";
   if (/envi|escrib|mandar|compart|whatsapp|correo/.test(a)) return "enviar";
@@ -303,6 +303,10 @@ const meetingRow = (m: DayMeeting): Row => ({
   name: nameCase(m.contact), org: [m.company, m.client].filter(Boolean).join(" · "),
   todo: m.pilot ? "Confirmar reunión y marcarla en el Registro" : "Confirmar reunión", fg: C.ok, bg: C.okBg, cls: "ok",
 });
+const undatedRow = (p: Pending, clientOf?: (line: string) => string | null): Row => ({
+  ...commitRow({ ...p, day: p.callDay, time: null }, false, clientOf), big: "Sin fecha", small: undefined,
+  extra: `Llamada del ${shortDay(p.callDay)}${p.said ? ` · La nota dice: «${p.said}»` : ""}`,
+});
 const commitRow = (p: Pending, late: boolean, clientOf?: (line: string) => string | null): Row => {
   const call = p.kind === "llamar" && plainCall(p.action), d = p.day!, abroad = p.time && /^\+?\d/.test(p.phone) && !/^\+?56/.test(p.phone);
   return {
@@ -314,9 +318,9 @@ const commitRow = (p: Pending, late: boolean, clientOf?: (line: string) => strin
   };
 };
 
-export type MailOpts = { link: string; logo?: string; clientOf?: (line: string) => string | null; banner?: string };
+export type MailOpts = { link: string; logo?: string; clientOf?: (line: string) => string | null; banner?: string; full?: boolean }; // full = quien no tiene Mi día: todo en el correo, sin botón
 export function mailBody(p: SdrPending, today: string, opts: MailOpts): string {
-  const mt = p.meetings ?? [], parts = todayParts(p), late = p.late.slice(0, MAIL_LATE), more = p.late.length - late.length, u = p.undated.length;
+  const mt = p.meetings ?? [], parts = todayParts(p), late = opts.full ? p.late : p.late.slice(0, MAIL_LATE), more = p.late.length - late.length, u = p.undated.length;
   const rows = [
     ...mt.map((m) => ({ at: chileMin(m.time, m.country, today), r: meetingRow(m) })),
     ...p.today.map((x) => ({ at: x.time ? parseHour(x.time)! : 1e6, r: commitRow(x, false, opts.clientOf) })),
@@ -332,7 +336,7 @@ export function mailBody(p: SdrPending, today: string, opts: MailOpts): string {
 <tr><td bgcolor="${C.deep}" style="${solid(C.deep)};padding:8px 20px;border-bottom:4px solid ${C.accent};border-radius:12px 12px 0 0"><img src="${opts.logo ?? ""}" width="130" height="39" alt="BullsEye" style="display:block;width:130px;height:39px;border:0;color:#ffffff;font-size:20px;font-weight:700"></td></tr>
 <tr><td style="padding:20px 20px 0">${opts.banner ?? ""}<div class="m" style="font-size:14px;color:${C.muted}">Hola ${esc(p.sdr.split(" ")[0])}, ${shortDay(today)}</div><div class="k" role="heading" aria-level="1" style="font-size:22px;line-height:1.25;font-weight:700;color:${C.deep};padding-top:2px">${esc(title)}</div></td></tr>
 ${sec("Hoy", rows)}${sec("Vencidos", late.map((x) => commitRow(x, true, opts.clientOf)), more > 0 ? `<div class="m" style="font-size:14px;color:${C.muted}">Y ${more} más en Mi día.</div>` : "")}
-<tr><td style="padding:16px 20px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-spacing:0"><tr><td class="box" bgcolor="${C.canvas}" style="background:${C.canvas};border-radius:10px;padding:16px">${u ? `<div class="k" style="font-size:15px;color:${C.ink};padding-bottom:12px"><b>${u}</b> ${u === 1 ? "compromiso quedó" : "compromisos quedaron"} sin fecha exacta.</div>` : ""}${btn}</td></tr></table></td></tr>
+${opts.full ? sec("Sin fecha exacta", p.undated.map((x) => undatedRow(x, opts.clientOf))) : `<tr><td style="padding:16px 20px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-spacing:0"><tr><td class="box" bgcolor="${C.canvas}" style="background:${C.canvas};border-radius:10px;padding:16px">${u ? `<div class="k" style="font-size:15px;color:${C.ink};padding-bottom:12px"><b>${u}</b> ${u === 1 ? "compromiso quedó" : "compromisos quedaron"} sin fecha exacta.</div>` : ""}${btn}</td></tr></table></td></tr>`}
 <tr><td class="m" style="padding:14px 20px 20px;font-size:12px;line-height:1.45;color:${C.muted}">${foot}</td></tr>
 </table></div>`;
 }

@@ -32,6 +32,11 @@ const LOOKBACK_DAYS = 30;
 const HS = "https://api.hubapi.com";
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://portal.bullseye-abm.com";
 const CONFIG_ID = "compromisos_mail";
+// Reciben este correo aunque no estén en una célula o no entren a los reportes SDR
+// (pedido de Ingri, 22-dic-2026). Solo aplica aquí. No tienen vista en Mi día: su
+// correo lleva la lista completa, sin el botón.
+const ALSO_SEND = ["Consuelo Contador", "Adolfo Madriz"].map(resolveSdrKey);
+const alsoSend = (name: string) => ALSO_SEND.includes(resolveSdrKey(name));
 
 export type MailMode = "apagado" | "activo";
 export type Snapshot = { at: string; today: string; calls: number; sdrs: SdrPending[]; lines: Record<string, string>; warnings: string[] };
@@ -255,7 +260,7 @@ const testBanner = (to: string) => `<div style="background:#FAEEDA;border:1px so
 export function renderMail(snap: Snapshot, g: SdrPending, test: boolean): { subject: string; html: string } {
   return {
     subject: `${test ? "[Prueba] " : ""}${mailSubject(g)}`,
-    html: mailHtml(g, snap.today, { link: `${APP_URL}/sdr/dashboard?vista=dia#compromisos`, logo: `${APP_URL}/brand/bullseye-logo-correo.png`, clientOf: (l) => snap.lines[l] || null, banner: test ? testBanner(g.email ?? "(SDR sin correo)") : undefined }),
+    html: mailHtml(g, snap.today, { link: `${APP_URL}/sdr/dashboard?vista=dia#compromisos`, logo: `${APP_URL}/brand/bullseye-logo-correo.png`, clientOf: (l) => snap.lines[l] || null, full: alsoSend(g.sdr), banner: test ? testBanner(g.email ?? "(SDR sin correo)") : undefined }),
   };
 }
 const from = () => process.env.CELULAS_ALERTS_FROM || "onboarding@resend.dev";
@@ -281,7 +286,7 @@ async function planDay(snap: Snapshot, sent: string[]): Promise<{ rows: PlanRow[
   const today = snap.today;
   // Sin la Maestra no se sabe quién está activo ni en qué célula: falla y no se envía
   const [people, meetings, master] = await Promise.all([readMasterPeople(), readToConfirm(today), readMaster(process.env.GOOGLE_SHEETS_MEETINGS_ID ?? "", [])]);
-  // Solo SDR: activos, con correo y en una célula. La planilla y Allo también traen
+  // Solo SDR (y ALSO_SEND): activos, con correo y en una célula. La planilla y Allo también traen
   // reuniones y llamadas de quienes no son SDR (ventas, webinar, KAM).
   const inCell = new Set(master.cells.flatMap((c) => [c.leader, ...c.members]).map(resolveSdrKey));
   let prev = addDays(today, -1);
@@ -290,10 +295,11 @@ async function planDay(snap: Snapshot, sent: string[]): Promise<{ rows: PlanRow[
   const rows: PlanRow[] = [], content = new Map<string, SdrPending>();
   for (const p of people) {
     const key = resolveSdrKey(p.name);
-    if (!p.active || !p.email || isExcludedSdr(key) || content.has(p.email)) continue;
+    const also = alsoSend(p.name), member = also || inCell.has(key);
+    if (!p.active || !p.email || (isExcludedSdr(key) && !also) || content.has(p.email)) continue;
     const g: SdrPending = { ...(byMail.get(p.email) ?? empty(p.name, p.email)), sdr: p.name, meetings: meetings.get(p.email) ?? [] };
-    const why = !inCell.has(key) ? "No está en una célula" : sent.includes(p.email) ? "Ya se le envió hoy" : !worthSending(g, prev) ? "Sin nada nuevo hoy" : undefined;
-    if (!inCell.has(key) && !worthSending(g, prev)) continue; // ni SDR ni datos: no se lista
+    const why = !member ? "No está en una célula" : sent.includes(p.email) ? "Ya se le envió hoy" : !worthSending(g, prev) ? "Sin nada nuevo hoy" : undefined;
+    if (!member && !worthSending(g, prev)) continue; // ni SDR ni datos: no se lista
     content.set(p.email, g);
     rows.push({ name: p.name, email: p.email, meetings: g.meetings!.length, today: g.today.length, late: g.late.length, undated: g.undated.length, subject: mailSubject(g), send: !why, why });
   }
