@@ -1,8 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
+import { currentUserEmail } from "@/lib/academiaSdr/server/client";
+import { esDuena } from "@/lib/gestionComercial/access";
+import { conectar, COOKIE, PAGINA } from "@/lib/gestionComercial/gmail";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// Gestión Comercial: el Gmail de Consuelo en solo lectura. Vale solo si la
+// inició ella en este navegador (cookie) y sigue con su sesión.
+async function gestionComercial(req: NextRequest, state: string) {
+  let r: string | null = "sesion";
+  if (req.cookies.get(COOKIE)?.value === state && esDuena(await currentUserEmail())) {
+    const code = req.nextUrl.searchParams.get("code");
+    r = code ? await conectar(code).catch((e) => { console.error("[gmail/callback] gestión comercial:", (e as Error).message); return "error"; }) : "cancelado";
+  }
+  const res = NextResponse.redirect(PAGINA(`?gmail=${r ?? "ok"}`));
+  res.cookies.set(COOKIE, "", { maxAge: 0, path: "/api/auth/gmail" });
+  return res;
+}
 
 export async function GET(req: NextRequest) {
   const code  = req.nextUrl.searchParams.get("code");
@@ -10,6 +26,8 @@ export async function GET(req: NextRequest) {
   const error = req.nextUrl.searchParams.get("error");
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
+
+  if (state?.startsWith("gc.")) return gestionComercial(req, state);
 
   if (error || !code || !state) {
     return NextResponse.redirect(`${appUrl}/chat-v2?gmail_error=1`);
