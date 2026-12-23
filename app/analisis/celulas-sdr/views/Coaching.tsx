@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceDot } from "recharts";
 import { COLORS, QBN, makeFilter, fmt, qBand, type Alert } from "@/lib/celulasSdr/engine";
-import { MN, MNL } from "@/lib/celulasSdr/calendar";
+import { MN, MNL, addDays, isBusinessDay, weekStart } from "@/lib/celulasSdr/calendar";
 import {
   AGREEMENT_STATES, AUTO_LABEL, CALL_RESULTS, CALL_TYPES, COACH_CRIT, REVIEW_STATUS_LABEL, RESPONSIBLES,
   ALLO_ITEMS, autoPicks, beforeAfter, coachingAlerts, critAvg, daysBetween, isOverdue, itemExtremes, itemsBeforeAfter, lastClosedQuincena,
@@ -26,6 +26,40 @@ const monthL = (m: string) => `${MNL[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)
 const dmy = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` : "—");
 const mmss = (s: number | null) => (s == null ? "—" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
 const stTag = (r: Review) => (r.status === "feedback" ? "g" : r.status === "evaluada" ? "y" : "p");
+
+// SDR para elegir: activos primero y, al final, los inactivos en la Maestra
+// marcados (pedido de Ingri, 23-dic-2026: revisar el coaching de quien ya salió).
+function sdrChoices(M: ReturnType<typeof useCells>["M"]) {
+  const xs = M.sdrs.filter((s) => !s.nodata || s.active === false);
+  const act = xs.filter((s) => s.active !== false).sort((a, b) => a.name.localeCompare(b.name));
+  const ina = xs.filter((s) => s.active === false).sort((a, b) => a.name.localeCompare(b.name));
+  return [...act.map((s) => ({ key: s.key, label: s.name })), ...ina.map((s) => ({ key: s.key, label: `${s.name} (Inactivo)` }))];
+}
+function SdrOptions({ M }: { M: ReturnType<typeof useCells>["M"] }) {
+  return <>{sdrChoices(M).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</>;
+}
+function InactiveTag({ M, sdr }: { M: ReturnType<typeof useCells>["M"]; sdr: string }) {
+  return M.SD[sdr]?.active === false ? <span className="cs-tag" style={{ marginLeft: 6 }}>Inactivo</span> : null;
+}
+
+// La semana (lun–dom) de la llamada: puntaje de Allo del SDR, llamadas por día
+// hábil y reuniones generadas (por fecha de agendamiento). Pedido de Tati
+// (23-dic-2026) para reforzar el feedback con el contexto de esa semana.
+function weekOfCall(M: ReturnType<typeof useCells>["M"], sdr: string, day: string) {
+  const from = weekStart(day), to = addDays(from, 6);
+  const inW = (d: string | null | undefined) => !!d && d >= from && d <= to;
+  const loaded = M.alloMonths.has(from.slice(0, 7)) && M.alloMonths.has(to.slice(0, 7));
+  const ev = M.evals.filter((e) => e.s === sdr && inW(e.d) && e.score != null);
+  const calls = M.calls.filter((c) => c.s === sdr && inW(c.d)).reduce((a, c) => a + c.calls, 0);
+  let bd = 0;
+  for (let d = from; d <= to; d = addDays(d, 1)) if (isBusinessDay(d) && d <= M.today) bd++;
+  const mtgs = M.meetings.filter((m) => m.sdr === sdr && inW(m.sd)).length;
+  return {
+    from, to, loaded, evals: ev.length,
+    score: ev.length ? ev.reduce((a, e) => a + e.score, 0) / ev.length : null,
+    calls, perDay: bd ? calls / bd : null, mtgs,
+  };
+}
 
 async function api(body: unknown) {
   const r = await fetch("/api/celulas-sdr/coaching", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -202,7 +236,8 @@ export function ViewCoaching() {
 
       {tab === "rev" ? (
         <div className="cs-card">
-          <CardH t="Llamadas para revisar" p={`Las que marca el equipo y, cada quincena, la mejor, la más baja y una al azar de cada SDR según el puntaje de Allo (última quincena cerrada: ${dmy(period.from)} a ${dmy(period.to)}${periodLoaded ? "" : "; elige un período que incluya esas fechas para que se agreguen"}). Haz clic para evaluar`} right={<Seg value={revF} opts={[["pend", "Pendientes"], ["all", "Todas"]]} onChange={setRevF} />} />
+          <CardH t="Llamadas para revisar" p={`Las que marca el equipo y, cada quincena, la mejor, la más baja y una al azar de cada SDR según el puntaje de Allo (última quincena cerrada: ${dmy(period.from)} a ${dmy(period.to)}${periodLoaded ? "" : "; elige un período que incluya esas fechas para que se agreguen"}). Haz clic para evaluar`} right={<Seg value={revF} opts={[["pend", `Pendientes (${reviews.filter((r) => r.status !== "feedback").length})`], ["all", `Todas, también con feedback (${reviews.length})`]]} onChange={setRevF} />} />
+          {revF === "pend" && reviews.some((r) => r.status === "feedback") ? <p className="cs-note" style={{ marginTop: 0 }}>Las revisiones con feedback entregado salen de «Pendientes». Para verlas o corregirlas, elige «Todas»: cada una se abre con un clic y se puede editar y volver a guardar.</p> : null}
           <ReviewTable rows={reviews.filter((r) => revF === "all" || r.status !== "feedback")} onOpen={setOpen} onUnmark={unmark} me={data.me} canEdit={canEdit} />
         </div>
       ) : null}
@@ -350,7 +385,7 @@ function NewAgreement({ reviews, sdr0, leaderOf, onClose, onSaved }: { reviews: 
           <label>SDR
             <select {...inp} value={sdr} onChange={(e) => { setSdr(e.target.value); setLink("ses"); }}>
               <option value="">Elige…</option>
-              {M.sdrs.filter((s) => s.active !== false && !s.nodata).map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
+              <SdrOptions M={M} />
             </select>
           </label>
           <label>Viene de
@@ -389,18 +424,20 @@ function newManual(M: ReturnType<typeof useCells>["M"], sdr: string, leaderOf: (
 }
 
 function ReviewTable({ rows, onOpen, onUnmark, me, canEdit }: { rows: Review[]; onOpen: (r: Review) => void; onUnmark: (r: Review) => void; me: string; canEdit: boolean }) {
+  const { M } = useCells();
   if (!rows.length) return <Pending>No hay llamadas para revisar. Márcalas en «Llamadas con score».</Pending>;
   return (
     <div className="cs-tw">
       <table>
-        <thead><tr><th className="l">Llamada</th><th className="l">SDR</th><th className="l">Cliente</th><th className="l">Prospecto</th><th>Allo</th><th>Promedio</th><th className="l">Origen</th><th className="l">Estado</th><th>Acuerdos</th><th /></tr></thead>
+        <thead><tr><th className="l">Llamada</th><th className="l">SDR</th><th className="l">Cliente</th><th className="l">Prospecto</th><th className="l">Tipo de llamada</th><th>Allo</th><th>Promedio</th><th className="l">Origen</th><th className="l">Estado</th><th>Acuerdos</th><th /></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className="click" onClick={() => onOpen(r)}>
               <td className="l">{dmy(r.callDate)}</td>
-              <td className="l"><b>{r.sdrName}</b></td>
+              <td className="l"><b>{r.sdrName}</b><InactiveTag M={M} sdr={r.sdr} /></td>
               <td className="l cs-muted">{r.clientName ?? "—"}</td>
               <td className="l">{r.prospect ?? <span className="cs-muted">—</span>}{r.prospectCompany ? <small className="cs-muted"> · {r.prospectCompany}</small> : null}</td>
+              <td className="l">{r.callType ?? <span className="cs-muted">—</span>}</td>
               <td>{r.alloScore != null ? <QChip v={r.alloScore} withNum /> : "—"}</td>
               <td>{critAvg(r) ?? "—"}</td>
               <td className="l">{r.auto ? <span className="cs-tag">{AUTO_LABEL[r.auto]}</span> : <small title={r.reason ?? ""}>{r.markedBy.split("@")[0]}{r.reason ? `: ${r.reason.slice(0, 40)}` : ""}</small>}</td>
@@ -470,12 +507,29 @@ function ReviewForm({ r: r0, canEdit, onClose, onSaved }: { r: Review; canEdit: 
           <button className="cs-btn ghost" onClick={onClose}><Ic n="x" s={16} /></button>
         </div>
         {r.reason ? <p className="cs-note">Motivo para revisar: {r.reason}</p> : null}
+        {r.callType ? <p style={{ margin: "4px 0 8px", fontSize: 13 }}>Tipo de llamada: <b>{r.callType}</b> <small className="cs-muted">(no todas las llamadas se evalúan igual)</small></p> : null}
+        {r.sdr && r.callDate ? (() => {
+          const w = weekOfCall(M, r.sdr, r.callDate);
+          return (
+            <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "10px 12px", margin: "4px 0 12px" }}>
+              <small className="cs-muted">Semana de la llamada ({dmy(w.from)} al {dmy(w.to)})</small>
+              {w.loaded ? (
+                <div style={{ display: "flex", gap: 22, flexWrap: "wrap", marginTop: 4 }}>
+                  <div><small className="cs-muted">Puntaje general de Allo</small><div style={{ fontSize: 18, fontWeight: 600 }}>{w.score != null ? `${fmt(w.score)} pts` : "—"}</div><small className="cs-muted">{w.evals} llamada{w.evals === 1 ? "" : "s"} evaluada{w.evals === 1 ? "" : "s"}</small></div>
+                  <div><small className="cs-muted">Promedio de llamadas por día hábil</small><div style={{ fontSize: 18, fontWeight: 600 }}>{w.perDay != null ? fmt(w.perDay, 1) : "—"}</div><small className="cs-muted">{w.calls} llamadas en la semana</small></div>
+                  <div><small className="cs-muted">Reuniones generadas</small><div style={{ fontSize: 18, fontWeight: 600 }}>{w.mtgs}</div><small className="cs-muted">agendadas esa semana</small></div>
+                </div>
+              ) : <p className="cs-muted" style={{ margin: "4px 0 0", fontSize: 13 }}>Elige arriba un período que incluya esa semana para ver su puntaje, llamadas y reuniones.</p>}
+              {M.SD[r.sdr]?.active === false ? <small className="cs-muted">SDR inactivo en la Maestra: sus llamadas y puntaje de Allo ya no se cargan.</small> : null}
+            </div>
+          );
+        })() : null}
 
         {isNew ? (
           <div className="cs-fgrid">
             <label>SDR<select {...inp} value={r.sdr} onChange={(e) => set({ sdr: e.target.value, sdrName: M.SD[e.target.value]?.name ?? e.target.value })}>
               <option value="">Elegir…</option>
-              {M.sdrs.filter((s) => s.active !== false && !s.nodata).map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
+              <SdrOptions M={M} />
             </select></label>
             <label>Cliente<select {...inp} value={r.client ?? ""} onChange={(e) => set({ client: e.target.value || null })}>
               <option value="">—</option>
@@ -594,7 +648,7 @@ function Sessions({ list, canEdit, reload }: { list: Session[]; canEdit: boolean
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
           <select className="cs-select" value={form.sdr} onChange={(e) => setForm({ ...form, sdr: e.target.value })}>
             <option value="">SDR…</option>
-            {M.sdrs.filter((s) => s.active !== false && !s.nodata).map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
+            <SdrOptions M={M} />
           </select>
           <input type="date" className="cs-select" style={{ paddingRight: 11 }} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
           <input type="time" className="cs-select" style={{ paddingRight: 11 }} value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />
@@ -639,7 +693,7 @@ function BySdr({ reviews, sessions, onPick, evo, evoErr, sdr0 }: { reviews: Revi
       pend: rs.filter((r) => r.status === "por_revisar").length, ev: rs.filter((r) => r.status !== "por_revisar").length,
       open: ag.filter((a) => a.state === "En curso").length, late: ag.filter((a) => isOverdue(a, today)).length, lastFb, ba, nx,
     };
-  }).sort((a, b) => b.late - a.late || b.pend - a.pend || a.name.localeCompare(b.name));
+  }).sort((a, b) => Number(M.SD[a.k]?.active === false) - Number(M.SD[b.k]?.active === false) || b.late - a.late || b.pend - a.pend || a.name.localeCompare(b.name));
   if (!rows.length) return <div className="cs-card"><Pending>Todavía no hay revisiones ni sesiones.</Pending></div>;
   return (
     <div className="cs-card">
@@ -652,7 +706,7 @@ function BySdr({ reviews, sessions, onPick, evo, evoErr, sdr0 }: { reviews: Revi
               const d = x.ba && x.ba.pre != null && x.ba.post != null ? x.ba.post - x.ba.pre : null;
               return (
                 <tr key={x.k} className="click" onClick={() => setSel(sel === x.k ? "" : x.k)} style={sel === x.k ? { background: "var(--surface-2)" } : undefined}>
-                  <td className="l"><b>{x.name}</b></td>
+                  <td className="l"><b>{x.name}</b><InactiveTag M={M} sdr={x.k} /></td>
                   <td>{x.pend || "—"}</td><td>{x.ev || "—"}</td><td>{dmy(x.lastFb)}</td><td>{x.open || "—"}</td>
                   <td className={x.late ? "cs-rt" : ""}>{x.late || "—"}</td>
                   <td>{x.ba ? <>{fmt(x.ba.pre)} → {fmt(x.ba.post)} {d != null ? <b className={d >= 0 ? "cs-gt" : "cs-rt"}>({d >= 0 ? "+" : ""}{fmt(d, 1)})</b> : null}<small className="cs-muted"> {x.ba.preN}/{x.ba.postN} llam.</small></> : "—"}</td>
