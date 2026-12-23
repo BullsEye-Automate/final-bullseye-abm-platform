@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { periodOf, quarterOf, type ClientEstado, type PeriodKind, type Recomendacion, type RecTabla } from "@/lib/operaciones/compute";
 
 // Piezas compartidas del Tablero de Operaciones y de «Mis números» (vista por SDR).
@@ -173,3 +173,53 @@ export function RecList({ recs, empty = "Sin alertas: el período va según lo e
   );
 }
 
+
+// ---------- tablas ordenables (clic en el encabezado) ----------
+// 1.er clic: números de mayor a menor y texto de la A a la Z; 2.º clic: al revés;
+// 3.er clic: vuelve al orden original. Los vacíos («—») quedan siempre al final.
+export type SortVal = number | string | null | undefined;
+export type SortState = { key: string; dir: "asc" | "desc" } | null;
+
+export function useSort<T>(rows: T[], getters: Record<string, (r: T) => SortVal>) {
+  const [sort, setSort] = useState<SortState>(null);
+  const sorted = useMemo(() => {
+    if (!sort || !getters[sort.key]) return rows;
+    const get = getters[sort.key];
+    const sign = sort.dir === "asc" ? 1 : -1;
+    return [...rows].sort((a, b) => {
+      const va = get(a), vb = get(b);
+      const ea = va === null || va === undefined || va === "", eb = vb === null || vb === undefined || vb === "";
+      if (ea || eb) return ea === eb ? 0 : ea ? 1 : -1;
+      if (typeof va === "number" && typeof vb === "number") return (va - vb) * sign;
+      return String(va).localeCompare(String(vb), "es", { sensitivity: "base", numeric: true }) * sign;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, sort]);
+  const toggle = (key: string, numeric: boolean) =>
+    setSort((s) => {
+      const first = numeric ? "desc" : "asc";
+      if (!s || s.key !== key) return { key, dir: first };
+      if (s.dir === first) return { key, dir: first === "desc" ? "asc" : "desc" };
+      return null;
+    });
+  return { sorted, sort, toggle };
+}
+
+export function SortTh({ k, children, n, num, title, s }: {
+  k: string; children: React.ReactNode; n?: boolean; num?: boolean; title?: string;
+  s: { sort: SortState; toggle: (key: string, numeric: boolean) => void };
+}) {
+  const active = s.sort?.key === k;
+  const arrow = active ? (s.sort!.dir === "desc" ? "↓" : "↑") : "↕";
+  const numeric = num ?? !!n;
+  const how = numeric ? "mayor a menor / menor a mayor" : "A-Z / Z-A";
+  return (
+    <th title={`${title ? title + " · " : ""}Clic para ordenar (${how}); tercer clic = orden original`}
+      aria-sort={active ? (s.sort!.dir === "asc" ? "ascending" : "descending") : "none"}
+      className={`px-2.5 py-2 font-medium text-xs whitespace-nowrap ${n ? "text-right" : "text-left"} ${active ? "text-brand" : "text-ink-muted"}`}>
+      <button type="button" onClick={() => s.toggle(k, numeric)} className={`inline-flex items-center gap-1 hover:text-ink ${n ? "flex-row-reverse" : ""}`}>
+        <span>{children}</span><span className={`text-[10px] ${active ? "" : "opacity-40"}`}>{arrow}</span>
+      </button>
+    </th>
+  );
+}
