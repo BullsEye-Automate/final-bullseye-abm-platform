@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
 import { supabaseAdmin } from "@/lib/supabase";
+import type { CarteraSdr } from "./carteraSdr";
 import type { Cambio, Propuesta, Seguimiento } from "./rules";
 
 // Guardado en allo_response_cache, sin migración (como Coaching y Envío a
@@ -67,6 +68,8 @@ export const leerProb = () => leer<Record<string, number>>(`${RAIZ}prob`);
 export const guardarProb = (p: Record<string, number>) => guardar(`${RAIZ}prob`, p);
 export const leerCambio = () => leer<Cambio>(`${RAIZ}cambio`);
 export const guardarCambio = (c: Cambio) => guardar(`${RAIZ}cambio`, c);
+export const leerCartera = () => leer<CarteraSdr>(`${RAIZ}cartera_sdr`);
+export const guardarCartera = (c: CarteraSdr) => guardar(`${RAIZ}cartera_sdr`, c);
 export type Respaldo = { id: string; by: string; at: string; ok: string | null; negocios: number; error: string | null };
 export const leerRespaldo = () => leer<Respaldo>(`${RAIZ}respaldo`);
 export const guardarRespaldo = (r: Respaldo) => guardar(`${RAIZ}respaldo`, r);

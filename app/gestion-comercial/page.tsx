@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconCloudUpload, IconLoader2, IconMail, IconPlus, IconRefresh } from "@tabler/icons-react";
 import { addDays, dayLong, dayMonthShort, DN, dow, isBusinessDay } from "@/lib/celulasSdr/calendar";
 import Proyeccion from "./Proyeccion";
+import CarteraSdr from "./CarteraSdr";
 import Reuniones, { type DatosReuniones } from "./Reuniones";
 import Ficha, { Nota, NombreNegocio, oferta } from "./Ficha";
 import { ultimaNota } from "@/lib/gestionComercial/reuniones";
@@ -18,12 +19,12 @@ type Panel = {
   respaldo: { id: string | null; ok: string | null; error: string | null; cuenta: string } | null;
   correo: { conectado: boolean; desde: string | null; ultima: string | null; error: string | null; faltan: number };
 };
-type Vista = "embudo" | "reuniones" | "proyeccion" | "fecha" | "general" | "revisar";
+type Vista = "embudo" | "reuniones" | "sdr" | "proyeccion" | "fecha" | "general" | "revisar";
 type Modo = "editar" | "comentar" | "listo" | "mover" | "aprobar" | "proponer";
 type Dialogo = { modo: Modo; seg: Seguimiento | null; prop: Propuesta | null };
 type Form = Omit<Datos, "monto" | "variable" | "prob"> & { monto: string; variable: string; prob: string; nota: string };
 
-const VISTAS: [Vista, string][] = [["embudo", "Embudo"], ["reuniones", "Reuniones"], ["proyeccion", "Proyección"], ["fecha", "Por fecha"], ["general", "Vista general"], ["revisar", "Por revisar"]];
+const VISTAS: [Vista, string][] = [["embudo", "Embudo"], ["reuniones", "Reuniones"], ["sdr", "Cartera SDR"], ["proyeccion", "Proyección"], ["fecha", "Por fecha"], ["general", "Vista general"], ["revisar", "Por revisar"]];
 const GMAIL: Record<string, string> = {
   ok: "Tu Gmail quedó conectado. La primera lectura revisa los últimos 30 días.",
   sesion: "Solo Consuelo puede conectar su Gmail, entrando al portal con su propia sesión.",
@@ -151,7 +152,7 @@ export default function GestionComercialPage() {
   const nota = (s: Seguimiento) => { const r = ultimaNota(s, reuniones ?? []); return r && <Nota n={r.exito!} />; };
   const enFicha = segs.find((s) => s.id === ficha);
   const desde = (modo: Modo, s: Seguimiento) => { setFicha(""); abrir(modo, s); };
-  const conFiltro = !["reuniones", "revisar"].includes(vista); // esas dos vistas muestran todo
+  const conFiltro = !["reuniones", "sdr", "revisar"].includes(vista); // esas vistas muestran todo
   const activos = (conFiltro ? vistos : segs).filter((s) => s.estado === "activo");
   const q = minus(buscar.trim());
   const filtrados = vistos.filter((s) => (s.estado === "cerrado") === cerrados && (!etapa || s.etapa === etapa) && (!q || minus(`${s.empresa} ${s.contacto}`).includes(q))).sort(orden);
@@ -303,6 +304,8 @@ export default function GestionComercialPage() {
       )}
 
       {vista === "reuniones" && <Reuniones data={reu.data} error={reu.error} cargar={() => void cargarReu()} segs={segs} abrir={setFicha} />}
+
+      {vista === "sdr" && <CarteraSdr />}
 
       {vista === "proyeccion" && <Proyeccion segs={vistos} hoy={hoy} cambio={data.cambio} prob={data.prob} mod={mod} busy={busy} nombre={(id) => { const s = segs.find((x) => x.id === id); return s && nombre(s); }} nota={(id) => { const s = segs.find((x) => x.id === id); return s && nota(s); }} guardarProb={(prob) => void hacer({ action: "probabilidades", prob }, "Probabilidades guardadas.")} />}
 
