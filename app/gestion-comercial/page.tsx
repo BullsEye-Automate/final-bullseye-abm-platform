@@ -10,7 +10,7 @@ import Proyeccion from "./Proyeccion";
 import Reuniones, { type DatosReuniones } from "./Reuniones";
 import Ficha, { Nota, NombreNegocio, oferta } from "./Ficha";
 import { ultimaNota } from "@/lib/gestionComercial/reuniones";
-import { CIERRES, embudo, ETAPAS, habil, MONEDAS, SERVICIOS, VENDEDORES, type Cambio, type Datos, type Hito, type Propuesta, type Seguimiento } from "@/lib/gestionComercial/rules";
+import { CIERRES, embudo, ETAPAS, habil, MONEDAS, proponente, quien, SERVICIOS, VENDEDORES, type Cambio, type Datos, type Hito, type Propuesta, type Seguimiento } from "@/lib/gestionComercial/rules";
 
 const API = "/api/gestion-comercial";
 type Panel = {
@@ -39,8 +39,6 @@ const orden = (a: Seguimiento, b: Seguimiento) => (a.fecha + (a.hora || "99")).l
 const minus = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const aNumero = (s: string) => (s.trim() ? Number(s.trim().replace(",", ".")) : null);
 const aForm = (d: Datos): Form => ({ empresa: d.empresa, contacto: d.contacto, email: d.email, etapa: d.etapa, accion: d.accion, contexto: d.contexto, fecha: d.fecha, hora: d.hora, moneda: d.moneda, sugerida: d.sugerida, monto: d.monto?.toString() ?? "", variable: d.variable?.toString() ?? "", cierreEst: d.cierreEst ?? "", prob: d.prob?.toString() ?? "", servicios: d.servicios ?? [], vendedor: d.vendedor ?? "", nota: "" });
-const QUIEN: Record<string, string> = { ccontador: "Consuelo", ihincapie: "Ingri", jkarmy: "Cote" };
-const quien = (by?: string) => { const u = (by ?? "").split("@")[0]; return QUIEN[u] ?? u; };
 const Comentarios = ({ de }: { de: Hito[] }) => {
   const l = de.filter((h) => h.c).reverse();
   return l.length ? <ul className="space-y-1.5">{l.map((h, i) => <li key={i} className="text-sm rounded-lg bg-canvas px-3 py-2 whitespace-pre-line break-words"><span className="text-xs text-ink-muted">{quien(h.by)}, {dayMonthShort(h.f)}</span><br />{h.n}</li>)}</ul> : null;
@@ -323,13 +321,13 @@ export default function GestionComercialPage() {
 
       {vista === "revisar" && (
         <div className="space-y-2 mt-4">
-          <p className="text-sm text-ink-muted">{mod ? "Lo que llegó del correo de Consuelo o de Cote. Nada entra a la cartera hasta que lo apruebes." : "Lo que propusiste y aún no se revisa."}</p>
+          <p className="text-sm text-ink-muted">{mod ? "Lo que llegó del correo de Consuelo o propuso el equipo. Nada entra a la cartera hasta que lo apruebes." : "Lo que propusiste y aún no se revisa."}</p>
           {propuestas.map((p) => {
             const s = p.segId ? segs.find((x) => x.id === p.segId) : null;
             return (
               <article key={p.id} className="card grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
                 <div className="min-w-0 space-y-1 text-sm">
-                  <h3 className="font-semibold text-base">{p.datos.empresa} <span className="badge bg-info-bg text-info-fg">{p.origen === "cote" ? "De Cote" : "Del correo"}</span> <span className="badge bg-brand-tint text-brand">{s ? "Cambia un seguimiento" : "Nuevo"}</span></h3>
+                  <h3 className="font-semibold text-base">{p.datos.empresa} <span className="badge bg-info-bg text-info-fg">{proponente(p) ? `De ${proponente(p)}` : "Del correo"}</span> <span className="badge bg-brand-tint text-brand">{s ? "Cambia un seguimiento" : "Nuevo"}</span></h3>
                   {p.resumen && <p>{p.resumen}</p>}
                   <p><span className="text-ink-muted">Próximo paso:</span> {p.datos.accion}, {dayMonthShort(p.datos.fecha)} {p.datos.hora}{p.datos.sugerida && <span className="text-warning-fg"> (fecha sugerida)</span>}</p>
                   {s && <p className="text-ink-muted">Hoy dice: {s.accion}, {dayMonthShort(s.fecha)}{s.etapa !== p.datos.etapa && `. Etapa: ${s.etapa} → ${p.datos.etapa}`}</p>}

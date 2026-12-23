@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { puedeModerar, puedeVer, esDuena } from "@/lib/gestionComercial/access";
-import { armarPropuesta, calzan, desdeArchivo, embudo, enRango, interesa, leerArchivo, leerOferta, limpiarProb, negocios, porMes, PROB, sinCitas, validar, type Correo, type Seguimiento } from "@/lib/gestionComercial/rules";
+import { armarPropuesta, calzan, desdeArchivo, embudo, enRango, interesa, leerArchivo, leerOferta, limpiarProb, negocios, porMes, PROB, sinCitas, validar, type Correo, type Seguimiento, proponente } from "@/lib/gestionComercial/rules";
 
 // Empresas y personas inventadas.
 const COTE = "jkarmy@bullseye-abm.com", CONSU = "ccontador@bullseye-abm.com";
@@ -11,6 +11,8 @@ describe("permisos", () => {
   it("Consuelo e Ingri moderan; Cote ve y propone; el resto no entra", () => {
     expect([CONSU, "ihincapie@bullseye-abm.com", COTE, "otra@bullseye-abm.com"].map((e) => [puedeModerar(e), puedeVer(e)])).toEqual([[true, true], [true, true], [false, true], [false, false]]);
     expect(esDuena("ihincapie@bullseye-abm.com")).toBe(false);
+    expect(["jguajardo@bullseye-abm.com", "cruizclavijo@bullseye-abm.com"].map((e) => [puedeModerar(e), puedeVer(e)])).toEqual([[false, true], [false, true]]);
+    expect([proponente({ origen: "cote", por: "jguajardo@bullseye-abm.com" }), proponente({ origen: "cote", por: "correo" }), proponente({ origen: "correo", por: "correo" })]).toEqual(["Jaime", "Cote", ""]);
     expect(puedeVer(null)).toBe(false);
   });
 });
