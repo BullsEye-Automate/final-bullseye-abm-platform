@@ -19,6 +19,7 @@ function tabla() {
 }
 let hilos: { hilo: string; ultimo: string }[] = [], ia: () => string = () => "{}", llamadas = 0;
 vi.mock("@/lib/supabase", () => ({ supabaseAdmin: () => ({ from: tabla }) }));
+vi.mock("@/lib/gestionComercial/cambio", () => ({ valorCambio: async () => null }));
 vi.mock("@/lib/claude", () => ({ HAIKU_MODEL: "h", callClaude: async () => (llamadas++, { content: [{ type: "text", text: ia() }] }) }));
 vi.mock("@/lib/gestionComercial/gmail", () => ({
   acceso: async () => "t", hilosDesde: async () => hilos,
@@ -32,7 +33,7 @@ beforeEach(() => { t.clear(); hilos = []; llamadas = 0; });
 
 describe("cartera", () => {
   it("dos personas no se pisan y el cambio se puede deshacer", async () => {
-    const { id } = await s.guardar(null, 0, datos, YO);
+    const { id } = await s.guardar(null, 0, datos, "", YO);
     await s.listo(id, 1, "Respondió", { accion: "Enviar contrato", fecha: "2030-01-10" }, YO);
     await expect(s.mover(id, 1, { fecha: "2030-01-11" }, YO)).rejects.toThrow(/Otra persona/);
     let [x] = (await s.panel()).segs;
@@ -46,6 +47,19 @@ describe("cartera", () => {
     expect(await s.importar(f, YO)).toEqual({ cargados: 0, yaEstaban: 1, invalidos: 1 });
   });
 });
+it("comentarios: quedan con autor, se suman al editar y no cambian el negocio", async () => {
+  const { id } = await s.guardar(null, 0, datos, "Primer comentario", YO);
+  await s.comentar(id, 1, " Pidió descuento ", YO);
+  await s.guardar(id, 2, { ...datos, cierreEst: "2030-02-01", prob: 60 }, "Va bien", YO);
+  const [x] = (await s.panel()).segs;
+  expect(x.historial.map((h) => [h.n, !!h.c, h.by])).toEqual([["Primer comentario", true, YO], ["Pidió descuento", true, YO], ["Cierre estimado: sin fecha → 2030-02-01. Probabilidad: la de la etapa → 60%", false, YO], ["Va bien", true, YO]]);
+  expect(x).toMatchObject({ accion: "Llamar", prob: 60 });
+  await expect(s.comentar(id, 3, " ", YO)).rejects.toThrow();
+});
+it("lo guardado antes de este cambio se lee completo", async () => {
+  t.set(st.SEG + "x", { cache_key: st.SEG + "x", response: { ...datos, id: "x", v: 1, estado: "activo", historial: [] } });
+  expect((await s.panel()).segs[0]).toMatchObject({ cierreEst: "", prob: null });
+});
 describe("por revisar", () => {
   it("lo de Cote no entra hasta aprobarlo, y se aprueba una sola vez", async () => {
     await s.proponer(null, datos, "Ojo con este", "jkarmy@bullseye-abm.com");
@@ -55,7 +69,7 @@ describe("por revisar", () => {
     p = await s.panel(); expect(p.segs).toHaveLength(1); expect(p.segs[0].origen).toBe("cote"); expect(p.propuestas).toHaveLength(0);
   });
   it("el correo propone sobre el seguimiento existente, no lo cambia solo ni relee lo mismo", async () => {
-    const { id } = await s.guardar(null, 0, datos, YO);
+    const { id } = await s.guardar(null, 0, datos, "", YO);
     await st.guardarConexion({ email: YO, refresh: "secreto", at: "" });
     expect(JSON.stringify([...t.values()])).not.toContain("secreto"); expect((await st.leerConexion())!.refresh).toBe("secreto");
     hilos = [{ hilo: "h1", ultimo: "1" }]; ia = () => respuesta(id);

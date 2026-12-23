@@ -1,17 +1,20 @@
 import { randomBytes } from "crypto";
 import { chileToday } from "@/lib/celulasSdr/calendar";
-import { CIERRES, desdeArchivo, habil, leerArchivo, validar, type Datos, type Hito, type Propuesta, type Seguimiento } from "./rules";
-import { borrar, insertar, leer, listarPendientes, listarSegs, PROP, reemplazar, SEG, type Guardado } from "./store";
+import { CIERRES, desdeArchivo, habil, leerArchivo, limpiarProb, validar, type Datos, type Hito, type Propuesta, type Seguimiento } from "./rules";
+import { valorCambio } from "./cambio";
+import { borrar, guardarProb, insertar, leerProb, leer, listarPendientes, listarSegs, PROP, reemplazar, SEG, type Guardado } from "./store";
 
 // Acciones de Gestión Comercial. El permiso se revisa en la API.
 export class Aviso extends Error { constructor(m: string, public status = 400) { super(m); } }
 const CONFLICTO = "Otra persona cambió este seguimiento recién. Ya se actualizó: revisa y vuelve a intentarlo.";
 const nuevoId = () => `s${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
-const limpio = ({ prev: _prev, ...s }: Guardado): Seguimiento => s;
+// Lo guardado antes del 23-dic-2026 no traía cierre estimado ni probabilidad
+const limpio = ({ prev: _prev, ...s }: Guardado): Seguimiento => ({ ...s, cierreEst: s.cierreEst ?? "", prob: s.prob ?? null });
 
 export async function panel() {
-  const [segs, propuestas] = await Promise.all([listarSegs(), listarPendientes()]);
-  return { hoy: chileToday(), segs: segs.map(limpio), propuestas: propuestas.sort((a, b) => b.at.localeCompare(a.at)) };
+  const hoy = chileToday();
+  const [segs, propuestas, prob, cambio] = await Promise.all([listarSegs(), listarPendientes(), leerProb(), valorCambio(hoy)]);
+  return { hoy, prob: limpiarProb(prob), cambio, segs: segs.map(limpio), propuestas: propuestas.sort((a, b) => b.at.localeCompare(a.at)) };
 }
 
 async function abrir(id: string, v: number): Promise<Guardado> {
@@ -20,8 +23,9 @@ async function abrir(id: string, v: number): Promise<Guardado> {
   if (s.v !== v) throw new Aviso(CONFLICTO, 409);
   return s;
 }
-async function cambiar(s: Guardado, cambio: Partial<Seguimiento>, by: string, nota?: string, prop?: string): Promise<void> {
+async function cambiar(s: Guardado, cambio: Partial<Seguimiento>, by: string, nota?: string, prop?: string, comentario = ""): Promise<void> {
   const antes = limpio(s), hito: Hito[] = nota ? [{ f: chileToday(), n: nota.slice(0, 600), by, ...(prop ? { prop } : {}) }] : [];
+  if (comentario.trim()) hito.push({ f: chileToday(), n: comentario.trim().slice(0, 2000), by, c: true });
   const nuevo: Guardado = { ...antes, ...cambio, v: s.v + 1, at: new Date().toISOString(), by, historial: [...antes.historial, ...hito], prev: antes };
   if (!(await reemplazar(SEG + s.id, s.v, nuevo))) throw new Aviso(CONFLICTO, 409);
 }
@@ -36,13 +40,23 @@ const nuevo = (id: string, d: Datos, by: string, extra: Partial<Seguimiento>): G
   ...d, id, v: 1, estado: "activo", cierre: "", cerradoEl: "", agendado: false, enlace: "", novedad: "", origen: "manual", historial: [], at: new Date().toISOString(), by, ...extra, prev: null,
 });
 
-export async function guardar(id: string | null, v: number, x: unknown, by: string): Promise<{ id: string }> {
+export async function guardar(id: string | null, v: number, x: unknown, comentario: string, by: string): Promise<{ id: string }> {
   const d = { ...exigir(x), sugerida: false };
-  if (!id) { const n = nuevoId(); await insertar(SEG + n, nuevo(n, d, by, {})); return { id: n }; }
+  if (!id) { const n = nuevoId(); await insertar(SEG + n, nuevo(n, d, by, comentario.trim() ? { historial: [{ f: chileToday(), n: comentario.trim().slice(0, 2000), by, c: true }] } : {})); return { id: n }; }
   const s = await abrir(id, v);
-  await cambiar(s, { ...d, agendado: agenda(s, d) }, by, s.etapa !== d.etapa ? `Etapa: ${s.etapa} → ${d.etapa}` : undefined);
+  await cambiar(s, { ...d, agendado: agenda(s, d) }, by, cambios(limpio(s), d), undefined, comentario);
   return { id };
 }
+// Deja en el historial lo que mueve la proyección
+function cambios(a: Datos, d: Datos): string | undefined {
+  const m = (x: Datos) => (x.monto ? `${x.moneda} ${x.monto}` : "sin monto"), p = (x: Datos) => (x.prob === null ? "la de la etapa" : `${x.prob}%`);
+  return [a.etapa !== d.etapa && `Etapa: ${a.etapa} → ${d.etapa}`, m(a) !== m(d) && `Oferta al mes: ${m(a)} → ${m(d)}`, a.cierreEst !== d.cierreEst && `Cierre estimado: ${a.cierreEst || "sin fecha"} → ${d.cierreEst || "sin fecha"}`, p(a) !== p(d) && `Probabilidad: ${p(a)} → ${p(d)}`].filter(Boolean).join(". ") || undefined;
+}
+export async function comentar(id: string, v: number, comentario: string, by: string): Promise<void> {
+  if (!comentario.trim()) throw new Aviso("Escribe el comentario.");
+  await cambiar(await abrir(id, v), {}, by, undefined, undefined, comentario);
+}
+export const probabilidades = (x: unknown) => guardarProb(limpiarProb(x));
 export async function listo(id: string, v: number, nota: string, x: Record<string, unknown>, by: string): Promise<void> {
   const s = await abrir(id, v), d = exigir({ ...s, accion: x.accion || s.accion, fecha: x.fecha, hora: x.hora });
   await cambiar(s, { accion: d.accion, fecha: d.fecha, hora: d.hora, sugerida: false, agendado: agenda(s, d), novedad: "" }, by, nota.trim() || `Seguimiento hecho: ${s.accion}`);

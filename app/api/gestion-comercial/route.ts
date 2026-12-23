@@ -47,7 +47,9 @@ export async function POST(req: NextRequest) {
     }
     if (!puedeModerar(email)) return fail("Puedes proponer seguimientos; Consuelo o Ingri los aprueban.", 403);
     switch (b.action) {
-      case "guardar": return NextResponse.json({ ok: true, ...(await s.guardar(id || null, v, datos, email)) });
+      case "guardar": return NextResponse.json({ ok: true, ...(await s.guardar(id || null, v, datos, nota, email)) });
+      case "comentar": await s.comentar(id, v, nota, email); break;
+      case "probabilidades": await s.probabilidades(b.prob); break;
       case "listo": await s.listo(id, v, nota, datos, email); break;
       case "mover": await s.mover(id, v, datos, email); break;
       case "cerrar": await s.cerrar(id, v, String(b.cierre ?? ""), nota, email); break;
