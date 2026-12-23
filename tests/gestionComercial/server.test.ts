@@ -20,11 +20,11 @@ function tabla() {
 let hilos: { hilo: string; ultimo: string }[] = [], ia: () => string = () => "{}", llamadas = 0;
 vi.mock("@/lib/supabase", () => ({ supabaseAdmin: () => ({ from: tabla }) }));
 vi.mock("@/lib/gestionComercial/cambio", () => ({ valorCambio: async () => null }));
-const hoja: { props: any[]; pedidos: any[]; falla: string } = { props: [], pedidos: [], falla: "" };
+const hoja: { props: any[]; pedidos: any[]; falla: string; inicial: any[][] | null } = { props: [], pedidos: [], falla: "", inicial: null };
 vi.mock("@/lib/contratos/sheet", () => ({ sheetsClient: () => ({ spreadsheets: {
   get: async () => { if (hoja.falla) throw new Error(hoja.falla); return { data: { sheets: hoja.props.map((properties) => ({ properties })) } }; },
   batchUpdate: async ({ requestBody: { requests } }: any) => requests.forEach((r: any) => { hoja.pedidos.push(r); if (r.addSheet) hoja.props.push({ sheetId: hoja.props.length, title: r.addSheet.properties.title, gridProperties: { rowCount: 1000, columnCount: 26 } }); }),
-  values: { batchUpdate: async (x: any) => hoja.pedidos.push({ escribir: x.requestBody }), batchClear: async (x: any) => hoja.pedidos.push({ limpiar: x.requestBody.ranges }) },
+  values: { get: async () => { if (!hoja.inicial) throw new Error("Google 503"); return { data: { values: hoja.inicial } }; }, batchUpdate: async (x: any) => hoja.pedidos.push({ escribir: x.requestBody }), batchClear: async (x: any) => hoja.pedidos.push({ limpiar: x.requestBody.ranges }) },
 } }) }));
 vi.mock("@/lib/claude", () => ({ HAIKU_MODEL: "h", callClaude: async () => (llamadas++, { content: [{ type: "text", text: ia() }] }) }));
 vi.mock("@/lib/gestionComercial/gmail", () => ({
@@ -33,6 +33,7 @@ vi.mock("@/lib/gestionComercial/gmail", () => ({
 }));
 const s = await import("@/lib/gestionComercial/server"), st = await import("@/lib/gestionComercial/store"), { leerCorreo, motivo } = await import("@/lib/gestionComercial/sync");
 const r = await import("@/lib/gestionComercial/respaldo");
+const { traerInicial } = await import("@/lib/gestionComercial/inicial");
 const YO = "ccontador@bullseye-abm.com";
 const datos = { empresa: "Uno", contacto: "Ana", email: "ana@uno.cl", etapa: "En seguimiento", accion: "Llamar", contexto: "", fecha: "2030-01-07", hora: "" };
 const respuesta = (id: string | null) => JSON.stringify({ relevante: true, seguimiento_id: id, empresa: "Uno", contacto: "Ana", etapa: "Cerrar en enero", accion: "Enviar contrato", contexto: "Aceptó", fecha: "2030-01-08", fecha_explicita: true, resumen: "Aceptó la propuesta" });
@@ -77,6 +78,24 @@ it("lo guardado antes de este cambio se lee completo", async () => {
   t.set(st.SEG + "x", { cache_key: st.SEG + "x", response: { ...datos, id: "x", v: 1, estado: "activo", historial: [] } });
   expect((await s.panel()).segs[0]).toMatchObject({ cierreEst: "", prob: null });
 });
+describe("carga inicial", () => {
+  const LINK = `https://docs.google.com/spreadsheets/d/${"b".repeat(44)}/edit`;
+  const filas = [["Empresa", "Etapa", "Próximo paso", "Fecha del próximo seguimiento", "Vendedor"], ["Uno", "En seguimiento", "Llamar", "07-01-2030", "Consuelo"], ["Dos", "Reactivar", "Escribir", "08-01-2030", "Consuelo"]];
+  beforeEach(() => { hoja.props = [{ sheetId: 0, title: "Inicial" }]; hoja.pedidos = []; hoja.falla = ""; hoja.inicial = filas; });
+  it("se trae sola una vez, queda copiada en la planilla y no revive ni duplica", async () => {
+    await traerInicial(); expect((await s.panel()).segs).toHaveLength(0); // sin planilla conectada
+    await r.conectarRespaldo(LINK, YO); await Promise.all([traerInicial(), traerInicial()]);
+    const p = await s.panel(); expect(p.segs.map((x) => [x.empresa, x.vendedor])).toEqual(expect.arrayContaining([["Uno", "Consuelo Contador"], ["Dos", "Consuelo Contador"]])); expect(p.segs).toHaveLength(2);
+    expect(hoja.pedidos.filter((x) => x.escribir).at(-1).escribir.data[0].values).toHaveLength(3);
+    const uno = p.segs[0]; await s.cerrar(uno.id, uno.v, "Perdido", "", YO); hoja.inicial = [...filas, ["Tres", "Reactivar", "Ver", "08-01-2030"]];
+    await traerInicial(); expect((await s.panel()).segs).toHaveLength(2);
+  });
+  it("si Google falla, lo vuelve a intentar", async () => {
+    await r.conectarRespaldo(LINK, YO); hoja.inicial = null; await traerInicial(); expect((await s.panel()).segs).toHaveLength(0);
+    hoja.inicial = filas; await traerInicial(); expect((await s.panel()).segs).toHaveLength(2);
+  });
+});
+
 describe("respaldo en Drive", () => {
   const LINK = `https://docs.google.com/spreadsheets/d/${"a".repeat(44)}/edit#gid=0`;
   beforeEach(() => { hoja.props = [{ sheetId: 0, title: "Info inicial", gridProperties: { rowCount: 1000, columnCount: 26 } }]; hoja.pedidos = []; hoja.falla = ""; });
