@@ -24,7 +24,7 @@ export function NombreNegocio({ s, reuniones, abrir }: { s: Seguimiento; reunion
   const mostrar = (e: { currentTarget: HTMLElement }) => {
     if (!window.matchMedia("(hover: hover)").matches) return;
     const b = e.currentTarget.getBoundingClientRect(), left = Math.max(12, Math.min(b.left, window.innerWidth - 332));
-    setPos(b.bottom + 230 > window.innerHeight ? { left, bottom: window.innerHeight - b.top + 6 } : { left, top: b.bottom + 6 });
+    setPos(b.bottom + 250 > window.innerHeight ? { left, bottom: window.innerHeight - b.top + 6 } : { left, top: b.bottom + 6 });
   };
   // Al desplazar la página, el resumen quedaría lejos de su negocio
   useEffect(() => {
@@ -41,6 +41,7 @@ export function NombreNegocio({ s, reuniones, abrir }: { s: Seguimiento; reunion
           <p><b>{s.empresa}</b> <span className="text-xs text-ink-muted">{s.estado === "cerrado" ? s.cierre : s.etapa}</span></p>
           <p className="text-xs"><span className="text-ink-muted">Creado:</span> {creado(s)}</p>
           <p className="text-xs"><span className="text-ink-muted">Interés:</span> {interes(s, reuniones)}</p>
+          <p className="text-xs"><span className="text-ink-muted">Vendedor:</span> {s.vendedor || "Sin definir"}</p>
           <p className="text-xs"><span className="text-ink-muted">Servicios:</span> {s.servicios?.join(", ") || "Sin definir"}</p>
           <p className="text-xs"><span className="text-ink-muted">Oferta:</span> {oferta(s) || "Sin monto"}</p>
           <p className="text-xs"><span className="text-ink-muted">Cierre estimado:</span> {cierre(s)}</p>
@@ -68,6 +69,7 @@ export default function Ficha({ s, prob, reuniones, avisoReuniones, comentarios,
       </div>
       <dl className="grid grid-cols-2 md:grid-cols-3 gap-4 mt-4">
         {dato("Interés", interes(s, reuniones))}
+        {dato("Vendedor", s.vendedor || "Sin definir")}
         {dato("Tipo de servicio", s.servicios?.join(", ") || "Sin definir")}
         {dato("Oferta", oferta(s) || "Sin monto")}
         {dato(s.estado === "cerrado" ? "Cierre" : "Cierre estimado", cierre(s))}

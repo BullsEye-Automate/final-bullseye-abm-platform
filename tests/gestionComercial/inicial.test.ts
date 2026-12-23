@@ -4,7 +4,7 @@ import { calzarInicial, creacion, leerInicial, mezclarInicial, validar, type Seg
 
 // Empresas y personas inventadas.
 const H = ["Empresa", "Contacto", "Correo", "Etapa", "Próximo paso", "Fecha del próximo seguimiento", "Contexto", "Oferta al mes", "Valor por reunión", "Moneda (UF o USD)", "Cierre estimado", "Probabilidad (%)", "Comentarios"];
-const seg = (o: Partial<Seguimiento>): Seguimiento => ({ id: "uno", v: 1, estado: "activo", cierre: "", cerradoEl: "", agendado: false, enlace: "", novedad: "", origen: "archivo", historial: [], at: "", by: "", empresa: "Uno", contacto: "", email: "", etapa: "En seguimiento", accion: "Llamar", contexto: "", fecha: "2026-12-28", hora: "10:00", monto: 40, variable: null, moneda: "UF", sugerida: true, cierreEst: "", prob: null, servicios: [], ...o });
+const seg = (o: Partial<Seguimiento>): Seguimiento => ({ id: "uno", v: 1, estado: "activo", cierre: "", cerradoEl: "", agendado: false, enlace: "", novedad: "", origen: "archivo", historial: [], at: "", by: "", empresa: "Uno", contacto: "", email: "", etapa: "En seguimiento", accion: "Llamar", contexto: "", fecha: "2026-12-28", hora: "10:00", monto: 40, variable: null, moneda: "UF", sugerida: true, cierreEst: "", prob: null, servicios: [], vendedor: "", ...o });
 const una = (r: unknown[]) => leerInicial([H, r]).filas[0];
 
 describe("pestaña «Inicial»", () => {
@@ -37,6 +37,15 @@ describe("pestaña «Inicial»", () => {
     expect(l("Marketing").errores[0]).toContain("servicio no reconocido (marketing)");
     expect(mezclarInicial(seg({ v: 2 }), l("Peitho").filas[0], true).servicios).toEqual(["Peitho"]);
     expect(mezclarInicial(seg({ v: 2, servicios: ["Consultoría"] }), l("Peitho").filas[0], true).servicios).toEqual(["Consultoría"]);
+  });
+  it("vendedor: acepta nombre completo o primer nombre, y avisa de los que no existen", () => {
+    const l = (x: string) => leerInicial([["Empresa", "Vendedor"], ["Uno", x]]);
+    expect(l("Jose Karmy").filas[0].datos.vendedor).toBe("José Karmy");
+    expect(l("consuelo").filas[0].datos.vendedor).toBe("Consuelo Contador");
+    expect(l("Otra Persona").errores[0]).toContain("vendedor no reconocido (Otra Persona)");
+    expect(l("").filas[0].datos).toEqual({ empresa: "Uno" });
+    expect(mezclarInicial(seg({ v: 2, vendedor: "José Karmy" }), l("Consuelo").filas[0], true).vendedor).toBe("José Karmy");
+    expect(mezclarInicial(seg({ v: 2 }), l("Consuelo").filas[0], true).vendedor).toBe("Consuelo Contador");
   });
   it("no mezcla monedas en un negocio ya editado", () => {
     expect(mezclarInicial(seg({ v: 2 }), una(["Uno", "", "", "", "", "", "", "2.000", "120", "USD"]), true)).toMatchObject({ monto: 40, variable: null, moneda: "UF" });

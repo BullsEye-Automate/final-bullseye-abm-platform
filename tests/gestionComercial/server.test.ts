@@ -31,7 +31,7 @@ vi.mock("@/lib/gestionComercial/gmail", () => ({
   acceso: async () => "t", hilosDesde: async () => hilos,
   leerHilo: async (_t: string, id: string) => [{ id: "m", de: id === "cote" ? "jkarmy@bullseye-abm.com" : "ana@uno.cl", deNombre: "Ana", para: ["ccontador@bullseye-abm.com"], asunto: "Propuesta", fecha: 1, lista: false, cuerpo: "Avancemos" }],
 }));
-const s = await import("@/lib/gestionComercial/server"), st = await import("@/lib/gestionComercial/store"), { leerCorreo } = await import("@/lib/gestionComercial/sync");
+const s = await import("@/lib/gestionComercial/server"), st = await import("@/lib/gestionComercial/store"), { leerCorreo, motivo } = await import("@/lib/gestionComercial/sync");
 const r = await import("@/lib/gestionComercial/respaldo");
 const YO = "ccontador@bullseye-abm.com";
 const datos = { empresa: "Uno", contacto: "Ana", email: "ana@uno.cl", etapa: "En seguimiento", accion: "Llamar", contexto: "", fecha: "2030-01-07", hora: "" };
@@ -124,6 +124,22 @@ describe("por revisar", () => {
     expect((await leerCorreo()).ok).toBe(false); const l = (await st.leerLectura())!; expect(l.faltan).toBe(1);
     ia = () => respuesta(null); await leerCorreo();
     expect((await s.panel()).propuestas[0].origen).toBe("cote");
+  });
+  it("una falla de Gmail o de la IA nunca da un correo por leído, y dice el motivo", async () => {
+    await st.guardarConexion({ email: YO, refresh: "x", at: "" });
+    hilos = Array.from({ length: 40 }, (_, i) => ({ hilo: `h${i}`, ultimo: "1" }));
+    ia = () => { throw Object.assign(new Error("limite"), { status: 429 }); };
+    for (let i = 0; i < 4; i++) await leerCorreo();
+    const l = (await st.leerLectura())!; expect(l).toMatchObject({ faltan: 40, hilos: {}, fallos: {} }); expect(l.error).toContain("la IA llegó a su límite de uso");
+    expect(llamadas).toBeLessThan(70); // se detiene en vez de insistir con todos
+    ia = () => '{"relevante": false}'; expect(await leerCorreo()).toMatchObject({ revisados: 40, faltan: 0 });
+    expect(motivo(Object.assign(new Error("Gmail 429: x"), { status: 429, limite: true }))).toEqual({ texto: "Gmail limitó la velocidad de lectura", delCorreo: false });
+  });
+  it("relee una vez lo que la versión anterior dio por leído", async () => {
+    await st.guardarConexion({ email: YO, refresh: "x", at: "" });
+    await st.guardarLectura({ desde: Date.now(), hilos: { h1: "1" }, fallos: {}, ultima: null, error: null, revisados: 0, propuestos: 0, faltan: 0 });
+    hilos = [{ hilo: "h1", ultimo: "1" }]; ia = () => respuesta(null);
+    expect(await leerCorreo()).toMatchObject({ propuestos: 1 }); await leerCorreo(); expect(llamadas).toBe(1);
   });
   it("sin Gmail conectado no hace nada", async () => { expect((await leerCorreo()).ok).toBe(false); expect(llamadas).toBe(0); });
 });
