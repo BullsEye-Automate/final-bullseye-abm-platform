@@ -19,9 +19,10 @@
 // - Llamadas por reunión agendada = llamadas de Allo ÷ reuniones agendadas
 //   del cliente en los 2 meses anteriores (con menos de MIN_AGENDADAS, la del
 //   equipo).
-// - Último día para agendar = último día hábil del mes − LEAD_DAYS días
-//   (anticipación habitual entre agendamiento y reunión), llevado al día
-//   hábil anterior. Mínimo diario = agendamientos × llamadas por reunión ÷
+// - Último día para agendar = último día hábil del mes menos LEAD_DAYS días corridos
+//   (hoy 0: se cuentan todos los días hábiles del mes, pedido de
+//   Adolfo 23-dic-2026, a comparar al cierre de diciembre y enero; la regla
+//   anterior era 8 días por la anticipación entre agendamiento y reunión). Mínimo diario = agendamientos × llamadas por reunión ÷
 //   días hábiles que quedan hasta ese día (incluido hoy).
 // - Mínimo por SDR: la necesidad diaria de cada cliente se reparte entre sus
 //   SDR según las reuniones que le faltan agendar a cada uno (meta del SDR −
@@ -34,7 +35,7 @@ import { pickAccount, type ClientAccount } from "@/lib/celulasSdr/accounts";
 import { addDays, businessDaysBetween, isBusinessDay, monthEnd, monthStart, shiftMonth } from "@/lib/celulasSdr/calendar";
 import type { BaseResponse, CallDay, MeetingStatus } from "@/lib/celulasSdr/types";
 
-export const LEAD_DAYS = 8;
+export const LEAD_DAYS = 0;            // días antes del último hábil (antes 8)
 export const CAP_SDR = 100;
 export const MIN_EVAL = 8;
 export const MIN_AGENDADAS = 5;
@@ -106,7 +107,7 @@ export function prevBusinessDay(d: string): string {
 
 // Último día para agendar fijado a mano para un mes (ej. diciembre por las
 // fiestas: lo acordado con BullsEye). Sin entrada se usa la regla general.
-export const CUTOFF_OVERRIDE: Record<string, string> = { "2026-12": "2026-12-31" }; // 22-dic-2026, pedido de Adolfo: todo diciembre menos el 25
+export const CUTOFF_OVERRIDE: Record<string, string> = {};
 
 export function scheduleCutoff(month: string): string {
   if (CUTOFF_OVERRIDE[month]) return CUTOFF_OVERRIDE[month];

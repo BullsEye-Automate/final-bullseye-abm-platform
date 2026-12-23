@@ -41,9 +41,10 @@ describe("fechas", () => {
     expect(prevBusinessDay("2026-12-14")).toBe("2026-12-11");
     expect(prevBusinessDay("2026-12-28")).toBe("2026-12-24");
   });
-  it("último día para agendar = último hábil − 8 días, llevado a hábil", () => {
-    expect(scheduleCutoff("2026-12")).toBe("2026-12-31"); // fijado a mano: todo diciembre
-    expect(scheduleCutoff("2027-01")).toBe("2027-01-21");
+  it("último día para agendar = último día hábil del mes", () => {
+    expect(scheduleCutoff("2026-12")).toBe("2026-12-31");
+    expect(scheduleCutoff("2027-01")).toBe("2027-01-29"); // 30 y 31 son fin de semana
+    expect(scheduleCutoff("2027-02")).toBe("2027-02-26");
   });
 });
 
