@@ -90,6 +90,10 @@ describe("carga inicial", () => {
     const uno = p.segs[0]; await s.cerrar(uno.id, uno.v, "Perdido", "", YO); hoja.inicial = [...filas, ["Tres", "Reactivar", "Ver", "08-01-2030"]];
     await traerInicial(); expect((await s.panel()).segs).toHaveLength(2);
   });
+  it("con negocios ya guardados no trae nada", async () => {
+    await s.guardar(null, 0, datos, "", YO); await r.conectarRespaldo(LINK, YO); await traerInicial();
+    expect((await s.panel()).segs).toHaveLength(1);
+  });
   it("si Google falla, lo vuelve a intentar", async () => {
     await r.conectarRespaldo(LINK, YO); hoja.inicial = null; await traerInicial(); expect((await s.panel()).segs).toHaveLength(0);
     hoja.inicial = filas; await traerInicial(); expect((await s.panel()).segs).toHaveLength(2);
