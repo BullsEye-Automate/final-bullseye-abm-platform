@@ -16,7 +16,7 @@
 // sumar sub-procesos (ej. P01 = secuencia + revisión + ruteo). `unidad` =
 // qué cuenta `units` al llamar, para el costo por unidad.
 
-export type AiArea = "Prospección" | "Contenido" | "SDR" | "Reporting" | "Plataforma" | "Peitho";
+export type AiArea = "Prospección" | "Contenido" | "SDR" | "Reporting" | "Plataforma" | "Comercial" | "Peitho";
 
 export type AiProcessDef = {
   area: AiArea;
@@ -92,6 +92,9 @@ export const AI_PROCESSES = {
   plat_config_clay:         { ...PLAT_CONFIG, functionName: "client_generate_clay_config", descripcion: "Configuración Clay del cliente" },
   plat_textos_campana:      { ...PLAT_CONFIG, functionName: "client_generate_campaign_texts", descripcion: "Textos de campaña del cliente" },
   plat_scoring_clay:        { ...PLAT_CONFIG, functionName: "client_clay_scoring_prompt", descripcion: "Prompt de scoring para Clay" },
+
+  // ── Comercial ────────────────────────────────────────────────────────────
+  com_correo_consuelo:      { area: "Comercial", dueno: "ihincapie", keyName: "com-correo-cartera-ihincapie", envVar: "ANTHROPIC_KEY_COM_CORREO", grupo: "P26", unidad: "hilo de correo", functionName: "gestion_comercial_correo", descripcion: "Gestión Comercial: seguimientos desde el correo de Consuelo" },
 } satisfies Record<string, AiProcessDef>;
 
 export type AiProcess = keyof typeof AI_PROCESSES;

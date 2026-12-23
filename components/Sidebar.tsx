@@ -37,6 +37,7 @@ import { IconUserPlus, IconGauge,
   IconStar,
   IconStarFilled,
   IconSend,
+  IconBriefcase,
   IconChevronRight,
 } from "@tabler/icons-react";
 import { useClient, ALL_CLIENTS } from "@/lib/clientContext";
@@ -46,7 +47,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 
 // gate: el ítem solo se muestra si /api/finanzas/reuniones?check=1 (finanzas)
 // o /api/sdr-ia?check=1 (laboratorio privado) lo permite
-type Gate = "finanzas" | "sdrIa" | "operaciones" | "misNumeros" | "contratos" | "envioClientes";
+type Gate = "finanzas" | "sdrIa" | "operaciones" | "misNumeros" | "contratos" | "envioClientes" | "gestionComercial";
 type Item = { href: string; label: string; icon: any; disabled?: boolean; also?: string[]; gate?: Gate; beta?: boolean };
 type Section = { label: string; items: Item[] };
 
@@ -81,6 +82,13 @@ const SECTIONS: Section[] = [
       { href: "/llamadas",      label: "Llamadas",            icon: IconHeadset },
       { href: "/sdr/entrenamiento", label: "Entrenamiento cliente", icon: IconSchool },
       { href: "/sdr/onboarding", label: "Onboarding SDR", icon: IconRoad },
+    ]
+  },
+  {
+    // Cartera de Consuelo: ella, Ingri y Cote (lib/gestionComercial/access.ts)
+    label: "Comercial",
+    items: [
+      { href: "/gestion-comercial", label: "Gestión Comercial", icon: IconBriefcase, gate: "gestionComercial" },
     ]
   },
   {
@@ -352,7 +360,7 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const { demoMode } = useClient();
   const sections = demoMode ? DEMO_SECTIONS : SECTIONS;
   const { isGenerating, genProgress, contacts } = useGeneration();
-  const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false, operaciones: false, misNumeros: false, contratos: false, envioClientes: false });
+  const [gates, setGates] = useState<Record<Gate, boolean>>({ finanzas: false, sdrIa: false, operaciones: false, misNumeros: false, contratos: false, envioClientes: false, gestionComercial: false });
   useEffect(() => {
     const check = (gate: Gate, url: string, ok: (j: any) => boolean = (j) => !!j?.allowed) =>
       fetch(url).then((r) => (r.ok ? r.json() : null)).then((j) => setGates((g) => ({ ...g, [gate]: ok(j) }))).catch(() => {});
@@ -361,6 +369,7 @@ export default function Sidebar({ onCollapse }: { onCollapse: () => void }) {
     check("misNumeros", "/api/operaciones/sdr?check=1", (j) => !!j?.allowed && !j?.all);
     check("sdrIa", "/api/sdr-ia?check=1");
     check("contratos", "/api/contratos?check=1");
+    check("gestionComercial", "/api/gestion-comercial?check=1");
     check("envioClientes", "/api/oportunidades/envio-clientes?check=1");
   }, []);
   const visible = (item: Item) => !item.gate || gates[item.gate];

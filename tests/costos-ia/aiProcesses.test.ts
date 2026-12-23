@@ -8,7 +8,7 @@ describe("registro de procesos de IA", () => {
     for (const p of procs) {
       const d = AI_PROCESSES[p];
       expect(d.envVar).toMatch(/^ANTHROPIC_KEY_[A-Z_]+$/);
-      expect(d.keyName).toMatch(/^(cont|pros|sdr|rep|plat)-[a-z0-9-]+$/);
+      expect(d.keyName).toMatch(/^(cont|pros|sdr|rep|plat|com)-[a-z0-9-]+$/);
       expect(d.keyName.endsWith(`-${d.dueno}`)).toBe(true);
       expect(d.functionName).toMatch(/^[a-z0-9_]+$/);
     }
