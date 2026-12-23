@@ -8,11 +8,14 @@ export const FUERA = ["Reactivar", "Cliente", "Interno"] as const;
 export const ETAPAS: string[] = [...EMBUDO, ...FUERA];
 export const CIERRES = ["Ganado", "Perdido", "Completado"];
 export const MONEDAS = ["UF", "USD", "CLP"];
+// Tipo de servicio a contratar: un negocio puede llevar más de uno
+export const SERVICIOS = ["Consultoría", "Generación de demanda", "Peitho"];
 
 export type Datos = {
   empresa: string; contacto: string; email: string; etapa: string; accion: string; contexto: string;
   fecha: string; hora: string; monto: number | null; variable: number | null; moneda: string; sugerida: boolean;
   cierreEst: string; prob: number | null; // cierre estimado y probabilidad propios; vacíos = los de la etapa
+  servicios: string[];
 };
 export type Hito = { f: string; n: string; by?: string; prop?: string; c?: true }; // c = comentario
 export type Origen = "archivo" | "planilla" | "manual" | "correo" | "cote";
@@ -32,6 +35,11 @@ export const esFecha = (s: unknown): s is string => typeof s === "string" && FEC
 const texto = (x: unknown, max: number) => (typeof x === "string" ? x.trim().slice(0, max) : "");
 const numero = (x: unknown) => { if (x === null || x === undefined || x === "") return null; const n = Number(x); return Number.isFinite(n) && n >= 0 ? n : NaN; };
 
+const llano = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const partes = (x: unknown): string[] => (Array.isArray(x) ? x : typeof x === "string" ? x.split(/[,;/+\n]/) : []).map((s) => llano(String(s))).filter(Boolean);
+// Siempre en el orden de la lista y sin repetir
+const leerServicios = (x: unknown) => { const p = partes(x); return SERVICIOS.filter((s) => p.includes(llano(s))); };
+
 export function habil(dia: string): string {
   let d = dia;
   while (!isBusinessDay(d)) d = addDays(d, 1);
@@ -45,7 +53,7 @@ export function validar(x: Record<string, unknown>): { datos: Datos; error: stri
     etapa: texto(x.etapa, 60), accion: texto(x.accion, 400), contexto: texto(x.contexto, 3000),
     fecha: texto(x.fecha, 10), hora: texto(x.hora, 5), monto, variable,
     moneda: MONEDAS.includes(x.moneda as string) ? (x.moneda as string) : "UF", sugerida: x.sugerida === true,
-    cierreEst: texto(x.cierreEst, 10), prob,
+    cierreEst: texto(x.cierreEst, 10), prob, servicios: leerServicios(x.servicios),
   };
   const error = !datos.empresa || !datos.accion ? "Completa la empresa y qué hacer."
     : !ETAPAS.includes(datos.etapa) ? "Elige una etapa."
@@ -96,6 +104,7 @@ export type FilaInicial = { fila: number; empresa: string; datos: Partial<Datos>
 const COL: Record<string, string> = {
   empresa: "empresa", contacto: "contacto", correo: "email", etapa: "etapa", proximopaso: "accion", fechadelproximoseguimiento: "fecha", contexto: "contexto",
   ofertaalmes: "monto", valorporreunion: "variable", monedaufousd: "moneda", moneda: "moneda", cierreestimado: "cierreEst", probabilidad: "prob", comentarios: "comentario",
+  servicio: "servicios", servicios: "servicios", tipodeservicio: "servicios", serviciosacontratar: "servicios", tipodeservicioacontratar: "servicios",
 };
 // La celda puede venir como fecha o número de Sheets, o como texto («31-01-2027», «2.100»)
 function dia(x: unknown): string {
@@ -117,8 +126,11 @@ export function leerInicial(filas: unknown[][]): { filas: FilaInicial[]; errores
     if (!Object.keys(o).length) return;
     const { comentario, ...datos } = o, empresa = String(o.empresa ?? "");
     if (typeof datos.moneda === "string") datos.moneda = datos.moneda.toUpperCase();
+    const raro = partes(o.servicios).filter((p) => !SERVICIOS.some((s) => llano(s) === p));
+    if (o.servicios) datos.servicios = leerServicios(o.servicios);
     // Se revisa lo que trae la fila; lo vacío puede estar ya en el portal
     const error = !empresa ? "falta la empresa." : datos.moneda && !MONEDAS.includes(datos.moneda as string) ? "la moneda debe ser UF o USD."
+      : raro.length ? `servicio no reconocido (${raro.join(", ")}). Usa: ${SERVICIOS.join(", ")}.`
       : validar({ accion: "x", etapa: "Reactivar", fecha: "2026-01-01", ...datos }).error;
     if (error) errores.push(`Fila ${i + 2}${empresa ? ` (${empresa})` : ""}: ${error}`);
     else out.push({ fila: i + 2, empresa, datos: datos as Partial<Datos>, comentario: String(comentario ?? "").slice(0, 2000) });
@@ -136,13 +148,13 @@ export function calzarInicial(segs: Seguimiento[], f: FilaInicial): { seg: Segui
 // desde que se cargó el archivo; después, apenas completa lo que está vacío.
 export function mezclarInicial(s: Seguimiento, f: FilaInicial, seguro: boolean): Datos {
   const manda = seguro && s.v === 1 && s.origen === "archivo", { moneda, ...resto } = f.datos;
-  const d: Datos = { empresa: s.empresa, contacto: s.contacto, email: s.email, etapa: s.etapa, accion: s.accion, contexto: s.contexto, fecha: s.fecha, hora: s.hora, monto: s.monto, variable: s.variable, moneda: s.moneda, sugerida: s.sugerida, cierreEst: s.cierreEst ?? "", prob: s.prob ?? null };
+  const d: Datos = { empresa: s.empresa, contacto: s.contacto, email: s.email, etapa: s.etapa, accion: s.accion, contexto: s.contexto, fecha: s.fecha, hora: s.hora, monto: s.monto, variable: s.variable, moneda: s.moneda, sugerida: s.sugerida, cierreEst: s.cierreEst ?? "", prob: s.prob ?? null, servicios: s.servicios ?? [] };
   const sinOferta = !d.monto && !d.variable;
   // Un valor por reunión en otra moneda no se mezcla con la oferta que ya está
   if (!manda && !sinOferta && moneda && moneda !== d.moneda) { delete resto.monto; delete resto.variable; }
   for (const [k, x] of Object.entries(resto)) {
     const antes = d[k as keyof Datos];
-    if (k !== "empresa" && (manda || antes === null || antes === "")) (d as Record<string, unknown>)[k] = x;
+    if (k !== "empresa" && (manda || antes === null || antes === "" || (Array.isArray(antes) && !antes.length))) (d as Record<string, unknown>)[k] = x;
   }
   if (moneda && (manda || sinOferta) && (resto.monto || resto.variable)) d.moneda = moneda;
   if (d.fecha !== s.fecha) { d.hora = ""; d.sugerida = false; }
@@ -244,8 +256,8 @@ export const idPlanilla = (link: string) => link.trim().match(/^https:\/\/docs\.
 export function tablas(segs: Seguimiento[]): (string | number)[][][] {
   const l = [...segs].sort((a, b) => a.empresa.localeCompare(b.empresa) || a.id.localeCompare(b.id));
   return [
-    [["ID", "Empresa", "Contacto", "Correo", "Etapa", "Estado", "Resultado", "Cerrado el", "Próximo paso", "Próximo seguimiento", "Hora", "Contexto", "Oferta al mes", "Por reunión", "Moneda", "Cierre estimado", "Probabilidad %", "Novedad", "Origen", "Enlace", "Último cambio", "Cambió"],
-      ...l.map((s) => [s.id, s.empresa, s.contacto, s.email, s.etapa, s.estado === "activo" ? "Activo" : "Cerrado", s.cierre, s.cerradoEl, s.accion, s.fecha, s.hora, s.contexto, s.monto ?? "", s.variable ?? "", s.moneda, s.cierreEst ?? "", s.prob ?? "", s.novedad, s.origen, s.enlace, s.at, s.by])],
+    [["ID", "Empresa", "Contacto", "Correo", "Etapa", "Estado", "Resultado", "Cerrado el", "Próximo paso", "Próximo seguimiento", "Hora", "Contexto", "Oferta al mes", "Por reunión", "Moneda", "Cierre estimado", "Probabilidad %", "Tipo de servicio", "Novedad", "Origen", "Enlace", "Último cambio", "Cambió"],
+      ...l.map((s) => [s.id, s.empresa, s.contacto, s.email, s.etapa, s.estado === "activo" ? "Activo" : "Cerrado", s.cierre, s.cerradoEl, s.accion, s.fecha, s.hora, s.contexto, s.monto ?? "", s.variable ?? "", s.moneda, s.cierreEst ?? "", s.prob ?? "", (s.servicios ?? []).join(", "), s.novedad, s.origen, s.enlace, s.at, s.by])],
     [["ID", "Empresa", "Fecha", "Tipo", "Detalle", "Quién"],
       ...l.flatMap((s) => s.historial.map((h) => [s.id, s.empresa, h.f, h.c ? "Comentario" : "Cambio", h.n, h.by ?? ""]))],
   ];
@@ -300,7 +312,7 @@ export function armarPropuesta(ia: Record<string, unknown>, ctx: { segs: Seguimi
     fecha: conFecha ? ia.fecha : habil(addDays(ctx.hoy, 3)),
     hora: conFecha && HORA.test(String(ia.hora ?? "")) ? ia.hora : "",
     monto: seg?.monto ?? null, variable: seg?.variable ?? null, moneda: seg?.moneda ?? "UF",
-    cierreEst: seg?.cierreEst ?? "", prob: seg?.prob ?? null,
+    cierreEst: seg?.cierreEst ?? "", prob: seg?.prob ?? null, servicios: seg?.servicios ?? [],
     sugerida: !(conFecha && ia.fecha_explicita === true),
   });
   return error ? null : { segId: seg?.id ?? null, datos, resumen: texto(ia.resumen, 500) };

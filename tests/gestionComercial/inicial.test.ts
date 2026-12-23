@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { delNegocio, ultimaNota, type Reunion } from "@/lib/gestionComercial/reuniones";
-import { calzarInicial, creacion, leerInicial, mezclarInicial, type Seguimiento } from "@/lib/gestionComercial/rules";
+import { calzarInicial, creacion, leerInicial, mezclarInicial, validar, type Seguimiento } from "@/lib/gestionComercial/rules";
 
 // Empresas y personas inventadas.
 const H = ["Empresa", "Contacto", "Correo", "Etapa", "Próximo paso", "Fecha del próximo seguimiento", "Contexto", "Oferta al mes", "Valor por reunión", "Moneda (UF o USD)", "Cierre estimado", "Probabilidad (%)", "Comentarios"];
-const seg = (o: Partial<Seguimiento>): Seguimiento => ({ id: "uno", v: 1, estado: "activo", cierre: "", cerradoEl: "", agendado: false, enlace: "", novedad: "", origen: "archivo", historial: [], at: "", by: "", empresa: "Uno", contacto: "", email: "", etapa: "En seguimiento", accion: "Llamar", contexto: "", fecha: "2026-12-28", hora: "10:00", monto: 40, variable: null, moneda: "UF", sugerida: true, cierreEst: "", prob: null, ...o });
+const seg = (o: Partial<Seguimiento>): Seguimiento => ({ id: "uno", v: 1, estado: "activo", cierre: "", cerradoEl: "", agendado: false, enlace: "", novedad: "", origen: "archivo", historial: [], at: "", by: "", empresa: "Uno", contacto: "", email: "", etapa: "En seguimiento", accion: "Llamar", contexto: "", fecha: "2026-12-28", hora: "10:00", monto: 40, variable: null, moneda: "UF", sugerida: true, cierreEst: "", prob: null, servicios: [], ...o });
 const una = (r: unknown[]) => leerInicial([H, r]).filas[0];
 
 describe("pestaña «Inicial»", () => {
@@ -29,6 +29,14 @@ describe("pestaña «Inicial»", () => {
     const f = una(["Uno", "Ana", "", "Cerrar en enero", "", "29-12-2026", "", "50", "3", "UF", "31-01-2027"]);
     expect(mezclarInicial(seg({}), f, true)).toMatchObject({ contacto: "Ana", etapa: "Cerrar en enero", accion: "Llamar", fecha: "2026-12-29", hora: "", monto: 50, cierreEst: "2027-01-31" });
     expect(mezclarInicial(seg({ v: 2 }), f, true)).toMatchObject({ contacto: "Ana", etapa: "En seguimiento", fecha: "2026-12-28", hora: "10:00", monto: 40, variable: 3, cierreEst: "2027-01-31" });
+  });
+  it("servicios: acepta varios, ordena, y avisa de los que no existen", () => {
+    expect(validar({ servicios: ["Peitho", "Consultoría", "Peitho", "Otro"] }).datos.servicios).toEqual(["Consultoría", "Peitho"]);
+    const l = (x: string) => leerInicial([["Empresa", "Tipo de servicio"], ["Uno", x]]);
+    expect(l("peitho, generacion de demanda").filas[0].datos.servicios).toEqual(["Generación de demanda", "Peitho"]);
+    expect(l("Marketing").errores[0]).toContain("servicio no reconocido (marketing)");
+    expect(mezclarInicial(seg({ v: 2 }), l("Peitho").filas[0], true).servicios).toEqual(["Peitho"]);
+    expect(mezclarInicial(seg({ v: 2, servicios: ["Consultoría"] }), l("Peitho").filas[0], true).servicios).toEqual(["Consultoría"]);
   });
   it("no mezcla monedas en un negocio ya editado", () => {
     expect(mezclarInicial(seg({ v: 2 }), una(["Uno", "", "", "", "", "", "", "2.000", "120", "USD"]), true)).toMatchObject({ monto: 40, variable: null, moneda: "UF" });

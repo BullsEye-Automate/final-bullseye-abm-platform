@@ -41,6 +41,7 @@ export function NombreNegocio({ s, reuniones, abrir }: { s: Seguimiento; reunion
           <p><b>{s.empresa}</b> <span className="text-xs text-ink-muted">{s.estado === "cerrado" ? s.cierre : s.etapa}</span></p>
           <p className="text-xs"><span className="text-ink-muted">Creado:</span> {creado(s)}</p>
           <p className="text-xs"><span className="text-ink-muted">Interés:</span> {interes(s, reuniones)}</p>
+          <p className="text-xs"><span className="text-ink-muted">Servicios:</span> {s.servicios?.join(", ") || "Sin definir"}</p>
           <p className="text-xs"><span className="text-ink-muted">Oferta:</span> {oferta(s) || "Sin monto"}</p>
           <p className="text-xs"><span className="text-ink-muted">Cierre estimado:</span> {cierre(s)}</p>
           <p className="text-xs"><span className="text-ink-muted">Próximo paso:</span> {s.accion}{s.estado === "activo" && `, ${dayMonthShort(s.fecha)}`}</p>
@@ -67,6 +68,7 @@ export default function Ficha({ s, prob, reuniones, avisoReuniones, comentarios,
       </div>
       <dl className="grid grid-cols-2 md:grid-cols-3 gap-4 mt-4">
         {dato("Interés", interes(s, reuniones))}
+        {dato("Tipo de servicio", s.servicios?.join(", ") || "Sin definir")}
         {dato("Oferta", oferta(s) || "Sin monto")}
         {dato(s.estado === "cerrado" ? "Cierre" : "Cierre estimado", cierre(s))}
         {s.estado === "activo" && dato("Probabilidad de cierre", s.prob != null ? `${s.prob}%` : prob[s.etapa] === undefined ? "Sin dato" : `${prob[s.etapa]}% (la de la etapa)`)}

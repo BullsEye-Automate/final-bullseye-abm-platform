@@ -9,7 +9,7 @@ export class Aviso extends Error { constructor(m: string, public status = 400) {
 const CONFLICTO = "Otra persona cambió este seguimiento recién. Ya se actualizó: revisa y vuelve a intentarlo.";
 const nuevoId = () => `s${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
 // Lo guardado antes del 23-dic-2026 no traía cierre estimado ni probabilidad
-const limpio = ({ prev: _prev, ...s }: Guardado): Seguimiento => ({ ...s, cierreEst: s.cierreEst ?? "", prob: s.prob ?? null });
+const limpio = ({ prev: _prev, ...s }: Guardado): Seguimiento => ({ ...s, cierreEst: s.cierreEst ?? "", prob: s.prob ?? null, servicios: s.servicios ?? [] });
 
 export async function panel() {
   const hoy = chileToday();
@@ -50,7 +50,8 @@ export async function guardar(id: string | null, v: number, x: unknown, comentar
 // Deja en el historial lo que mueve la proyección
 function cambios(a: Datos, d: Datos): string | undefined {
   const m = (x: Datos) => (x.monto ? `${x.moneda} ${x.monto}` : "sin monto"), p = (x: Datos) => (x.prob === null ? "la de la etapa" : `${x.prob}%`);
-  return [a.etapa !== d.etapa && `Etapa: ${a.etapa} → ${d.etapa}`, m(a) !== m(d) && `Oferta al mes: ${m(a)} → ${m(d)}`, a.cierreEst !== d.cierreEst && `Cierre estimado: ${a.cierreEst || "sin fecha"} → ${d.cierreEst || "sin fecha"}`, p(a) !== p(d) && `Probabilidad: ${p(a)} → ${p(d)}`].filter(Boolean).join(". ") || undefined;
+  const v = (x: Datos) => x.servicios.join(", ") || "sin definir";
+  return [a.etapa !== d.etapa && `Etapa: ${a.etapa} → ${d.etapa}`, m(a) !== m(d) && `Oferta al mes: ${m(a)} → ${m(d)}`, a.cierreEst !== d.cierreEst && `Cierre estimado: ${a.cierreEst || "sin fecha"} → ${d.cierreEst || "sin fecha"}`, p(a) !== p(d) && `Probabilidad: ${p(a)} → ${p(d)}`, v(a) !== v(d) && `Servicios: ${v(a)} → ${v(d)}`].filter(Boolean).join(". ") || undefined;
 }
 export async function comentar(id: string, v: number, comentario: string, by: string): Promise<void> {
   if (!comentario.trim()) throw new Aviso("Escribe el comentario.");
@@ -110,7 +111,7 @@ export async function cargarInicial(celdas: unknown[][], by: string) {
     if (c.seg.estado === "cerrado") { r.sinCambios++; continue; }
     const s = c.seg as Guardado, a = limpio(s), d = mezclarInicial(a, f, c.seguro);
     const comentario = s.historial.some((h) => h.n === f.comentario) ? "" : f.comentario;
-    if (!comentario && (Object.keys(d) as (keyof Datos)[]).every((k) => d[k] === a[k])) { r.sinCambios++; continue; }
+    if (!comentario && (Object.keys(d) as (keyof Datos)[]).every((k) => String(d[k]) === String(a[k]))) { r.sinCambios++; continue; }
     try { await cambiar(s, { ...d, agendado: agenda(a, d) }, by, ["Actualizado con la planilla inicial", cambios(a, d)].filter(Boolean).join(". "), undefined, comentario); r.actualizados++; }
     catch (e) { if (!(e instanceof Aviso)) throw e; r.errores.push(`Fila ${f.fila} (${f.empresa}): otra persona lo cambió recién; vuelve a cargar.`); }
   }

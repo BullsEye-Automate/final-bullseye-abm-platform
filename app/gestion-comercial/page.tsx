@@ -10,7 +10,7 @@ import Proyeccion from "./Proyeccion";
 import Reuniones, { type DatosReuniones } from "./Reuniones";
 import Ficha, { Nota, NombreNegocio, oferta } from "./Ficha";
 import { ultimaNota } from "@/lib/gestionComercial/reuniones";
-import { CIERRES, embudo, ETAPAS, habil, MONEDAS, type Cambio, type Datos, type Hito, type Propuesta, type Seguimiento } from "@/lib/gestionComercial/rules";
+import { CIERRES, embudo, ETAPAS, habil, MONEDAS, SERVICIOS, type Cambio, type Datos, type Hito, type Propuesta, type Seguimiento } from "@/lib/gestionComercial/rules";
 
 const API = "/api/gestion-comercial";
 type Panel = {
@@ -38,7 +38,7 @@ const momento = (iso: string) => new Date(iso).toLocaleString("es-CL", { timeZon
 const orden = (a: Seguimiento, b: Seguimiento) => (a.fecha + (a.hora || "99")).localeCompare(b.fecha + (b.hora || "99"));
 const minus = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const aNumero = (s: string) => (s.trim() ? Number(s.trim().replace(",", ".")) : null);
-const aForm = (d: Datos): Form => ({ empresa: d.empresa, contacto: d.contacto, email: d.email, etapa: d.etapa, accion: d.accion, contexto: d.contexto, fecha: d.fecha, hora: d.hora, moneda: d.moneda, sugerida: d.sugerida, monto: d.monto?.toString() ?? "", variable: d.variable?.toString() ?? "", cierreEst: d.cierreEst ?? "", prob: d.prob?.toString() ?? "", nota: "" });
+const aForm = (d: Datos): Form => ({ empresa: d.empresa, contacto: d.contacto, email: d.email, etapa: d.etapa, accion: d.accion, contexto: d.contexto, fecha: d.fecha, hora: d.hora, moneda: d.moneda, sugerida: d.sugerida, monto: d.monto?.toString() ?? "", variable: d.variable?.toString() ?? "", cierreEst: d.cierreEst ?? "", prob: d.prob?.toString() ?? "", servicios: d.servicios ?? [], nota: "" });
 const QUIEN: Record<string, string> = { ccontador: "Consuelo", ihincapie: "Ingri", jkarmy: "Cote" };
 const quien = (by?: string) => { const u = (by ?? "").split("@")[0]; return QUIEN[u] ?? u; };
 const Comentarios = ({ de }: { de: Hito[] }) => {
@@ -115,7 +115,7 @@ export default function GestionComercialPage() {
 
   function abrir(modo: Modo, seg: Seguimiento | null, prop: Propuesta | null = null) {
     const hoy = data!.hoy;
-    const base: Datos = prop?.datos ?? seg ?? { empresa: "", contacto: "", email: "", etapa: "En seguimiento", accion: "", contexto: "", fecha: habil(addDays(hoy, 1)), hora: "", monto: null, variable: null, moneda: "UF", sugerida: false, cierreEst: "", prob: null };
+    const base: Datos = prop?.datos ?? seg ?? { empresa: "", contacto: "", email: "", etapa: "En seguimiento", accion: "", contexto: "", fecha: habil(addDays(hoy, 1)), hora: "", monto: null, variable: null, moneda: "UF", sugerida: false, cierreEst: "", prob: null, servicios: [] };
     setForm({ ...aForm(base), ...(modo === "listo" ? { fecha: habil(addDays(hoy, 7)), hora: "" } : {}) });
     setFalla(""); setDlg({ modo, seg, prop });
   }
@@ -163,7 +163,7 @@ export default function GestionComercialPage() {
           <p className="text-sm">{s.accion}</p>
           {s.novedad && <p className="text-sm text-success-fg">Novedad: {s.novedad}</p>}
           {s.contexto && <p className="text-sm text-ink-muted whitespace-pre-line">{s.contexto}</p>}
-          {oferta(s) && <p className="text-xs font-medium">{oferta(s)}</p>}
+          {(oferta(s) || s.servicios?.length > 0) && <p className="text-xs font-medium">{[s.servicios?.join(", "), oferta(s)].filter(Boolean).join(" · ")}</p>}
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
             {(s.contacto || s.email) && <span className="text-ink-muted break-all">{[s.contacto, s.email].filter(Boolean).join(" · ")}</span>}
             {s.enlace && <a className="text-brand underline" href={s.enlace} target="_blank" rel="noopener noreferrer">Abrir correo o evento</a>}
@@ -192,7 +192,7 @@ export default function GestionComercialPage() {
         <tbody>{lista.map((s) => (
           <tr key={s.id} className="border-b last:border-0 align-top">
             <td className="px-4 py-2 font-medium">{nombre(s)}</td>
-            <td className="px-4 py-2">{s.accion}</td><td className="px-4 py-2">{s.contacto || "Sin contacto"}</td><td className="px-4 py-2 text-xs">{oferta(s) || "Sin monto"}</td><td className="px-4 py-2">{nota(s) ?? <span className="text-xs text-ink-muted">{reuniones ? "Sin nota" : "Sin dato"}</span>}</td>
+            <td className="px-4 py-2">{s.accion}</td><td className="px-4 py-2">{s.contacto || "Sin contacto"}</td><td className="px-4 py-2 text-xs">{oferta(s) || "Sin monto"}{s.servicios?.length > 0 && <span className="block text-ink-muted">{s.servicios.join(", ")}</span>}</td><td className="px-4 py-2">{nota(s) ?? <span className="text-xs text-ink-muted">{reuniones ? "Sin nota" : "Sin dato"}</span>}</td>
             <td className={`px-4 py-2 whitespace-nowrap ${s.estado === "activo" && s.fecha < hoy ? "text-danger-fg font-medium" : ""}`}>{s.estado === "cerrado" ? s.cierre : s.fecha === hoy ? "Hoy" : dayMonthShort(s.fecha)}{s.estado === "activo" && s.hora ? `, ${s.hora}` : ""}{s.estado === "activo" && s.fecha < hoy ? " (atrasado)" : ""}</td>
           </tr>))}
         </tbody>
@@ -355,6 +355,10 @@ export default function GestionComercialPage() {
                   {campo("empresa", "Empresa")}{campo("contacto", "Contacto")}{campo("email", "Correo", { type: "email" })}
                   <label className="block text-xs text-ink-muted">Etapa<select className="input mt-1 text-ink" value={form.etapa} onChange={(e) => setForm({ ...form, etapa: e.target.value })}>{ETAPAS.map((e) => <option key={e}>{e}</option>)}</select></label>
                 </div>
+                <fieldset>
+                  <legend className="text-xs text-ink-muted">Tipo de servicio (puedes elegir más de uno)</legend>
+                  <div className="flex flex-wrap gap-2 mt-1">{SERVICIOS.map((x) => { const on = form.servicios.includes(x); return <label key={x} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer ${on ? "border-brand bg-brand-tint" : ""}`}><input type="checkbox" checked={on} onChange={() => setForm({ ...form, servicios: on ? form.servicios.filter((y) => y !== x) : [...form.servicios, x] })} />{x}</label>; })}</div>
+                </fieldset>
                 {campo("accion", "Qué hacer")}{area("contexto", "Contexto")}
                 <div className="grid grid-cols-3 gap-3">
                   {campo("monto", "Oferta al mes", { inputMode: "decimal" })}{campo("variable", "Por reunión", { inputMode: "decimal" })}
