@@ -136,7 +136,7 @@ export default function GestionComercialPage() {
     else if (modo === "listo") void hacer({ action: "listo", ...llave, nota, datos }, `Listo. Próximo: ${cuando}.`, seg!.id);
     else if (modo === "mover") void hacer({ action: "mover", ...llave, datos }, `Movido al ${cuando}.`, seg!.id);
     else if (modo === "aprobar") void hacer({ action: "aprobar", id: prop!.id, datos }, `${f.empresa}: quedó en la cartera.`);
-    else if (modo === "proponer") void hacer({ action: "proponer", id: seg?.id, nota, datos }, "Propuesta enviada. Consuelo o Ingri la revisan.");
+    else if (modo === "proponer") void hacer({ action: "proponer", id: seg?.id, nota, datos }, "Propuesta enviada. Consuelo, Ingri o Cote la revisan.");
     else void hacer({ action: "guardar", ...llave, nota, datos }, "Guardado.");
   }
 
@@ -247,7 +247,7 @@ export default function GestionComercialPage() {
         <div className="card mt-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <IconMail size={18} className="shrink-0" />
           <p className="flex-1 min-w-[200px]">
-            {!correo.conectado ? (puede.conectar ? "Conecta tu Gmail para que tus correos de venta lleguen aquí como propuestas. El portal solo los lee, con IA; no envía ni borra nada, y guarda solo un resumen de los comerciales, que ve también Ingri." : "Falta que Consuelo conecte su Gmail desde su sesión.")
+            {!correo.conectado ? (puede.conectar ? "Conecta tu Gmail para que tus correos de venta lleguen aquí como propuestas. El portal solo los lee, con IA; no envía ni borra nada, y guarda solo un resumen de los comerciales, que ven también Ingri y Cote." : "Falta que Consuelo conecte su Gmail desde su sesión.")
               : <>Gmail de Consuelo conectado. {correo.ultima ? `Última lectura: ${momento(correo.ultima)}.` : "Aún no se ha leído."}{correo.faltan > 0 && ` Quedan ${correo.faltan} conversaciones para la próxima lectura.`}{correo.error && <span className="text-danger-fg"> {correo.error}</span>}</>}
           </p>
           {puede.conectar && (!correo.conectado || correo.error) && <a className="btn-primary text-xs" href="/api/gestion-comercial/gmail">{correo.conectado ? "Volver a conectar" : "Conectar mi Gmail"}</a>}

@@ -9,7 +9,7 @@ const correo = (o: Partial<Correo>): Correo => ({ id: "1", de: "ana@uno.cl", deN
 
 describe("permisos", () => {
   it("Consuelo e Ingri moderan; Cote ve y propone; el resto no entra", () => {
-    expect([CONSU, "ihincapie@bullseye-abm.com", COTE, "otra@bullseye-abm.com"].map((e) => [puedeModerar(e), puedeVer(e)])).toEqual([[true, true], [true, true], [false, true], [false, false]]);
+    expect([CONSU, "ihincapie@bullseye-abm.com", COTE, "otra@bullseye-abm.com"].map((e) => [puedeModerar(e), puedeVer(e)])).toEqual([[true, true], [true, true], [true, true], [false, false]]);
     expect(esDuena("ihincapie@bullseye-abm.com")).toBe(false);
     expect(["jguajardo@bullseye-abm.com", "cruizclavijo@bullseye-abm.com"].map((e) => [puedeModerar(e), puedeVer(e)])).toEqual([[false, true], [false, true]]);
     expect([proponente({ origen: "cote", por: "jguajardo@bullseye-abm.com" }), proponente({ origen: "cote", por: "correo" }), proponente({ origen: "correo", por: "correo" })]).toEqual(["Jaime", "Cote", ""]);
