@@ -7,17 +7,21 @@
 // la evaluación con su formato, los acuerdos con su estado y las sesiones
 // quincenales. Lo registrado se copia a la planilla «Coaching SDR».
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { QBN, makeFilter, fmt, qBand, type Alert } from "@/lib/celulasSdr/engine";
+import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceDot } from "recharts";
+import { COLORS, QBN, makeFilter, fmt, qBand, type Alert } from "@/lib/celulasSdr/engine";
+import { MN, MNL } from "@/lib/celulasSdr/calendar";
 import {
   AGREEMENT_STATES, AUTO_LABEL, CALL_RESULTS, CALL_TYPES, COACH_CRIT, REVIEW_STATUS_LABEL, RESPONSIBLES,
-  autoPicks, beforeAfter, coachingAlerts, critAvg, daysBetween, isOverdue, lastClosedQuincena,
-  type Agreement, type Review, type Session,
+  ALLO_ITEMS, autoPicks, beforeAfter, coachingAlerts, critAvg, daysBetween, isOverdue, itemExtremes, itemsBeforeAfter, lastClosedQuincena,
+  monthReport, monthReportText, prevMonth,
+  type Agreement, type Evolution, type Review, type Session,
 } from "@/lib/celulasSdr/coaching";
 import { HIST_REVIEWS, HIST_SESSIONS } from "@/lib/celulasSdr/coachingHistory";
-import { AlertItem, CardH, Ic, Pending, QChip, Seg, useCells } from "../components/ui";
+import { AlertItem, CardH, Crit5, Ic, Pending, QChip, Seg, crit5Color, useCells } from "../components/ui";
 
 type Data = { reviews: Review[]; sessions: Session[]; canEdit: boolean; me: string; historyPending?: boolean; sheet: { url: string; state: { ok: boolean; at: string; error?: string } | null } | null };
-type Tab = "rev" | "calls" | "agr" | "ses" | "sdr";
+type Tab = "rev" | "calls" | "agr" | "ses" | "sdr" | "rep";
+const monthL = (m: string) => `${MNL[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 
 const dmy = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` : "—");
 const mmss = (s: number | null) => (s == null ? "—" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
@@ -43,6 +47,17 @@ export function ViewCoaching() {
   const [busy, setBusy] = useState("");
   const [newAgr, setNewAgr] = useState(false);
   const autoRan = useRef(false);
+  // Evolución mensual (6 meses de Allo, se pide al abrir Por SDR o el reporte)
+  const [evo, setEvo] = useState<Evolution | null>(null);
+  const [evoErr, setEvoErr] = useState<string | null>(null);
+  const evoAsked = useRef(false);
+  useEffect(() => {
+    if ((tab !== "sdr" && tab !== "rep") || evoAsked.current) return;
+    evoAsked.current = true;
+    fetch("/api/celulas-sdr/coaching/evolucion?months=6", { cache: "no-store" })
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `Error ${r.status}`); setEvo(j); })
+      .catch((e) => setEvoErr(e instanceof Error ? e.message : String(e)));
+  }, [tab]);
 
   const load = useCallback(async () => {
     try {
@@ -180,7 +195,7 @@ export function ViewCoaching() {
       ) : null}
 
       <div id="cs-coach-tabs" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "16px 0 12px", alignItems: "center" }}>
-        <Seg value={tab} sm={false} onChange={setTab} opts={[["rev", `Para revisar (${reviews.length})`], ["calls", "Llamadas con score"], ["agr", `Acuerdos (${agreements.length})`], ["ses", "Sesiones"], ["sdr", "Por SDR"]]} />
+        <Seg value={tab} sm={false} onChange={setTab} opts={[["rev", `Para revisar (${reviews.length})`], ["calls", "Llamadas con score"], ["agr", `Acuerdos (${agreements.length})`], ["ses", "Sesiones"], ["sdr", "Por SDR"], ["rep", "Reporte del mes"]]} />
         {canEdit && tab === "rev" ? <button className="cs-btn" onClick={() => setOpen(newManual(M, f.sdr, leaderOf))}><Ic n="check" s={14} /> Agregar revisión sin Allo</button> : null}
         {canEdit && tab === "agr" ? <button className="cs-btn pri" onClick={() => setNewAgr(true)}>+ Nuevo acuerdo</button> : null}
       </div>
@@ -202,7 +217,7 @@ export function ViewCoaching() {
             {list.length ? (
               <div className="cs-tw">
                 <table>
-                  <thead><tr><th className="l">Fecha</th><th className="l">SDR</th><th className="l">Cliente</th><th>Duración</th><th>Puntaje</th><th className="l">Oportunidad de mejora según Allo</th><th className="l">Revisar</th></tr></thead>
+                  <thead><tr><th className="l">Fecha</th><th className="l">SDR</th><th className="l">Cliente</th><th>Duración</th><th>Puntaje</th><th className="l">Ítems de la pauta</th><th className="l">Oportunidad de mejora según Allo</th><th className="l">Revisar</th></tr></thead>
                   <tbody>
                     {list.slice(0, nCalls).map((e) => {
                       const r = byCall.get(e.id);
@@ -213,6 +228,7 @@ export function ViewCoaching() {
                           <td className="l cs-muted">{e.c ? M.CL[e.c]?.name ?? "—" : "—"}</td>
                           <td>{mmss(e.dur)}</td>
                           <td><QChip v={e.score} withNum /></td>
+                          <td className="l"><ItemStrip crit={e.crit} /></td>
                           <td className="l" style={{ maxWidth: 420, whiteSpace: "normal" }}><small>{e.improve ?? "—"}</small></td>
                           <td className="l" style={{ whiteSpace: "nowrap" }}>
                             <label style={{ display: "inline-flex", gap: 6, alignItems: "center", cursor: "pointer" }} title="Marcar para revisar: le llega un correo a la habilitadora">
@@ -274,7 +290,9 @@ export function ViewCoaching() {
 
       {tab === "ses" ? <Sessions list={sessions} canEdit={canEdit} reload={load} /> : null}
 
-      {tab === "sdr" ? <BySdr reviews={reviews} sessions={sessions} onPick={(r) => setOpen(r)} /> : null}
+      {tab === "sdr" ? <BySdr reviews={reviews} sessions={sessions} onPick={(r) => setOpen(r)} evo={evo} evoErr={evoErr} sdr0={f.sdr} /> : null}
+
+      {tab === "rep" ? <MonthReport reviews={reviews} sessions={sessions} evo={evo} evoErr={evoErr} sdrOk={fl.sdrOk} /> : null}
 
       <SheetLine sheet={data.sheet} canEdit={canEdit} reload={load} />
 
@@ -479,6 +497,7 @@ function ReviewForm({ r: r0, canEdit, onClose, onSaved }: { r: Review; canEdit: 
           <div style={{ margin: "6px 0 12px" }}>
             <audio controls preload="none" style={{ width: "100%" }} src={`/api/allo/calls/${encodeURIComponent(r.callId)}/recording`} />
             {r.alloScore != null ? <small className="cs-muted">Puntaje de Allo: {fmt(r.alloScore)} pts ({QBN[qBand(M, r.alloScore)]})</small> : null}
+            {r.alloCrit?.some((x) => x != null) ? <ItemBreakdown crit={r.alloCrit} /> : null}
           </div>
         ) : null}
 
@@ -603,8 +622,10 @@ function Sessions({ list, canEdit, reload }: { list: Session[]; canEdit: boolean
   );
 }
 
-function BySdr({ reviews, sessions, onPick }: { reviews: Review[]; sessions: Session[]; onPick: (r: Review) => void }) {
+function BySdr({ reviews, sessions, onPick, evo, evoErr, sdr0 }: { reviews: Review[]; sessions: Session[]; onPick: (r: Review) => void; evo: Evolution | null; evoErr: string | null; sdr0: string }) {
   const { M } = useCells();
+  const [sel, setSel] = useState<string>(sdr0);
+  useEffect(() => { if (sdr0) setSel(sdr0); }, [sdr0]);
   const today = M.today;
   const keys = [...new Set([...reviews.map((r) => r.sdr), ...sessions.map((s) => s.sdr)])];
   const rows = keys.map((k) => {
@@ -622,7 +643,7 @@ function BySdr({ reviews, sessions, onPick }: { reviews: Review[]; sessions: Ses
   if (!rows.length) return <div className="cs-card"><Pending>Todavía no hay revisiones ni sesiones.</Pending></div>;
   return (
     <div className="cs-card">
-      <CardH t="Avance por SDR" p="¿Mejoró después del feedback? Puntaje promedio de Allo en los 30 días anteriores al último feedback vs después (solo con los meses cargados en el período)" />
+      <CardH t="Avance por SDR" p="¿Mejoró después del feedback? Puntaje promedio de Allo en los 30 días anteriores al último feedback vs después (solo con los meses cargados en el período). Clic en un SDR = su evolución mes a mes, ítem por ítem y por cliente" />
       <div className="cs-tw">
         <table>
           <thead><tr><th className="l">SDR</th><th>Por revisar</th><th>Revisadas</th><th>Último feedback</th><th>Acuerdos en curso</th><th>Vencidos</th><th>Allo antes → después</th><th>Próxima sesión</th></tr></thead>
@@ -630,7 +651,7 @@ function BySdr({ reviews, sessions, onPick }: { reviews: Review[]; sessions: Ses
             {rows.map((x) => {
               const d = x.ba && x.ba.pre != null && x.ba.post != null ? x.ba.post - x.ba.pre : null;
               return (
-                <tr key={x.k} className={x.rs.length ? "click" : ""} onClick={() => x.rs[0] && onPick(x.rs[0])}>
+                <tr key={x.k} className="click" onClick={() => setSel(sel === x.k ? "" : x.k)} style={sel === x.k ? { background: "var(--surface-2)" } : undefined}>
                   <td className="l"><b>{x.name}</b></td>
                   <td>{x.pend || "—"}</td><td>{x.ev || "—"}</td><td>{dmy(x.lastFb)}</td><td>{x.open || "—"}</td>
                   <td className={x.late ? "cs-rt" : ""}>{x.late || "—"}</td>
@@ -642,6 +663,7 @@ function BySdr({ reviews, sessions, onPick }: { reviews: Review[]; sessions: Ses
           </tbody>
         </table>
       </div>
+      {sel ? <SdrDetail sdr={sel} name={M.SD[sel]?.name ?? rows.find((x) => x.k === sel)?.name ?? sel} reviews={reviews.filter((r) => r.sdr === sel)} evo={evo} evoErr={evoErr} onPick={onPick} /> : null}
     </div>
   );
 }
@@ -677,4 +699,197 @@ function matchClient(xs: { id: string; name: string }[], raw: string): { id: str
   const c = (x: string) => normN(x).replace(/[^a-z0-9]/g, "");
   const n = c(raw);
   return xs.find((x) => c(x.name) === n) ?? xs.find((x) => c(x.name).startsWith(n) || n.startsWith(c(x.name))) ?? null;
+}
+
+// ── Desglose por ítem (pedido de Tati, 23-dic-2026) ───────────────────────
+// Los 8 ítems de la pauta de Allo en una fila de cuadritos (/5), con el más
+// bajo y el más alto destacados.
+function ItemStrip({ crit }: { crit: (number | null)[] }) {
+  if (!crit?.some((x) => x != null)) return <span className="cs-muted">—</span>;
+  const { low, high } = itemExtremes(crit);
+  return (
+    <div style={{ display: "flex", gap: 3, alignItems: "center", flexWrap: "wrap" }}>
+      {ALLO_ITEMS.map((l, i) => {
+        const v = crit[i];
+        const c = v == null ? COLORS.n : crit5Color(v);
+        const mark = low?.i === i ? "▼" : high?.i === i ? "▲" : "";
+        return (
+          <span key={i} title={`${l}: ${v == null ? "sin dato" : fmt(v, 1) + " / 5"}${low?.i === i ? " (más bajo)" : high?.i === i ? " (más alto)" : ""}`}
+            style={{ minWidth: 26, textAlign: "center", fontSize: 11, fontWeight: 600, borderRadius: 5, padding: "2px 3px", color: c, background: `color-mix(in srgb, ${c} 14%, transparent)`, outline: mark ? `1.5px solid ${c}` : undefined }}>
+            {v == null ? "·" : fmt(v, 1)}{mark ? <small> {mark}</small> : null}
+          </span>
+        );
+      })}
+      {low ? <small className="cs-muted" style={{ marginLeft: 4 }}>▼ {low.l}{high ? ` · ▲ ${high.l}` : ""}</small> : null}
+    </div>
+  );
+}
+
+function ItemBreakdown({ crit }: { crit: (number | null)[] }) {
+  const { low, high } = itemExtremes(crit);
+  return (
+    <div style={{ marginTop: 8 }}>
+      <small className="cs-muted">Desglose de la pauta de Allo (1 a 5){low ? ` · más bajo: ${low.l}` : ""}{high ? ` · más alto: ${high.l}` : ""}</small>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "4px 14px", marginTop: 4 }}>
+        {ALLO_ITEMS.map((l, i) => (
+          <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12.5, fontWeight: low?.i === i || high?.i === i ? 600 : 400 }}>
+            <span>{l}{low?.i === i ? " ▼" : high?.i === i ? " ▲" : ""}</span><Crit5 v={crit[i]} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Evolución de un SDR: puntaje de Allo mes a mes (con los meses en que tuvo
+// feedback), cada ítem de la pauta por mes, el antes y después del último
+// feedback por ítem y el puntaje por cliente (marca las cuentas nuevas).
+function SdrDetail({ sdr, name, reviews, evo, evoErr, onPick }: { sdr: string; name: string; reviews: Review[]; evo: Evolution | null; evoErr: string | null; onPick: (r: Review) => void }) {
+  const { M } = useCells();
+  if (evoErr) return <p className="cs-rt cs-mt">No se pudo cargar la evolución: {evoErr}</p>;
+  if (!evo) return <p className="cs-muted cs-mt">Cargando la evolución de los últimos 6 meses de Allo…</p>;
+  const ms = evo.months;
+  const cells = evo.sdr[sdr] ?? {};
+  const fbMonths = new Map<string, number>();
+  for (const r of reviews) if (r.feedbackDate) fbMonths.set(r.feedbackDate.slice(0, 7), (fbMonths.get(r.feedbackDate.slice(0, 7)) ?? 0) + 1);
+  const chart = ms.map((m) => ({ m, l: MN[Number(m.slice(5, 7)) - 1], avg: cells[m]?.avg ?? null, n: cells[m]?.n ?? 0, fb: fbMonths.get(m) ?? 0 }));
+  const lastM = [...ms].reverse().find((m) => cells[m]) ?? null;
+  const ex = lastM ? itemExtremes(cells[lastM].crit) : { low: null, high: null };
+  const lastFb = reviews.map((r) => r.feedbackDate).filter(Boolean).sort().pop() ?? null;
+  const iba = itemsBeforeAfter(M.evals, sdr, lastFb);
+  const byClient = evo.client[sdr] ?? {};
+  const clientRows = Object.entries(byClient).map(([c, mm]) => {
+    const first = ms.find((m) => mm[m]) ?? null;
+    return { c, name: c === "—" ? "Sin cliente" : M.CL[c]?.name ?? c, mm, first, isNew: !!first && first !== ms[0] };
+  }).sort((a, b) => (b.first ?? "").localeCompare(a.first ?? "") || a.name.localeCompare(b.name));
+  const done = reviews.filter((r) => r.status !== "por_revisar").sort((a, b) => ((b.evalDate ?? "") > (a.evalDate ?? "") ? 1 : -1));
+  return (
+    <div className="cs-mt" style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+      <CardH t={`Evolución de ${name}`} p="Puntaje promedio de Allo por mes (últimos 6 meses) y meses con feedback entregado" />
+      {Object.keys(cells).length ? (
+        <div className="cs-cw" style={{ height: 240 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={chart} margin={{ top: 16, right: 8, left: -8, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke={COLORS.border} />
+              <XAxis dataKey="l" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} />
+              <YAxis yAxisId="s" domain={[0, 100]} tick={{ fontSize: 12 }} tickLine={false} axisLine={false} />
+              <YAxis yAxisId="n" orientation="right" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} />
+              <Tooltip formatter={(v: any, n: any) => [n === "Puntaje promedio" ? fmt(Number(v), 1) : fmt(Number(v)), n]} labelFormatter={(_, p: any) => { const x = p?.[0]?.payload; return x ? `${monthL(x.m)}${x.fb ? ` · ${x.fb} feedback entregado${x.fb > 1 ? "s" : ""}` : ""}` : ""; }} />
+              <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+              <Bar yAxisId="n" dataKey="n" name="Llamadas con score" fill={COLORS.violet} fillOpacity={0.3} radius={[5, 5, 0, 0]} maxBarSize={36} />
+              <Line yAxisId="s" dataKey="avg" name="Puntaje promedio" stroke={COLORS.primary} strokeWidth={3} type="monotone" connectNulls />
+              {chart.filter((x) => x.fb && x.avg != null).map((x) => <ReferenceDot key={x.m} yAxisId="s" x={x.l} y={x.avg!} r={7} fill={COLORS.teal} stroke="#fff" />)}
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+      ) : <Pending>Sin llamadas con score de Allo en los últimos 6 meses.</Pending>}
+      {chart.some((x) => x.fb) ? <small className="cs-muted">● verde = mes con feedback entregado</small> : null}
+      {evo.warnings.length ? <p className="cs-note">{evo.warnings.join(" · ")}</p> : null}
+
+      {Object.keys(cells).length ? (
+        <>
+          <h3 style={{ fontSize: 14, fontWeight: 600, margin: "16px 0 6px" }}>Ítem por ítem, mes a mes{lastM && ex.low ? ` · en ${monthL(lastM)} lo más bajo es ${ex.low.l}${ex.high ? ` y lo más alto ${ex.high.l}` : ""}` : ""}</h3>
+          <div className="cs-tw">
+            <table>
+              <thead><tr><th className="l">Ítem de la pauta</th>{ms.map((m) => <th key={m}>{MN[Number(m.slice(5, 7)) - 1]}</th>)}<th>Cambio vs mes anterior</th>{iba ? <th>Antes → después del último feedback</th> : null}</tr></thead>
+              <tbody>
+                {ALLO_ITEMS.map((l, i) => {
+                  const vals = ms.map((m) => cells[m]?.crit[i] ?? null);
+                  const known = vals.map((v, j) => ({ v, j })).filter((x) => x.v != null);
+                  const d = known.length >= 2 ? known[known.length - 1].v! - known[known.length - 2].v! : null;
+                  const pre = iba?.pre[i], post = iba?.post[i];
+                  return (
+                    <tr key={l} style={ex.low?.i === i ? { background: "color-mix(in srgb, " + COLORS.r + " 7%, transparent)" } : ex.high?.i === i ? { background: "color-mix(in srgb, " + COLORS.g + " 7%, transparent)" } : undefined}>
+                      <td className="l"><b>{l}</b>{ex.low?.i === i ? <small className="cs-rt"> · más bajo</small> : ex.high?.i === i ? <small className="cs-gt"> · más alto</small> : null}</td>
+                      {vals.map((v, j) => <td key={j}><Crit5 v={v} /></td>)}
+                      <td>{d == null ? "—" : <b className={d >= 0 ? "cs-gt" : "cs-rt"}>{d >= 0 ? "+" : ""}{fmt(d, 1)}</b>}</td>
+                      {iba ? <td>{pre == null && post == null ? "—" : <>{pre == null ? "—" : fmt(pre, 1)} → {post == null ? "—" : fmt(post, 1)}{pre != null && post != null ? <b className={post >= pre ? "cs-gt" : "cs-rt"}> ({post >= pre ? "+" : ""}{fmt(post - pre, 1)})</b> : null}</>}</td> : null}
+                    </tr>
+                  );
+                })}
+                <tr><td className="l"><b>Puntaje general (0-100)</b></td>{ms.map((m) => <td key={m}>{cells[m] ? <QChip v={cells[m].avg} withNum /> : <span className="cs-muted">—</span>}</td>)}<td />{iba ? <td><small className="cs-muted">{iba.preN}/{iba.postN} llam. · desde el feedback del {dmy(lastFb)}</small></td> : null}</tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3 style={{ fontSize: 14, fontWeight: 600, margin: "16px 0 6px" }}>Puntaje por cliente</h3>
+          <p className="cs-muted" style={{ fontSize: 12.5, margin: "0 0 6px" }}>Una cuenta nueva suele bajar el puntaje los primeros meses (curva de aprendizaje). «Cuenta nueva» = el primer mes con llamadas de ese cliente dentro de los 6 meses.</p>
+          <div className="cs-tw">
+            <table>
+              <thead><tr><th className="l">Cliente</th>{ms.map((m) => <th key={m}>{MN[Number(m.slice(5, 7)) - 1]}</th>)}</tr></thead>
+              <tbody>
+                {clientRows.map((x) => (
+                  <tr key={x.c}>
+                    <td className="l"><b>{x.name}</b>{x.isNew ? <small className="cs-tag y" style={{ marginLeft: 6 }}>Cuenta nueva ({MN[Number(x.first!.slice(5, 7)) - 1]})</small> : null}</td>
+                    {ms.map((m) => <td key={m}>{x.mm[m] ? <><QChip v={x.mm[m].avg} withNum /> <small className="cs-muted">{x.mm[m].n}</small></> : <span className="cs-muted">—</span>}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : null}
+
+      {done.length ? (
+        <>
+          <h3 style={{ fontSize: 14, fontWeight: 600, margin: "16px 0 6px" }}>Revisiones de {name}</h3>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {done.slice(0, 20).map((r) => <button key={r.id} className="cs-btn ghost" onClick={() => onPick(r)}>{dmy(r.callDate ?? r.evalDate)} · {r.clientName ?? "sin cliente"} · {REVIEW_STATUS_LABEL[r.status]}</button>)}
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+// Reporte del mes (para el reporte de fin de mes de Tati): por SDR, puntaje
+// de Allo vs el mes anterior, el ítem más bajo del mes anterior y si subió,
+// revisiones, feedback, sesiones y acuerdos; si no mejoró, qué acuerdos
+// quedaron sin cumplir. «Copiar reporte» lo deja en texto.
+function MonthReport({ reviews, sessions, evo, evoErr, sdrOk }: { reviews: Review[]; sessions: Session[]; evo: Evolution | null; evoErr: string | null; sdrOk: (s: string) => boolean }) {
+  const { M } = useCells();
+  const today = M.today;
+  const def = Number(today.slice(8, 10)) <= 5 ? prevMonth(today.slice(0, 7)) : today.slice(0, 7);
+  const [month, setMonth] = useState(def);
+  const [copied, setCopied] = useState(false);
+  if (evoErr) return <div className="cs-card"><p className="cs-rt">No se pudo cargar el puntaje de Allo: {evoErr}</p></div>;
+  if (!evo) return <div className="cs-card"><p className="cs-muted">Cargando los últimos 6 meses de Allo…</p></div>;
+  const opts = [...evo.months].reverse().slice(0, 5);
+  const keys = new Set([...M.sdrs.filter((s) => s.group === "cell" && s.active !== false && !s.nodata).map((s) => s.key), ...reviews.map((r) => r.sdr)]);
+  const sdrs = [...keys].filter(sdrOk).map((k) => ({ key: k, name: M.SD[k]?.name ?? reviews.find((r) => r.sdr === k)?.sdrName ?? k })).sort((a, b) => a.name.localeCompare(b.name));
+  const rows = monthReport(evo, month, sdrs, reviews, sessions, today).filter((r) => r.cur || r.prev || r.reviewed || r.feedbacks || r.sessions || r.agrOpen);
+  const tot = (k: "reviewed" | "feedbacks" | "sessions" | "agrDone" | "agrNot" | "agrLate") => rows.reduce((a, r) => a + r[k], 0);
+  const improved = rows.filter((r) => r.improved === true).length, worse = rows.filter((r) => r.improved === false).length;
+  const copy = async () => { await navigator.clipboard.writeText(monthReportText(rows, monthL(month))); setCopied(true); setTimeout(() => setCopied(false), 2000); };
+  return (
+    <div className="cs-card">
+      <CardH t={`Reporte de coaching · ${monthL(month)}`} p={`Puntaje de Allo del mes vs ${monthL(prevMonth(month))}, el ítem más bajo del mes anterior y si subió, y lo gestionado en el coaching. Respeta los filtros de célula y SDR`}
+        right={<div style={{ display: "flex", gap: 8 }}><Seg value={month} opts={opts.map((m) => [m, MN[Number(m.slice(5, 7)) - 1]] as [string, string])} onChange={setMonth} /><button className="cs-btn pri" onClick={copy}>{copied ? "¡Copiado!" : "Copiar reporte"}</button></div>} />
+      <div style={{ display: "flex", gap: 18, flexWrap: "wrap", margin: "4px 0 12px", fontSize: 13 }}>
+        <span>Revisiones: <b>{tot("reviewed")}</b></span><span>Feedback entregados: <b>{tot("feedbacks")}</b></span><span>Sesiones: <b>{tot("sessions")}</b></span>
+        <span>Acuerdos cumplidos: <b className="cs-gt">{tot("agrDone")}</b></span><span>No cumplidos: <b className="cs-rt">{tot("agrNot")}</b></span><span>Vencidos: <b className="cs-rt">{tot("agrLate")}</b></span>
+        <span>Mejoraron: <b className="cs-gt">{improved}</b></span><span>No mejoraron: <b className="cs-rt">{worse}</b></span>
+      </div>
+      {rows.length ? (
+        <div className="cs-tw">
+          <table>
+            <thead><tr><th className="l">SDR</th><th>Allo mes anterior → mes</th><th className="l">Ítem más bajo del mes anterior</th><th className="l">Este mes: más bajo / más alto</th><th>Revisiones</th><th>Feedback</th><th>Sesiones</th><th>Acuerdos ✓ / ✗ / en curso</th><th className="l">Si no mejoró: acuerdos pendientes</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.sdr}>
+                  <td className="l"><b>{r.name}</b></td>
+                  <td>{r.prev ? fmt(r.prev.avg, 1) : "—"} → {r.cur ? fmt(r.cur.avg, 1) : "—"}{r.delta != null ? <b className={r.delta >= 0 ? "cs-gt" : "cs-rt"}> ({r.delta >= 0 ? "+" : ""}{fmt(r.delta, 1)})</b> : null}</td>
+                  <td className="l">{r.low ? <>{r.low.l}: {fmt(r.low.v, 1)} → {r.lowNow == null ? "—" : <b className={r.lowNow > r.low.v ? "cs-gt" : r.lowNow < r.low.v ? "cs-rt" : ""}>{fmt(r.lowNow, 1)}</b>}</> : "—"}</td>
+                  <td className="l"><small>{r.lowCur ? <>▼ {r.lowCur.l} {fmt(r.lowCur.v, 1)}</> : "—"}{r.high ? <><br />▲ {r.high.l} {fmt(r.high.v, 1)}</> : null}</small></td>
+                  <td>{r.reviewed || "—"}</td><td>{r.feedbacks || "—"}</td><td>{r.sessions || "—"}</td>
+                  <td><span className="cs-gt">{r.agrDone}</span> / <span className={r.agrNot ? "cs-rt" : ""}>{r.agrNot}</span> / {r.agrOpen}{r.agrLate ? <small className="cs-rt"> ({r.agrLate} vencidos)</small> : null}</td>
+                  <td className="l" style={{ maxWidth: 320, whiteSpace: "normal" }}><small>{r.improved === false ? (r.notDone.length ? r.notDone.map((t) => `«${t}»`).join("; ") : "Sin acuerdos pendientes registrados") : r.improved ? <span className="cs-gt">Mejoró</span> : "—"}</small></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <Pending>Sin datos para el mes y filtros elegidos.</Pending>}
+    </div>
+  );
 }

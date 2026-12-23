@@ -156,7 +156,7 @@ export function beforeAfter(evals: { d: string; s: string; score: number }[], sd
 // Fila de la planilla «Coaching SDR» (mismas columnas que usa Tati).
 export const SHEET_HEADERS = [
   "ID", "Estado de la revisión", "Fecha de evaluación", "SDR", "Líder de equipo", "Cliente", "Fecha de la llamada",
-  "Nombre de prospecto", "Cargo", "Empresa", "ID llamada Allo", "Puntaje Allo", "Motivo para revisar", "Marcada por", "Selección automática",
+  "Nombre de prospecto", "Cargo", "Empresa", "ID llamada Allo", "Puntaje Allo", "Ítem más bajo (Allo)", "Ítem más alto (Allo)", "Motivo para revisar", "Marcada por", "Selección automática",
   "Tipo de llamada", "Resultado de la llamada", ...COACH_CRIT.map((c) => `${c.l} (1-5)`), "Puntaje promedio",
   "Fortalezas", "Oportunidades de mejora", "¿Feedback entregado al SDR?", "Fecha del feedback",
   "Acuerdos y próximos pasos", "Responsable", "Fecha límite", "Estado", "Comentarios del líder", "Evaluó", "Actualizado",
@@ -168,6 +168,7 @@ export function reviewToRow(r: Review): string[] {
   return [
     r.id, REVIEW_STATUS_LABEL[r.status], dmy(r.evalDate), r.sdrName, r.leader ?? "", r.clientName ?? "", dmy(r.callDate),
     r.prospect ?? "", r.prospectJob ?? "", r.prospectCompany ?? "", r.callId ?? "", r.alloScore == null ? "" : String(r.alloScore),
+    ...(() => { const x = itemExtremes(r.alloCrit ?? []); const f = (v: ItemVal | null) => (v ? `${v.l} (${String(Math.round(v.v * 10) / 10).replace(".", ",")})` : ""); return [f(x.low), f(x.high)]; })(),
     r.reason ?? "", r.markedBy, r.auto ? `${AUTO_LABEL[r.auto]} (${r.autoPeriod ?? ""})` : "", r.callType ?? "", r.result ?? "",
     ...COACH_CRIT.map((c) => (r.crit[c.k] ? String(r.crit[c.k]) : "")), critAvg(r)?.toString().replace(".", ",") ?? "",
     r.strengths ?? "", r.improve ?? "", r.status === "feedback" ? "Sí" : "No", dmy(r.feedbackDate),
@@ -207,3 +208,139 @@ export function autoPicks<E extends { id: string; d: string; s: string; score: n
   return out;
 }
 export const AUTO_LABEL = { mejor: "Mejor de la quincena", peor: "Más baja de la quincena", azar: "Al azar" } as const;
+
+// ── Desglose por ítem, evolución mensual y reporte del mes ────────────────
+// Reunión con Tati (23-dic-2026): no basta el puntaje total; quiere ver cada
+// ítem de la pauta de Allo (discovery, propuesta de valor, comunicación…),
+// el más bajo y el más alto, si suben después del feedback, la evolución mes
+// a mes por SDR y por cliente (una cuenta nueva suele bajar el puntaje) y un
+// reporte de fin de mes que salga solo.
+// Ítems de la pauta de Allo en el orden de SCORE_CARD_CATEGORIES (callScoreCard.ts).
+export const ALLO_ITEMS = [
+  "Apertura", "Permiso y engagement", "Discovery", "Escucha activa",
+  "Propuesta de valor", "Manejo de objeciones", "Cierre y siguiente paso", "Comunicación",
+] as const;
+
+export type ItemVal = { i: number; l: string; v: number };
+// Ítem más bajo y más alto de un desglose (/5). Empates: el primero de la pauta.
+export function itemExtremes(crit: (number | null | undefined)[]): { low: ItemVal | null; high: ItemVal | null } {
+  const xs: ItemVal[] = [];
+  crit.forEach((v, i) => { if (typeof v === "number" && isFinite(v)) xs.push({ i, l: ALLO_ITEMS[i] ?? `Ítem ${i + 1}`, v }); });
+  if (!xs.length) return { low: null, high: null };
+  let low = xs[0], high = xs[0];
+  for (const x of xs) { if (x.v < low.v) low = x; if (x.v > high.v) high = x; }
+  return { low, high: high.i === low.i && xs.length > 1 ? null : high };
+}
+
+// Promedio por ítem de un grupo de llamadas.
+export function critMean(list: { crit: (number | null)[] }[]): (number | null)[] {
+  return ALLO_ITEMS.map((_, i) => {
+    const v = list.map((e) => e.crit[i]).filter((x): x is number => typeof x === "number" && isFinite(x));
+    return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 100) / 100 : null;
+  });
+}
+
+export type EvoCell = { n: number; avg: number; crit: (number | null)[] };
+export type Evolution = {
+  months: string[];                                                    // YYYY-MM, del más antiguo al más reciente
+  sdr: Record<string, Record<string, EvoCell>>;                        // sdr → mes → promedio
+  client: Record<string, Record<string, Record<string, { n: number; avg: number }>>>; // sdr → cliente → mes
+  warnings: string[];
+};
+export function buildEvolution(evals: { d: string; s: string; c: string | null; score: number; crit: (number | null)[] }[], months: string[]): Evolution {
+  const out: Evolution = { months, sdr: {}, client: {}, warnings: [] };
+  const groups = new Map<string, typeof evals>();
+  const cg = new Map<string, number[]>();
+  for (const e of evals) {
+    const m = e.d.slice(0, 7);
+    if (!months.includes(m) || !e.s) continue;
+    const k = `${e.s}|${m}`;
+    groups.set(k, [...(groups.get(k) ?? []), e]);
+    const ck = `${e.s}|${e.c ?? ""}|${m}`;
+    cg.set(ck, [...(cg.get(ck) ?? []), e.score]);
+  }
+  for (const [k, list] of groups) {
+    const [s, m] = k.split("|");
+    (out.sdr[s] ??= {})[m] = { n: list.length, avg: Math.round((list.reduce((a, b) => a + b.score, 0) / list.length) * 10) / 10, crit: critMean(list) };
+  }
+  for (const [k, xs] of cg) {
+    const [s, c, m] = k.split("|");
+    ((out.client[s] ??= {})[c || "—"] ??= {})[m] = { n: xs.length, avg: Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 };
+  }
+  return out;
+}
+
+// Ítems antes y después del último feedback (30 días antes vs desde el día siguiente).
+export function itemsBeforeAfter(evals: { d: string; s: string; crit: (number | null)[] }[], sdr: string, since: string | null) {
+  if (!since) return null;
+  const from = new Date(Date.parse(since + "T12:00:00Z") - 30 * 86_400_000).toISOString().slice(0, 10);
+  const pre = evals.filter((e) => e.s === sdr && e.d >= from && e.d <= since);
+  const post = evals.filter((e) => e.s === sdr && e.d > since);
+  return { pre: critMean(pre), post: critMean(post), preN: pre.length, postN: post.length };
+}
+
+export const prevMonth = (m: string) => {
+  const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7));
+  return mo === 1 ? `${y - 1}-12` : `${y}-${String(mo - 1).padStart(2, "0")}`;
+};
+const inMonth = (d: string | null | undefined, m: string) => !!d && d.slice(0, 7) === m;
+
+export type MonthReportRow = {
+  sdr: string; name: string;
+  prev: EvoCell | null; cur: EvoCell | null; delta: number | null;
+  low: ItemVal | null; lowNow: number | null;   // ítem más bajo del mes anterior y su valor este mes
+  high: ItemVal | null;                         // ítem más alto del mes
+  lowCur: ItemVal | null;                       // ítem más bajo del mes
+  reviewed: number; feedbacks: number; sessions: number;
+  agrDone: number; agrNot: number; agrOpen: number; agrLate: number;
+  notDone: string[];                            // acuerdos no cumplidos o vencidos (por qué no mejoró)
+  improved: boolean | null;
+};
+// Reporte del mes por SDR: puntaje de Allo vs el mes anterior, ítem más bajo
+// (¿subió?), revisiones, feedback y sesiones del mes, y los acuerdos (estado
+// actual; los cerrados cuentan en el mes en que se marcaron).
+export function monthReport(evo: Evolution, month: string, sdrs: { key: string; name: string }[], reviews: Review[], sessions: Session[], today: string): MonthReportRow[] {
+  const pm = prevMonth(month);
+  const end = `${month}-31`;
+  return sdrs.map((s) => {
+    const cur = evo.sdr[s.key]?.[month] ?? null;
+    const prev = evo.sdr[s.key]?.[pm] ?? null;
+    const rs = reviews.filter((r) => r.sdr === s.key);
+    const ag = rs.filter((r) => (r.feedbackDate ?? r.evalDate ?? r.markedAt.slice(0, 10)) <= end).flatMap((r) => r.agreements);
+    const closedIn = (a: Agreement) => (a.doneAt ? inMonth(a.doneAt, month) : true);
+    const low = prev ? itemExtremes(prev.crit).low : null;
+    const lowNow = low && cur ? cur.crit[low.i] ?? null : null;
+    const ex = cur ? itemExtremes(cur.crit) : { low: null, high: null };
+    const delta = cur && prev ? Math.round((cur.avg - prev.avg) * 10) / 10 : null;
+    const late = ag.filter((a) => isOverdue(a, today));
+    const not = ag.filter((a) => a.state === "No cumplido" && closedIn(a));
+    const improved = delta == null ? null : delta > 0 || (!!low && lowNow != null && lowNow > low.v);
+    return {
+      sdr: s.key, name: s.name, prev, cur, delta, low, lowNow, high: ex.high, lowCur: ex.low,
+      reviewed: rs.filter((r) => inMonth(r.evalDate, month)).length,
+      feedbacks: rs.filter((r) => inMonth(r.feedbackDate, month)).length,
+      sessions: sessions.filter((x) => x.sdr === s.key && x.done && inMonth(x.date, month)).length,
+      agrDone: ag.filter((a) => a.state === "Cumplido" && closedIn(a)).length,
+      agrNot: not.length, agrOpen: ag.filter((a) => a.state === "En curso").length, agrLate: late.length,
+      notDone: [...not, ...late].map((a) => a.text),
+      improved,
+    };
+  });
+}
+
+export function monthReportText(rows: MonthReportRow[], monthLabel: string): string {
+  const f1 = (v: number | null | undefined) => (v == null ? "—" : String(Math.round(v * 10) / 10).replace(".", ","));
+  const L: string[] = [`Reporte de coaching SDR · ${monthLabel}`, ""];
+  const tot = (k: keyof MonthReportRow) => rows.reduce((a, r) => a + (r[k] as number), 0);
+  L.push(`Revisiones: ${tot("reviewed")} · Feedback entregados: ${tot("feedbacks")} · Sesiones: ${tot("sessions")} · Acuerdos cumplidos: ${tot("agrDone")} · No cumplidos: ${tot("agrNot")} · Vencidos: ${tot("agrLate")}`, "");
+  for (const r of rows) {
+    if (!r.cur && !r.prev && !r.reviewed && !r.feedbacks && !r.sessions) continue;
+    L.push(`${r.name}: puntaje Allo ${f1(r.prev?.avg)} → ${f1(r.cur?.avg)}${r.delta != null ? ` (${r.delta >= 0 ? "+" : ""}${f1(r.delta)})` : ""}`);
+    if (r.low) L.push(`  Ítem más bajo del mes anterior: ${r.low.l} ${f1(r.low.v)} → ${f1(r.lowNow)}`);
+    if (r.lowCur || r.high) L.push(`  Este mes: más bajo ${r.lowCur ? `${r.lowCur.l} ${f1(r.lowCur.v)}` : "—"} · más alto ${r.high ? `${r.high.l} ${f1(r.high.v)}` : "—"}`);
+    L.push(`  Revisiones ${r.reviewed} · feedback ${r.feedbacks} · sesiones ${r.sessions} · acuerdos cumplidos ${r.agrDone}, no cumplidos ${r.agrNot}, en curso ${r.agrOpen}`);
+    if (r.improved === false && r.notDone.length) L.push(`  No mejoró. Acuerdos pendientes: ${r.notDone.map((t) => `«${t}»`).join("; ")}`);
+    L.push("");
+  }
+  return L.join("\n").trim();
+}
