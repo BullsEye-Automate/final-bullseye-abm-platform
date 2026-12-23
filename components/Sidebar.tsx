@@ -85,7 +85,7 @@ const SECTIONS: Section[] = [
     ]
   },
   {
-    // Cartera de Consuelo: ella, Ingri y Cote (lib/gestionComercial/access.ts)
+    // Cartera de Consuelo: ella, Ingri, Cote, Jaime y Colomba (lib/gestionComercial/access.ts)
     label: "Comercial",
     items: [
       { href: "/gestion-comercial", label: "Gestión Comercial", icon: IconBriefcase, gate: "gestionComercial" },

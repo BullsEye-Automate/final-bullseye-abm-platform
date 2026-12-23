@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { chileToday } from "@/lib/celulasSdr/calendar";
-import { CIERRES, calzarInicial, desdeArchivo, habil, leerArchivo, leerInicial, mezclarInicial, limpiarProb, validar, type Datos, type Hito, type Propuesta, type Seguimiento } from "./rules";
+import { CIERRES, calzarInicial, desdeArchivo, habil, leerArchivo, leerInicial, mezclarInicial, limpiarProb, proponente, validar, type Datos, type Hito, type Propuesta, type Seguimiento } from "./rules";
 import { valorCambio } from "./cambio";
 import { borrar, guardarProb, insertar, leerProb, leer, listarPendientes, listarSegs, PROP, reemplazar, SEG, type Guardado } from "./store";
 
@@ -139,7 +139,7 @@ export async function descartar(id: string, by: string): Promise<void> { await r
 // a la mitad, aprobar otra vez no duplica (mismo id / hito con la propuesta).
 export async function aprobar(id: string, x: unknown, by: string): Promise<void> {
   const p = await pendiente(id), enviado = exigir(x), d = { ...enviado, sugerida: enviado.sugerida && enviado.fecha === p.datos.fecha };
-  const nota = `${p.origen === "cote" ? "Cote" : "Correo"}: ${p.resumen || d.accion}`;
+  const nota = `${proponente(p) || "Correo"}: ${p.resumen || d.accion}`;
   const s = p.segId ? await leer<Guardado>(SEG + p.segId) : null;
   if (s) {
     if (!s.historial.some((h) => h.prop === p.id))

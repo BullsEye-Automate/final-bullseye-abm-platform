@@ -176,7 +176,12 @@ export function creacion(s: Seguimiento): { dia: string; exacta: boolean } {
   if (t) return { dia: new Date(parseInt(t[1], 36)).toLocaleDateString("sv-SE", { timeZone: "America/Santiago" }), exacta: true };
   return { dia: s.historial.map((h) => h.f).sort()[0] ?? "", exacta: false };
 }
-export const ORIGEN: Record<Origen, string> = { archivo: "Archivo inicial", planilla: "Planilla inicial de Drive", manual: "Agregado en el portal", correo: "Correo de Consuelo", cote: "Propuesto por Cote" };
+export const ORIGEN: Record<Origen, string> = { archivo: "Archivo inicial", planilla: "Planilla inicial de Drive", manual: "Agregado en el portal", correo: "Correo de Consuelo", cote: "Propuesto por el equipo" };
+// Nombre corto de quien hizo algo, desde su correo
+const QUIEN: Record<string, string> = { ccontador: "Consuelo", ihincapie: "Ingri", jkarmy: "Cote", jguajardo: "Jaime", cruizclavijo: "Colomba" };
+export const quien = (by?: string) => { const u = (by ?? "").split("@")[0]; return QUIEN[u] ?? u; };
+// «cote» = propuesta del equipo: desde el portal lleva su correo; desde el correo de Consuelo siempre es de Cote
+export const proponente = (p: Pick<Propuesta, "origen" | "por">) => (p.origen === "correo" ? "" : p.por.includes("@") ? quien(p.por) : "Cote");
 
 // ---------- embudo ----------
 export type Tramo = { etapa: string; negocios: number; atrasados: number; montos: Record<string, number>; sinMonto: number };
