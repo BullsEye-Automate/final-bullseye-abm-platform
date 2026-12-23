@@ -12,8 +12,9 @@ export const MONEDAS = ["UF", "USD", "CLP"];
 export type Datos = {
   empresa: string; contacto: string; email: string; etapa: string; accion: string; contexto: string;
   fecha: string; hora: string; monto: number | null; variable: number | null; moneda: string; sugerida: boolean;
+  cierreEst: string; prob: number | null; // cierre estimado y probabilidad propios; vacíos = los de la etapa
 };
-export type Hito = { f: string; n: string; by?: string; prop?: string };
+export type Hito = { f: string; n: string; by?: string; prop?: string; c?: true }; // c = comentario
 export type Origen = "archivo" | "manual" | "correo" | "cote";
 export type Seguimiento = Datos & {
   id: string; v: number; estado: "activo" | "cerrado"; cierre: string; cerradoEl: string;
@@ -37,18 +38,21 @@ export function habil(dia: string): string {
 }
 
 export function validar(x: Record<string, unknown>): { datos: Datos; error: string | null } {
-  const monto = numero(x.monto), variable = numero(x.variable);
+  const monto = numero(x.monto), variable = numero(x.variable), prob = numero(x.prob);
   const datos: Datos = {
     empresa: texto(x.empresa, 160), contacto: texto(x.contacto, 160), email: texto(x.email, 200).toLowerCase(),
     etapa: texto(x.etapa, 60), accion: texto(x.accion, 400), contexto: texto(x.contexto, 3000),
     fecha: texto(x.fecha, 10), hora: texto(x.hora, 5), monto, variable,
     moneda: MONEDAS.includes(x.moneda as string) ? (x.moneda as string) : "UF", sugerida: x.sugerida === true,
+    cierreEst: texto(x.cierreEst, 10), prob,
   };
   const error = !datos.empresa || !datos.accion ? "Completa la empresa y qué hacer."
     : !ETAPAS.includes(datos.etapa) ? "Elige una etapa."
     : !esFecha(datos.fecha) ? "Elige una fecha."
     : datos.hora && !HORA.test(datos.hora) ? "La hora no es válida."
-    : Number.isNaN(monto) || Number.isNaN(variable) ? "El monto no es válido." : null;
+    : Number.isNaN(monto) || Number.isNaN(variable) ? "El monto no es válido."
+    : datos.cierreEst && !esFecha(datos.cierreEst) ? "La fecha de cierre no es válida."
+    : prob !== null && !(prob <= 100) ? "La probabilidad va de 0 a 100." : null;
   return { datos, error };
 }
 
@@ -106,6 +110,78 @@ export function embudo(segs: Seguimiento[], hoy: string): Tramo[] {
   return [...EMBUDO, "Reactivar"].map((e) => tramos.get(e)!);
 }
 
+// ---------- cierres y proyección ----------
+// Punto de partida mientras no haya historia de cierres; se cambian en la pantalla
+export const PROB: Record<string, number> = { "Reunión nueva": 10, "En seguimiento": 30, "Partiría en marzo": 50, "Cerrar en enero": 70, Reactivar: 10 };
+export const limpiarProb = (x: unknown): Record<string, number> => {
+  const o = (x ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(PROB).map(([e, d]) => { const n = numero(o[e]); return [e, n !== null && n <= 100 ? n : d]; }));
+};
+// Estas dos etapas ya dicen el mes; sirven de fecha mientras el negocio no tenga la suya
+const CIERRE_ETAPA: Record<string, string> = { "Partiría en marzo": "2027-03-31", "Cerrar en enero": "2027-01-31" };
+
+export type Cambio = { dia: string; uf: number; dolar: number }; // pesos por UF y por dólar
+export type Divisa = "USD" | "CLP";
+export function convertir(monto: number, de: string, a: Divisa, c: Cambio | null): number | null {
+  if (de === a) return monto;
+  if (!c) return null;
+  const clp = de === "UF" ? monto * c.uf : de === "USD" ? monto * c.dolar : monto;
+  return a === "CLP" ? clp : clp / c.dolar;
+}
+
+export type Negocio = {
+  id: string; empresa: string; etapa: string; ganado: boolean; cierre: string; porEtapa: boolean; prob: number;
+  monto: number | null; moneda: string; valor: number | null; proyectado: number | null;
+};
+// Un negocio = una empresa, en su etapa más avanzada. Lo ganado va en el mes en
+// que se cerró; si la empresa ya se ganó, sus otros seguimientos solo cuentan
+// como negocio nuevo cuando tienen su propia fecha de cierre.
+export function negocios(segs: Seguimiento[], o: { divisa: Divisa; cambio: Cambio | null; prob: Record<string, number> }): Negocio[] {
+  const orden = ["Reactivar", ...EMBUDO] as string[], ganados = new Map<string, Seguimiento[]>(), activos = new Map<string, Seguimiento[]>();
+  const sumar = (m: Map<string, Seguimiento[]>, k: string, s: Seguimiento) => m.set(k, [...(m.get(k) ?? []), s]);
+  const ya = new Set(segs.filter((s) => s.estado === "cerrado" && s.cierre === "Ganado").map((s) => clave(s.empresa)));
+  for (const s of segs) {
+    const k = clave(s.empresa);
+    if (s.estado === "cerrado") { if (s.cierre === "Ganado") sumar(ganados, `${k}|${s.cerradoEl.slice(0, 7)}`, s); }
+    else if (orden.includes(s.etapa) && (!ya.has(k) || s.cierreEst)) sumar(activos, k, s);
+  }
+  const armar = (lista: Seguimiento[], ganado: boolean): Negocio => {
+    const l = [...lista].sort((a, b) => orden.indexOf(b.etapa) - orden.indexOf(a.etapa)), s = l[0], m = l.find((x) => x.monto) ?? s;
+    const propia = l.find((x) => x.cierreEst)?.cierreEst ?? "", prob = ganado ? 100 : l.find((x) => x.prob != null)?.prob ?? o.prob[s.etapa] ?? 0;
+    const valor = m.monto ? convertir(m.monto, m.moneda, o.divisa, o.cambio) : null;
+    return {
+      id: s.id, empresa: s.empresa, etapa: s.etapa, ganado, cierre: ganado ? s.cerradoEl : propia || CIERRE_ETAPA[s.etapa] || "", porEtapa: !ganado && !propia && !!CIERRE_ETAPA[s.etapa],
+      prob, monto: m.monto || null, moneda: m.moneda, valor, proyectado: valor === null ? null : (valor * prob) / 100,
+    };
+  };
+  return [...[...ganados.values()].map((l) => armar(l, true)), ...[...activos.values()].map((l) => armar(l, false))].sort((a, b) => (a.cierre || "9").localeCompare(b.cierre || "9") || a.empresa.localeCompare(b.empresa));
+}
+export const enRango = (n: Negocio, desde: string, hasta: string) => (!desde && !hasta) || (!!n.cierre && (!desde || n.cierre >= desde) && (!hasta || n.cierre <= hasta));
+
+export type Mes = { mes: string; porCerrar: number; ganados: number; ofertado: number; proyectado: number; ganado: number; sinMonto: number };
+export function porMes(lista: Negocio[]): Mes[] {
+  const con = lista.filter((n) => n.cierre), meses = con.map((n) => n.cierre.slice(0, 7)).sort(), out: Mes[] = [];
+  if (!meses.length) return out;
+  for (let [a, m] = meses[0].split("-").map(Number), k = meses[0]; k <= meses[meses.length - 1]; m === 12 ? (a++, (m = 1)) : m++, k = `${a}-${String(m).padStart(2, "0")}`) {
+    const l = con.filter((n) => n.cierre.startsWith(k)), ab = l.filter((n) => !n.ganado), ga = l.filter((n) => n.ganado), suma = (x: Negocio[], c: "valor" | "proyectado") => x.reduce((t, n) => t + (n[c] ?? 0), 0);
+    out.push({ mes: k, porCerrar: ab.length, ganados: ga.length, ofertado: suma(ab, "valor"), proyectado: suma(ab, "proyectado"), ganado: suma(ga, "valor"), sinMonto: l.filter((n) => n.valor === null).length });
+  }
+  return out;
+}
+
+// ---------- respaldo en Google Sheets ----------
+export const TABS = ["Portal - Negocios", "Portal - Historial"] as const;
+export const idPlanilla = (link: string) => link.trim().match(/^https:\/\/docs\.google\.com\/spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,})/)?.[1] ?? null;
+export function tablas(segs: Seguimiento[]): (string | number)[][][] {
+  const l = [...segs].sort((a, b) => a.empresa.localeCompare(b.empresa) || a.id.localeCompare(b.id));
+  return [
+    [["ID", "Empresa", "Contacto", "Correo", "Etapa", "Estado", "Resultado", "Cerrado el", "Próximo paso", "Próximo seguimiento", "Hora", "Contexto", "Oferta al mes", "Por reunión", "Moneda", "Cierre estimado", "Probabilidad %", "Novedad", "Origen", "Enlace", "Último cambio", "Cambió"],
+      ...l.map((s) => [s.id, s.empresa, s.contacto, s.email, s.etapa, s.estado === "activo" ? "Activo" : "Cerrado", s.cierre, s.cerradoEl, s.accion, s.fecha, s.hora, s.contexto, s.monto ?? "", s.variable ?? "", s.moneda, s.cierreEst ?? "", s.prob ?? "", s.novedad, s.origen, s.enlace, s.at, s.by])],
+    [["ID", "Empresa", "Fecha", "Tipo", "Detalle", "Quién"],
+      ...l.flatMap((s) => s.historial.map((h) => [s.id, s.empresa, h.f, h.c ? "Comentario" : "Cambio", h.n, h.by ?? ""]))],
+  ];
+}
+
 // ---------- correos ----------
 export type Correo = { id: string; de: string; deNombre: string; para: string[]; asunto: string; fecha: number; lista: boolean; cuerpo: string };
 export const interno = (e: string) => /@(?:[a-z0-9-]+\.)*bullseye-abm\.com$/i.test(e);
@@ -155,6 +231,7 @@ export function armarPropuesta(ia: Record<string, unknown>, ctx: { segs: Seguimi
     fecha: conFecha ? ia.fecha : habil(addDays(ctx.hoy, 3)),
     hora: conFecha && HORA.test(String(ia.hora ?? "")) ? ia.hora : "",
     monto: seg?.monto ?? null, variable: seg?.variable ?? null, moneda: seg?.moneda ?? "UF",
+    cierreEst: seg?.cierreEst ?? "", prob: seg?.prob ?? null,
     sugerida: !(conFecha && ia.fecha_explicita === true),
   });
   return error ? null : { segId: seg?.id ?? null, datos, resumen: texto(ia.resumen, 500) };

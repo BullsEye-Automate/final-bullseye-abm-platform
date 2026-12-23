@@ -19,12 +19,20 @@ function tabla() {
 }
 let hilos: { hilo: string; ultimo: string }[] = [], ia: () => string = () => "{}", llamadas = 0;
 vi.mock("@/lib/supabase", () => ({ supabaseAdmin: () => ({ from: tabla }) }));
+vi.mock("@/lib/gestionComercial/cambio", () => ({ valorCambio: async () => null }));
+const hoja: { props: any[]; pedidos: any[]; falla: string } = { props: [], pedidos: [], falla: "" };
+vi.mock("@/lib/contratos/sheet", () => ({ sheetsClient: () => ({ spreadsheets: {
+  get: async () => { if (hoja.falla) throw new Error(hoja.falla); return { data: { sheets: hoja.props.map((properties) => ({ properties })) } }; },
+  batchUpdate: async ({ requestBody: { requests } }: any) => requests.forEach((r: any) => { hoja.pedidos.push(r); if (r.addSheet) hoja.props.push({ sheetId: hoja.props.length, title: r.addSheet.properties.title, gridProperties: { rowCount: 1000, columnCount: 26 } }); }),
+  values: { batchUpdate: async (x: any) => hoja.pedidos.push({ escribir: x.requestBody }), batchClear: async (x: any) => hoja.pedidos.push({ limpiar: x.requestBody.ranges }) },
+} }) }));
 vi.mock("@/lib/claude", () => ({ HAIKU_MODEL: "h", callClaude: async () => (llamadas++, { content: [{ type: "text", text: ia() }] }) }));
 vi.mock("@/lib/gestionComercial/gmail", () => ({
   acceso: async () => "t", hilosDesde: async () => hilos,
   leerHilo: async (_t: string, id: string) => [{ id: "m", de: id === "cote" ? "jkarmy@bullseye-abm.com" : "ana@uno.cl", deNombre: "Ana", para: ["ccontador@bullseye-abm.com"], asunto: "Propuesta", fecha: 1, lista: false, cuerpo: "Avancemos" }],
 }));
 const s = await import("@/lib/gestionComercial/server"), st = await import("@/lib/gestionComercial/store"), { leerCorreo } = await import("@/lib/gestionComercial/sync");
+const r = await import("@/lib/gestionComercial/respaldo");
 const YO = "ccontador@bullseye-abm.com";
 const datos = { empresa: "Uno", contacto: "Ana", email: "ana@uno.cl", etapa: "En seguimiento", accion: "Llamar", contexto: "", fecha: "2030-01-07", hora: "" };
 const respuesta = (id: string | null) => JSON.stringify({ relevante: true, seguimiento_id: id, empresa: "Uno", contacto: "Ana", etapa: "Cerrar en enero", accion: "Enviar contrato", contexto: "Aceptó", fecha: "2030-01-08", fecha_explicita: true, resumen: "Aceptó la propuesta" });
@@ -32,7 +40,7 @@ beforeEach(() => { t.clear(); hilos = []; llamadas = 0; });
 
 describe("cartera", () => {
   it("dos personas no se pisan y el cambio se puede deshacer", async () => {
-    const { id } = await s.guardar(null, 0, datos, YO);
+    const { id } = await s.guardar(null, 0, datos, "", YO);
     await s.listo(id, 1, "Respondió", { accion: "Enviar contrato", fecha: "2030-01-10" }, YO);
     await expect(s.mover(id, 1, { fecha: "2030-01-11" }, YO)).rejects.toThrow(/Otra persona/);
     let [x] = (await s.panel()).segs;
@@ -46,6 +54,40 @@ describe("cartera", () => {
     expect(await s.importar(f, YO)).toEqual({ cargados: 0, yaEstaban: 1, invalidos: 1 });
   });
 });
+it("comentarios: quedan con autor, se suman al editar y no cambian el negocio", async () => {
+  const { id } = await s.guardar(null, 0, datos, "Primer comentario", YO);
+  await s.comentar(id, 1, " Pidió descuento ", YO);
+  await s.guardar(id, 2, { ...datos, cierreEst: "2030-02-01", prob: 60 }, "Va bien", YO);
+  const [x] = (await s.panel()).segs;
+  expect(x.historial.map((h) => [h.n, !!h.c, h.by])).toEqual([["Primer comentario", true, YO], ["Pidió descuento", true, YO], ["Cierre estimado: sin fecha → 2030-02-01. Probabilidad: la de la etapa → 60%", false, YO], ["Va bien", true, YO]]);
+  expect(x).toMatchObject({ accion: "Llamar", prob: 60 });
+  await expect(s.comentar(id, 3, " ", YO)).rejects.toThrow();
+});
+it("lo guardado antes de este cambio se lee completo", async () => {
+  t.set(st.SEG + "x", { cache_key: st.SEG + "x", response: { ...datos, id: "x", v: 1, estado: "activo", historial: [] } });
+  expect((await s.panel()).segs[0]).toMatchObject({ cierreEst: "", prob: null });
+});
+describe("respaldo en Drive", () => {
+  const LINK = `https://docs.google.com/spreadsheets/d/${"a".repeat(44)}/edit#gid=0`;
+  beforeEach(() => { hoja.props = [{ sheetId: 0, title: "Info inicial", gridProperties: { rowCount: 1000, columnCount: 26 } }]; hoja.pedidos = []; hoja.falla = ""; });
+  it("copia negocios y comentarios solo en sus pestañas; vacía no borra lo respaldado", async () => {
+    expect(await r.respaldar()).toBeNull();
+    expect(await r.conectarRespaldo("https://drive.google.com/drive/folders/abc", YO)).toHaveProperty("error");
+    expect(await r.conectarRespaldo(LINK, YO)).toEqual({ negocios: 0 }); expect(hoja.pedidos.some((p) => p.escribir || p.limpiar)).toBe(false);
+    await s.guardar(null, 0, { ...datos, empresa: "=1+1" }, "Va bien", YO); await r.respaldar();
+    const e = hoja.pedidos.find((p) => p.escribir).escribir; expect(e.valueInputOption).toBe("RAW");
+    expect(e.data.map((d: any) => d.range)).toEqual(["'Portal - Negocios'!A1", "'Portal - Historial'!A1"]);
+    expect(e.data[0].values[1][1]).toBe("=1+1"); expect(e.data[1].values[1].slice(3)).toEqual(["Comentario", "Va bien", YO]);
+    expect(hoja.pedidos.at(-1).limpiar).toEqual(["'Portal - Negocios'!A3:Z", "'Portal - Historial'!A3:Z"]);
+  });
+  it("agranda la pestaña si no caben las filas, y si falla lo deja dicho sin perder la conexión", async () => {
+    await r.conectarRespaldo(LINK, YO); hoja.props.forEach((p) => { if (p.sheetId) p.gridProperties = { rowCount: 1, columnCount: 5 }; });
+    await s.guardar(null, 0, datos, "", YO); await r.respaldar();
+    expect(hoja.pedidos.filter((p) => p.updateSheetProperties).map((p) => p.updateSheetProperties.properties.sheetId)).toEqual([1, 2]);
+    hoja.falla = "The caller does not have permission"; const x = await r.respaldar();
+    expect(x!.error).toContain("Editor"); expect(x!.ok).toBeTruthy(); hoja.falla = ""; expect((await r.respaldar())!.error).toBeNull();
+  });
+});
 describe("por revisar", () => {
   it("lo de Cote no entra hasta aprobarlo, y se aprueba una sola vez", async () => {
     await s.proponer(null, datos, "Ojo con este", "jkarmy@bullseye-abm.com");
@@ -55,7 +97,7 @@ describe("por revisar", () => {
     p = await s.panel(); expect(p.segs).toHaveLength(1); expect(p.segs[0].origen).toBe("cote"); expect(p.propuestas).toHaveLength(0);
   });
   it("el correo propone sobre el seguimiento existente, no lo cambia solo ni relee lo mismo", async () => {
-    const { id } = await s.guardar(null, 0, datos, YO);
+    const { id } = await s.guardar(null, 0, datos, "", YO);
     await st.guardarConexion({ email: YO, refresh: "secreto", at: "" });
     expect(JSON.stringify([...t.values()])).not.toContain("secreto"); expect((await st.leerConexion())!.refresh).toBe("secreto");
     hilos = [{ hilo: "h1", ultimo: "1" }]; ia = () => respuesta(id);

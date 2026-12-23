@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { currentUserEmail } from "@/lib/academiaSdr/server/client";
 import { esDuena, puedeModerar, puedeVer } from "@/lib/gestionComercial/access";
 import * as s from "@/lib/gestionComercial/server";
-import { leerConexion, leerLectura, quitarConexion } from "@/lib/gestionComercial/store";
+import { conectarRespaldo, cuentaServicio, respaldar } from "@/lib/gestionComercial/respaldo";
+import { leerConexion, leerLectura, leerRespaldo, quitarConexion } from "@/lib/gestionComercial/store";
 import { leerCorreo } from "@/lib/gestionComercial/sync";
 
 export const runtime = "nodejs";
@@ -21,11 +22,12 @@ export async function GET(req: NextRequest) {
     const email = await currentUserEmail();
     if (req.nextUrl.searchParams.get("check") === "1") return NextResponse.json({ allowed: puedeVer(email) });
     if (!puedeVer(email)) return fail("No tienes acceso a Gestión Comercial.", 403);
-    const [p, conexion, l] = await Promise.all([s.panel(), leerConexion(), leerLectura()]);
+    const [p, conexion, l, r] = await Promise.all([s.panel(), leerConexion(), leerLectura(), leerRespaldo()]);
     // Lo leído del correo de Consuelo lo ven solo quienes moderan; Cote ve lo que propuso
     if (!puedeModerar(email)) p.propuestas = p.propuestas.filter((x) => x.por === email);
     return NextResponse.json({
       ...p, puede: { moderar: puedeModerar(email), conectar: esDuena(email) },
+      respaldo: puedeModerar(email) ? { id: r?.id ?? null, ok: r?.ok ?? null, error: r?.error ?? null, cuenta: cuentaServicio() } : null,
       correo: { conectado: !!conexion, desde: conexion?.at ?? null, ultima: l?.ultima ?? null, error: l?.error ?? null, faltan: l?.faltan ?? 0 },
     });
   } catch (err) {
@@ -47,7 +49,9 @@ export async function POST(req: NextRequest) {
     }
     if (!puedeModerar(email)) return fail("Puedes proponer seguimientos; Consuelo o Ingri los aprueban.", 403);
     switch (b.action) {
-      case "guardar": return NextResponse.json({ ok: true, ...(await s.guardar(id || null, v, datos, email)) });
+      case "guardar": { const r = await s.guardar(id || null, v, datos, nota, email); await respaldar(); return NextResponse.json({ ok: true, ...r }); }
+      case "comentar": await s.comentar(id, v, nota, email); break;
+      case "probabilidades": await s.probabilidades(b.prob); break;
       case "listo": await s.listo(id, v, nota, datos, email); break;
       case "mover": await s.mover(id, v, datos, email); break;
       case "cerrar": await s.cerrar(id, v, String(b.cierre ?? ""), nota, email); break;
@@ -55,10 +59,13 @@ export async function POST(req: NextRequest) {
       case "deshacer": await s.deshacer(id, v, email); break;
       case "aprobar": await s.aprobar(id, datos, email); break;
       case "descartar": await s.descartar(id, email); break;
-      case "importar": return NextResponse.json({ ok: true, ...(await s.importar(String(b.contenido ?? ""), email)) });
+      case "importar": { const r = await s.importar(String(b.contenido ?? ""), email); await respaldar(); return NextResponse.json({ ok: true, ...r }); }
+      case "respaldo": { const r = await conectarRespaldo(String(b.link ?? ""), email); return "error" in r ? fail(r.error, 409) : NextResponse.json({ ok: true, ...r }); }
+      case "respaldar": { const r = await respaldar(); return r && !r.error ? NextResponse.json({ ok: true }) : fail(r?.error ?? "No se pudo respaldar.", 409); }
       case "leer": { const r = await leerCorreo(); return r.ok ? NextResponse.json(r) : fail(r.motivo ?? "No se pudo leer el correo", 409); }
       default: return fail("Acción no válida", 400);
     }
+    await respaldar();
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof s.Aviso) return fail(err.message, err.status);

@@ -4,21 +4,23 @@
 // negocios de Consuelo. Embudo, seguimientos por fecha, vista general y lo que
 // llega de su correo o de Cote, que se modera antes de entrar a la cartera.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { IconLoader2, IconMail, IconPlus, IconRefresh, IconUpload } from "@tabler/icons-react";
+import { IconCloudUpload, IconLoader2, IconMail, IconPlus, IconRefresh, IconUpload } from "@tabler/icons-react";
 import { addDays, dayLong, dayMonthShort, DN, dow, isBusinessDay } from "@/lib/celulasSdr/calendar";
-import { CIERRES, embudo, ETAPAS, habil, MONEDAS, type Datos, type Propuesta, type Seguimiento } from "@/lib/gestionComercial/rules";
+import Proyeccion from "./Proyeccion";
+import { CIERRES, embudo, ETAPAS, habil, MONEDAS, type Cambio, type Datos, type Hito, type Propuesta, type Seguimiento } from "@/lib/gestionComercial/rules";
 
 const API = "/api/gestion-comercial";
 type Panel = {
-  hoy: string; segs: Seguimiento[]; propuestas: Propuesta[]; puede: { moderar: boolean; conectar: boolean };
+  hoy: string; prob: Record<string, number>; cambio: Cambio | null; segs: Seguimiento[]; propuestas: Propuesta[]; puede: { moderar: boolean; conectar: boolean };
+  respaldo: { id: string | null; ok: string | null; error: string | null; cuenta: string } | null;
   correo: { conectado: boolean; desde: string | null; ultima: string | null; error: string | null; faltan: number };
 };
-type Vista = "embudo" | "fecha" | "general" | "revisar";
-type Modo = "editar" | "listo" | "mover" | "aprobar" | "proponer";
+type Vista = "embudo" | "proyeccion" | "fecha" | "general" | "revisar";
+type Modo = "editar" | "comentar" | "listo" | "mover" | "aprobar" | "proponer";
 type Dialogo = { modo: Modo; seg: Seguimiento | null; prop: Propuesta | null };
-type Form = Omit<Datos, "monto" | "variable"> & { monto: string; variable: string; nota: string };
+type Form = Omit<Datos, "monto" | "variable" | "prob"> & { monto: string; variable: string; prob: string; nota: string };
 
-const VISTAS: [Vista, string][] = [["embudo", "Embudo"], ["fecha", "Por fecha"], ["general", "Vista general"], ["revisar", "Por revisar"]];
+const VISTAS: [Vista, string][] = [["embudo", "Embudo"], ["proyeccion", "Proyección"], ["fecha", "Por fecha"], ["general", "Vista general"], ["revisar", "Por revisar"]];
 const GMAIL: Record<string, string> = {
   ok: "Tu Gmail quedó conectado. La primera lectura revisa los últimos 30 días.",
   sesion: "Solo Consuelo puede conectar su Gmail, entrando al portal con su propia sesión.",
@@ -34,7 +36,13 @@ const momento = (iso: string) => new Date(iso).toLocaleString("es-CL", { timeZon
 const orden = (a: Seguimiento, b: Seguimiento) => (a.fecha + (a.hora || "99")).localeCompare(b.fecha + (b.hora || "99"));
 const minus = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const aNumero = (s: string) => (s.trim() ? Number(s.trim().replace(",", ".")) : null);
-const aForm = (d: Datos): Form => ({ empresa: d.empresa, contacto: d.contacto, email: d.email, etapa: d.etapa, accion: d.accion, contexto: d.contexto, fecha: d.fecha, hora: d.hora, moneda: d.moneda, sugerida: d.sugerida, monto: d.monto?.toString() ?? "", variable: d.variable?.toString() ?? "", nota: "" });
+const aForm = (d: Datos): Form => ({ empresa: d.empresa, contacto: d.contacto, email: d.email, etapa: d.etapa, accion: d.accion, contexto: d.contexto, fecha: d.fecha, hora: d.hora, moneda: d.moneda, sugerida: d.sugerida, monto: d.monto?.toString() ?? "", variable: d.variable?.toString() ?? "", cierreEst: d.cierreEst ?? "", prob: d.prob?.toString() ?? "", nota: "" });
+const QUIEN: Record<string, string> = { ccontador: "Consuelo", ihincapie: "Ingri", jkarmy: "Cote" };
+const quien = (by?: string) => { const u = (by ?? "").split("@")[0]; return QUIEN[u] ?? u; };
+const Comentarios = ({ de }: { de: Hito[] }) => {
+  const l = de.filter((h) => h.c).reverse();
+  return l.length ? <ul className="space-y-1.5">{l.map((h, i) => <li key={i} className="text-sm rounded-lg bg-canvas px-3 py-2 whitespace-pre-line break-words"><span className="text-xs text-ink-muted">{quien(h.by)}, {dayMonthShort(h.f)}</span><br />{h.n}</li>)}</ul> : null;
+};
 function calendario(s: Seguimiento) {
   const f = s.fecha.replace(/-/g, ""), [h, m] = (s.hora || "09:30").split(":").map(Number), fin = Math.min(h * 60 + m + 15, 1439);
   const z = (t: number) => `${f}T${String(Math.floor(t / 60)).padStart(2, "0")}${String(t % 60).padStart(2, "0")}00`;
@@ -54,6 +62,7 @@ export default function GestionComercialPage() {
   const [dlg, setDlg] = useState<Dialogo | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [falla, setFalla] = useState("");
+  const [link, setLink] = useState<string | null>(null);
   const ref = useRef<HTMLDialogElement>(null), archivo = useRef<HTMLInputElement>(null);
 
   const cargar = useCallback(async () => {
@@ -88,20 +97,22 @@ export default function GestionComercialPage() {
 
   function abrir(modo: Modo, seg: Seguimiento | null, prop: Propuesta | null = null) {
     const hoy = data!.hoy;
-    const base: Datos = prop?.datos ?? seg ?? { empresa: "", contacto: "", email: "", etapa: "En seguimiento", accion: "", contexto: "", fecha: habil(addDays(hoy, 1)), hora: "", monto: null, variable: null, moneda: "UF", sugerida: false };
+    const base: Datos = prop?.datos ?? seg ?? { empresa: "", contacto: "", email: "", etapa: "En seguimiento", accion: "", contexto: "", fecha: habil(addDays(hoy, 1)), hora: "", monto: null, variable: null, moneda: "UF", sugerida: false, cierreEst: "", prob: null };
     setForm({ ...aForm(base), ...(modo === "listo" ? { fecha: habil(addDays(hoy, 7)), hora: "" } : {}) });
     setFalla(""); setDlg({ modo, seg, prop });
   }
   function enviar() {
     if (!dlg || !form) return;
-    const { nota, ...f } = form, { seg, prop, modo } = dlg, datos = { ...f, monto: aNumero(f.monto), variable: aNumero(f.variable) };
+    const { nota, ...f } = form, { seg, prop, modo } = dlg, datos = { ...f, monto: aNumero(f.monto), variable: aNumero(f.variable), prob: aNumero(f.prob) };
     if (Number.isNaN(datos.monto) || Number.isNaN(datos.variable)) { setFalla("El monto debe ser un número, sin puntos de miles."); return; }
     const cuando = f.fecha ? dayMonthShort(f.fecha) : "", llave = { id: seg?.id, v: seg?.v };
-    if (modo === "listo") void hacer({ action: "listo", ...llave, nota, datos }, `Listo. Próximo: ${cuando}.`, seg!.id);
+    if (Number.isNaN(datos.prob)) { setFalla("La probabilidad debe ser un número de 0 a 100."); return; }
+    if (modo === "comentar") void hacer({ action: "comentar", ...llave, nota }, "Comentario guardado.", seg!.id);
+    else if (modo === "listo") void hacer({ action: "listo", ...llave, nota, datos }, `Listo. Próximo: ${cuando}.`, seg!.id);
     else if (modo === "mover") void hacer({ action: "mover", ...llave, datos }, `Movido al ${cuando}.`, seg!.id);
     else if (modo === "aprobar") void hacer({ action: "aprobar", id: prop!.id, datos }, `${f.empresa}: quedó en la cartera.`);
     else if (modo === "proponer") void hacer({ action: "proponer", id: seg?.id, nota, datos }, "Propuesta enviada. Consuelo o Ingri la revisan.");
-    else void hacer({ action: "guardar", ...llave, datos }, "Guardado.");
+    else void hacer({ action: "guardar", ...llave, nota, datos }, "Guardado.");
   }
 
   const tramos = useMemo(() => (data ? embudo(data.segs, data.hoy) : []), [data]);
@@ -135,15 +146,16 @@ export default function GestionComercialPage() {
             {activo && !s.agendado && <a className="text-brand underline" href={calendario(s)} target="_blank" rel="noopener noreferrer">Poner en mi calendario</a>}
             {activo && s.sugerida && <span className="text-warning-fg">Fecha sugerida</span>}
           </div>
-          {s.historial.length > 0 && (
-            <details className="text-xs text-ink-muted"><summary className="cursor-pointer py-1">Historial ({s.historial.length})</summary>
-              <ul className="space-y-1">{[...s.historial].reverse().map((h, i) => <li key={i}>{dayMonthShort(h.f)}: {h.n}</li>)}</ul>
+          <Comentarios de={s.historial} />
+          {s.historial.some((h) => !h.c) && (
+            <details className="text-xs text-ink-muted"><summary className="cursor-pointer py-1">Historial ({s.historial.filter((h) => !h.c).length})</summary>
+              <ul className="space-y-1">{s.historial.filter((h) => !h.c).reverse().map((h, i) => <li key={i}>{dayMonthShort(h.f)}: {h.n}</li>)}</ul>
             </details>
           )}
         </div>
         <div className="flex md:flex-col gap-2">
           {!mod ? activo && <button className="btn-secondary text-xs" onClick={() => abrir("proponer", s)}>Proponer cambio</button>
-            : activo ? <><button className="btn-primary text-xs" disabled={busy} onClick={() => abrir("listo", s)}>Listo</button><button className="btn-secondary text-xs" disabled={busy} onClick={() => abrir("mover", s)}>Mover</button><button className="btn-secondary text-xs" disabled={busy} onClick={() => abrir("editar", s)}>Editar</button></>
+            : activo ? <><button className="btn-primary text-xs" disabled={busy} onClick={() => abrir("listo", s)}>Listo</button><button className="btn-secondary text-xs" disabled={busy} onClick={() => abrir("mover", s)}>Mover</button><button className="btn-secondary text-xs" disabled={busy} onClick={() => abrir("editar", s)}>Editar</button><button className="btn-secondary text-xs" disabled={busy} onClick={() => abrir("comentar", s)}>Comentar</button></>
             : <button className="btn-secondary text-xs" disabled={busy} onClick={() => void hacer({ action: "reabrir", id: s.id, v: s.v }, "Reabierto.", s.id)}>Reabrir</button>}
         </div>
       </article>
@@ -198,7 +210,7 @@ export default function GestionComercialPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           {mod && <><input ref={archivo} type="file" accept=".html,.json" className="hidden" onChange={(e) => void subir(e.target.files?.[0])} /><button className="btn-secondary" disabled={busy} onClick={() => archivo.current?.click()}><IconUpload size={16} /> Cargar archivo</button></>}
-          <button className="btn-primary" disabled={busy} onClick={() => abrir(mod ? "editar" : "proponer", null)}><IconPlus size={16} /> {mod ? "Agregar seguimiento" : "Proponer seguimiento"}</button>
+          <button className="btn-primary" disabled={busy} onClick={() => abrir(mod ? "editar" : "proponer", null)}><IconPlus size={16} /> {mod ? "Agregar negocio" : "Proponer negocio"}</button>
         </div>
       </header>
 
@@ -212,6 +224,26 @@ export default function GestionComercialPage() {
           {puede.conectar && (!correo.conectado || correo.error) && <a className="btn-primary text-xs" href="/api/gestion-comercial/gmail">{correo.conectado ? "Volver a conectar" : "Conectar mi Gmail"}</a>}
           {correo.conectado && <button className="btn-secondary text-xs" disabled={busy} onClick={() => void hacer({ action: "leer" }, (j) => `Se revisaron ${j.revisados} conversaciones: ${j.propuestos} por revisar.`)}><IconRefresh size={14} className={busy ? "animate-spin" : ""} /> Leer ahora</button>}
           {puede.conectar && correo.conectado && <button className="text-xs underline text-ink-muted" disabled={busy} onClick={() => { if (confirm("¿Desconectar tu Gmail? La cartera se mantiene, pero no llegarán más propuestas de tu correo.")) void hacer({ action: "desconectar" }, "Gmail desconectado."); }}>Desconectar</button>}
+        </div>
+      )}
+
+      {mod && data.respaldo && (
+        <div className="card mt-2 py-3 text-sm">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <IconCloudUpload size={18} className="shrink-0" />
+            <p className="flex-1 min-w-[200px]">
+              {!data.respaldo.id ? "Falta indicar la planilla de Drive donde se respalda la cartera." : <>Respaldo en Drive: cada cambio se copia a la planilla. {data.respaldo.ok && `Última copia: ${momento(data.respaldo.ok)}.`}{data.respaldo.error && <span className="text-danger-fg"> {data.respaldo.error}</span>}</>}
+            </p>
+            {data.respaldo.id && <a className="text-xs underline text-brand" href={`https://docs.google.com/spreadsheets/d/${data.respaldo.id}/edit`} target="_blank" rel="noopener noreferrer">Abrir planilla</a>}
+            {data.respaldo.error && <button className="btn-secondary text-xs" disabled={busy} onClick={() => void hacer({ action: "respaldar" }, "Respaldo al día.")}>Reintentar</button>}
+            <button className={data.respaldo.id ? "text-xs underline text-ink-muted" : "btn-primary text-xs"} onClick={() => setLink(link === null ? "" : null)}>{link !== null ? "Cancelar" : data.respaldo.id ? "Cambiar planilla" : "Conectar planilla"}</button>
+          </div>
+          {link !== null && (
+            <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void hacer({ action: "respaldo", link }, (j) => `Planilla conectada: ${j.negocios} negocios respaldados.`).then((ok) => { if (ok) setLink(null); }); }}>
+              <p className="text-xs text-ink-muted">1. Comparte la planilla como Editor con <b className="break-all select-all">{data.respaldo.cuenta || "la cuenta de servicio del portal"}</b>. 2. Pega aquí su link. El portal escribe solo en dos pestañas, «Portal - Negocios» y «Portal - Historial»; las demás no se tocan.</p>
+              <div className="flex flex-wrap gap-2"><input className="input flex-1 min-w-[200px]" type="url" required value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" aria-label="Link de la planilla" /><button className="btn-primary text-xs" disabled={busy}>Conectar</button></div>
+            </form>
+          )}
         </div>
       )}
 
@@ -235,6 +267,8 @@ export default function GestionComercialPage() {
           {!activos.length && nada}
         </>
       )}
+
+      {vista === "proyeccion" && <Proyeccion segs={segs} hoy={hoy} cambio={data.cambio} prob={data.prob} mod={mod} busy={busy} abrir={(id) => { const s = segs.find((x) => x.id === id); if (s) abrir(mod ? "editar" : "proponer", s); }} guardarProb={(prob) => void hacer({ action: "probabilidades", prob }, "Probabilidades guardadas.")} />}
 
       {vista === "fecha" && (
         <>
@@ -274,7 +308,7 @@ export default function GestionComercialPage() {
       <dialog ref={ref} onClose={() => setDlg(null)} aria-labelledby="gc-titulo" className="rounded-card p-5 w-[min(600px,calc(100vw-24px))] max-h-[92vh] overflow-auto backdrop:bg-black/40">
         {dlg && form && (
           <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); enviar(); }}>
-            <h2 id="gc-titulo" className="text-lg font-semibold">{{ editar: dlg.seg ? "Editar: " : "Nuevo seguimiento", listo: "Listo: ", mover: "Mover: ", aprobar: "Aprobar: ", proponer: dlg.seg ? "Proponer cambio: " : "Proponer seguimiento" }[dlg.modo]}{dlg.seg?.empresa ?? dlg.prop?.datos.empresa ?? ""}</h2>
+            <h2 id="gc-titulo" className="text-lg font-semibold">{{ editar: dlg.seg ? "Editar: " : "Nuevo negocio", comentar: "Comentar: ", listo: "Listo: ", mover: "Mover: ", aprobar: "Aprobar: ", proponer: dlg.seg ? "Proponer cambio: " : "Proponer negocio" }[dlg.modo]}{dlg.seg?.empresa ?? dlg.prop?.datos.empresa ?? ""}</h2>
             {actual && <p className="text-xs rounded-lg bg-canvas p-3"><b>Hoy en la cartera:</b> {actual.accion}, {dayMonthShort(actual.fecha)}. {actual.contexto}</p>}
             {completo && (
               <>
@@ -287,12 +321,14 @@ export default function GestionComercialPage() {
                   {campo("monto", "Oferta al mes", { inputMode: "decimal" })}{campo("variable", "Por reunión", { inputMode: "decimal" })}
                   <label className="block text-xs text-ink-muted">Moneda<select className="input mt-1 text-ink" value={form.moneda} onChange={(e) => setForm({ ...form, moneda: e.target.value })}>{MONEDAS.map((e) => <option key={e}>{e}</option>)}</select></label>
                 </div>
+                <div className="grid grid-cols-2 gap-3">{campo("cierreEst", "Cierre estimado", { type: "date" })}{campo("prob", "Probabilidad de cierre (%)", { inputMode: "decimal", placeholder: data.prob[form.etapa] === undefined ? "" : `${data.prob[form.etapa]} (la de la etapa)` })}</div>
               </>
             )}
+            {(dlg.modo === "editar" || dlg.modo === "comentar") && <>{dlg.seg && <Comentarios de={dlg.seg.historial} />}{area("nota", dlg.modo === "editar" ? "Agregar un comentario (opcional)" : "Comentario")}</>}
             {dlg.modo === "listo" && <>{area("nota", "¿Qué pasó?", "Ej.: respondió, pide ajustar el fee")}{campo("accion", "Próximo paso")}</>}
             {dlg.modo === "proponer" && area("nota", "Comentario para Consuelo (opcional)")}
-            <div className="grid grid-cols-2 gap-3">{campo("fecha", "Fecha", { type: "date" })}{campo("hora", "Hora (opcional)", { type: "time" })}</div>
-            <div className="flex flex-wrap gap-2">{([["Mañana", 1], ["En 3 días", 3], ["En 1 semana", 7], ["En 2 semanas", 14], ["En 1 mes", 30]] as [string, number][]).map(([t, n]) => <button key={t} type="button" className="chip" onClick={() => setForm({ ...form, fecha: habil(addDays(hoy, n)) })}>{t}</button>)}</div>
+            {dlg.modo !== "comentar" && <><div className="grid grid-cols-2 gap-3">{campo("fecha", "Próximo seguimiento", { type: "date" })}{campo("hora", "Hora (opcional)", { type: "time" })}</div>
+            <div className="flex flex-wrap gap-2">{([["Mañana", 1], ["En 3 días", 3], ["En 1 semana", 7], ["En 2 semanas", 14], ["En 1 mes", 30]] as [string, number][]).map(([t, n]) => <button key={t} type="button" className="chip" onClick={() => setForm({ ...form, fecha: habil(addDays(hoy, n)) })}>{t}</button>)}</div></>}
             <p role="alert" className="text-sm text-danger-fg">{falla}</p>
             <div className="flex flex-wrap gap-2"><button className="btn-primary" disabled={busy}>{dlg.modo === "aprobar" ? "Aprobar" : dlg.modo === "proponer" ? "Enviar propuesta" : "Guardar"}</button><button type="button" className="btn-secondary" onClick={() => setDlg(null)}>Cancelar</button></div>
             {dlg.modo === "listo" && <div className="flex flex-wrap gap-2 pt-2 border-t">{CIERRES.map((c) => <button key={c} type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => void hacer({ action: "cerrar", id: dlg.seg!.id, v: dlg.seg!.v, cierre: c, nota: form.nota }, `${dlg.seg!.empresa}: ${c.toLowerCase()}.`, dlg.seg!.id)}>{{ Ganado: "Cerrar: ganado", Perdido: "Cerrar: perdido", Completado: "Sin más seguimiento" }[c]}</button>)}</div>}

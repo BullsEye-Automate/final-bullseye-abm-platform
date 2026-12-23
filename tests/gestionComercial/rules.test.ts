@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { puedeModerar, puedeVer, esDuena } from "@/lib/gestionComercial/access";
-import { armarPropuesta, calzan, desdeArchivo, embudo, interesa, leerArchivo, leerOferta, sinCitas, validar, type Correo, type Seguimiento } from "@/lib/gestionComercial/rules";
+import { armarPropuesta, calzan, desdeArchivo, embudo, enRango, interesa, leerArchivo, leerOferta, limpiarProb, negocios, porMes, PROB, sinCitas, validar, type Correo, type Seguimiento } from "@/lib/gestionComercial/rules";
 
 // Empresas y personas inventadas.
 const COTE = "jkarmy@bullseye-abm.com", CONSU = "ccontador@bullseye-abm.com";
@@ -64,5 +64,34 @@ describe("correos", () => {
     expect(p).toMatchObject({ segId: null, datos: { fecha: "2026-12-28", sugerida: true, email: "ana@uno.cl", etapa: "En seguimiento" } });
     expect(armarPropuesta({ ...base, seguimiento_id: "a", fecha: "2027-01-05", fecha_explicita: true }, ctx)).toMatchObject({ segId: "a", datos: { fecha: "2027-01-05", sugerida: false } });
     expect(armarPropuesta({ relevante: false }, ctx)).toBeNull();
+  });
+});
+
+describe("cierres y proyección", () => {
+  const cambio = { dia: "2026-12-23", uf: 40000, dolar: 1000 }, o = { divisa: "USD" as const, cambio, prob: PROB };
+  const segs = [
+    seg({ id: "1", etapa: "Cerrar en enero", monto: 50 }), seg({ id: "1b", etapa: "En seguimiento" }), // misma empresa: una vez
+    seg({ id: "2", empresa: "Dos", monto: 1000, moneda: "USD", cierreEst: "2027-03-10", prob: 0 }),
+    seg({ id: "3", empresa: "Tres" }), seg({ id: "4", empresa: "Cuatro", etapa: "Interno" }),
+    seg({ id: "5", empresa: "Cinco", monto: 10, estado: "cerrado", cierre: "Ganado", cerradoEl: "2026-12-20" }), seg({ id: "5b", empresa: "Cinco" }),
+    seg({ id: "6", empresa: "Seis", estado: "cerrado", cierre: "Perdido", cerradoEl: "2026-12-20" }),
+  ];
+  it("convierte, pondera y no cuenta dos veces lo ganado", () => {
+    const l = negocios(segs, o);
+    expect(l.map((n) => [n.empresa, n.ganado, n.cierre, n.valor, n.proyectado])).toEqual([["Cinco", true, "2026-12-20", 400, 400], ["Uno", false, "2027-01-31", 2000, 1400], ["Dos", false, "2027-03-10", 1000, 0], ["Tres", false, "", null, null]]);
+    expect(negocios(segs, { ...o, divisa: "CLP" })[1].valor).toBe(2_000_000);
+    expect(negocios(segs, { ...o, cambio: null }).map((n) => n.valor)).toEqual([null, null, 1000, null]);
+  });
+  it("por mes no se salta meses y el filtro deja fuera lo que no tiene fecha", () => {
+    const l = negocios(segs, o);
+    expect(porMes(l).map((m) => [m.mes, m.porCerrar, m.ganados, m.ofertado, m.ganado])).toEqual([["2026-12", 0, 1, 0, 400], ["2027-01", 1, 0, 2000, 0], ["2027-02", 0, 0, 0, 0], ["2027-03", 1, 0, 1000, 0]]);
+    expect(l.filter((n) => enRango(n, "2027-01-01", "2027-01-31")).map((n) => n.empresa)).toEqual(["Uno"]);
+    expect(l.filter((n) => enRango(n, "", ""))).toHaveLength(4); expect(porMes([])).toEqual([]);
+  });
+  it("valida cierre y probabilidad", () => {
+    const b = { empresa: "A", accion: "b", etapa: "Interno", fecha: "2026-12-28" };
+    expect(validar({ ...b, prob: 101 }).error).toContain("probabilidad"); expect(validar({ ...b, prob: "x" }).error).toContain("probabilidad");
+    expect(validar({ ...b, cierreEst: "2027-02-31" }).error).toContain("cierre"); expect(validar(b).error).toBeNull();
+    expect(limpiarProb({ "Reunión nueva": 0, Reactivar: 500, x: 1 })).toEqual({ ...PROB, "Reunión nueva": 0 });
   });
 });
