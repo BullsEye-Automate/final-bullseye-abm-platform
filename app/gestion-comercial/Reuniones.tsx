@@ -4,10 +4,12 @@
 // BullsEye con la predicción de éxito de Peitho. Solo lectura.
 import { useEffect, useRef, useState } from "react";
 import { IconLoader2 } from "@tabler/icons-react";
-import { dayMonthShort } from "@/lib/celulasSdr/calendar";
-import { delNegocio, tonoNota, type Reunion } from "@/lib/gestionComercial/reuniones";
+import { addDays, dayMonthShort } from "@/lib/celulasSdr/calendar";
+import { delNegocio, DIAS_ATRAS, tonoNota, type Reunion } from "@/lib/gestionComercial/reuniones";
 import type { Seguimiento } from "@/lib/gestionComercial/rules";
 import Analisis from "./Analisis";
+
+const nombreMes = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("es-CL", { month: "long", year: "numeric", timeZone: "UTC" }).replace(" de ", " ");
 
 export type DatosReuniones = { hoy: string; reuniones: Reunion[]; avisoPeitho: string };
 type Filtro = "todas" | "proximas" | "pasadas" | "nota";
@@ -15,6 +17,7 @@ const FILTROS: [Filtro, string][] = [["todas", "Todas"], ["proximas", "Próximas
 
 export default function Reuniones({ data, error, cargar, segs, abrir }: { data: DatosReuniones | null; error: string; cargar: () => void; segs: Seguimiento[]; abrir: (id: string) => void }) {
   const [filtro, setFiltro] = useState<Filtro>("todas");
+  const [mes, setMes] = useState("");
   const [ver, setVer] = useState<Reunion | null>(null);
   const ref = useRef<HTMLDialogElement>(null);
 
@@ -23,7 +26,9 @@ export default function Reuniones({ data, error, cargar, segs, abrir }: { data: 
   if (error) return <div className="card mt-4 text-sm flex flex-wrap items-center gap-3"><span className="text-danger-fg">{error}</span><button className="btn-secondary text-xs" onClick={cargar}>Reintentar</button></div>;
   if (!data) return <p className="mt-6 text-sm text-ink-muted"><IconLoader2 size={16} className="animate-spin inline" /> Cargando reuniones y puntuaciones de Peitho…</p>;
 
-  const { hoy, reuniones } = data;
+  const { hoy } = data, desde = addDays(hoy, -DIAS_ATRAS);
+  const meses = [...new Set(data.reuniones.map((r) => r.fecha.slice(0, 7)))].sort().reverse();
+  const reuniones = data.reuniones.filter((r) => !mes || r.fecha.startsWith(mes)); // el mes también mueve los indicadores
   const proxima = (r: Reunion) => r.estado === "Por realizar" && r.exito === null;
   const lista = reuniones.filter((r) => filtro === "todas" || (filtro === "proximas" ? proxima(r) : filtro === "pasadas" ? !proxima(r) : r.exito !== null));
   // Lo próximo, de la más cercana a la más lejana; lo pasado, de la más reciente a la más antigua
@@ -38,11 +43,15 @@ export default function Reuniones({ data, error, cargar, segs, abrir }: { data: 
       {data.avisoPeitho && <p role="status" className="card py-3 text-sm bg-warning-bg text-warning-fg">{data.avisoPeitho}</p>}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {kpi("Próximas", reuniones.filter(proxima).length, "por realizar")}
-        {kpi("Realizadas", reuniones.filter((r) => r.estado === "Realizada").length, "últimos 90 días")}
+        {kpi("Realizadas", reuniones.filter((r) => r.estado === "Realizada").length, mes ? nombreMes(mes) : "últimos 90 días")}
         {kpi("Éxito promedio", notas.length ? `${promedio} de 5` : promedio, `${notas.length} con puntuación`)}
         {kpi("Con buena opción", notas.filter((n) => n >= 4).length, "puntuación 4 o 5")}
       </div>
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar reuniones">
+        <select className="input w-auto" aria-label="Mes de la reunión" value={mes} onChange={(e) => setMes(e.target.value)}>
+          <option value="">Todos los meses</option>
+          {meses.map((m) => <option key={m} value={m}>{nombreMes(m)}{desde.startsWith(m) && !desde.endsWith("-01") ? ` (desde el ${dayMonthShort(desde)})` : ""}</option>)}
+        </select>
         {FILTROS.map(([k, t]) => <button key={k} aria-pressed={filtro === k} onClick={() => setFiltro(k)} className={`rounded-full border px-3 py-1 text-xs ${filtro === k ? "bg-sidebar text-white" : "bg-white"}`}>{t}</button>)}
       </div>
       {grupos.map(([t, g]) => g.length > 0 && (
