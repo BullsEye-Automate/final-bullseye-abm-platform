@@ -54,6 +54,16 @@ describe("cartera", () => {
     expect(await s.importar(f, YO)).toEqual({ cargados: 0, yaEstaban: 1, invalidos: 1 });
   });
 });
+it("pestaña «Inicial»: actualiza lo del archivo, agrega lo nuevo y repetirla no duplica", async () => {
+  await s.importar(JSON.stringify([{ ...datos, id: "uno" }]), YO);
+  const hojaInicial = [["Empresa", "Próximo paso", "Etapa", "Fecha del próximo seguimiento", "Oferta al mes", "Moneda (UF o USD)", "Comentarios"],
+    ["Uno", "Llamar", "En seguimiento", "07-01-2030", "2.000", "USD", "Piloto"], ["Dos", "Escribir", "Reactivar", "08-01-2030", "", "", "Sin propuesta"], ["Tres", "", "Reactivar", "08-01-2030"]];
+  expect(await s.cargarInicial(hojaInicial, YO)).toEqual({ nuevos: 1, actualizados: 1, sinCambios: 0, errores: ["Fila 4 (Tres): Completa la empresa y qué hacer."] });
+  const { segs } = await s.panel(), uno = segs.find((x) => x.id === "uno")!;
+  expect(segs).toHaveLength(2); expect(uno).toMatchObject({ v: 2, monto: 2000, moneda: "USD" });
+  expect(uno.historial.filter((h) => h.c).map((h) => h.n)).toEqual(["Piloto"]);
+  expect(await s.cargarInicial(hojaInicial, YO)).toMatchObject({ nuevos: 0, actualizados: 0, sinCambios: 2 });
+});
 it("comentarios: quedan con autor, se suman al editar y no cambian el negocio", async () => {
   const { id } = await s.guardar(null, 0, datos, "Primer comentario", YO);
   await s.comentar(id, 1, " Pidió descuento ", YO);

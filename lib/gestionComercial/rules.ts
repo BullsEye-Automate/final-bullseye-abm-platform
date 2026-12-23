@@ -15,10 +15,11 @@ export type Datos = {
   cierreEst: string; prob: number | null; // cierre estimado y probabilidad propios; vacíos = los de la etapa
 };
 export type Hito = { f: string; n: string; by?: string; prop?: string; c?: true }; // c = comentario
-export type Origen = "archivo" | "manual" | "correo" | "cote";
+export type Origen = "archivo" | "planilla" | "manual" | "correo" | "cote";
 export type Seguimiento = Datos & {
   id: string; v: number; estado: "activo" | "cerrado"; cierre: string; cerradoEl: string;
   agendado: boolean; enlace: string; novedad: string; origen: Origen; historial: Hito[]; at: string; by: string;
+  creado?: string; // día en que entró a la cartera (desde el 23-dic-2026)
 };
 export type Propuesta = {
   id: string; v: number; estado: "pendiente" | "aprobada" | "descartada"; origen: "correo" | "cote";
@@ -89,6 +90,74 @@ export function desdeArchivo(x: Record<string, unknown>, by: string, at: string)
   };
 }
 export const enlaceSeguro = (u: unknown) => (typeof u === "string" && /^https:\/\//.test(u) ? u.slice(0, 600) : "");
+
+// ---------- pestaña «Inicial» de la planilla de Drive ----------
+export type FilaInicial = { fila: number; empresa: string; datos: Partial<Datos>; comentario: string };
+const COL: Record<string, string> = {
+  empresa: "empresa", contacto: "contacto", correo: "email", etapa: "etapa", proximopaso: "accion", fechadelproximoseguimiento: "fecha", contexto: "contexto",
+  ofertaalmes: "monto", valorporreunion: "variable", monedaufousd: "moneda", moneda: "moneda", cierreestimado: "cierreEst", probabilidad: "prob", comentarios: "comentario",
+};
+// La celda puede venir como fecha o número de Sheets, o como texto («31-01-2027», «2.100»)
+function dia(x: unknown): string {
+  if (typeof x === "number") return x > 0 ? new Date(Date.UTC(1899, 11, 30) + Math.round(x) * 864e5).toISOString().slice(0, 10) : "";
+  const s = String(x ?? "").trim(), m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : s;
+}
+const cifra = (x: unknown) => (typeof x === "number" ? x : plata(String(x).replace(/[^\d.,-]/g, "") || "x"));
+export function leerInicial(filas: unknown[][]): { filas: FilaInicial[]; errores: string[] } {
+  const cols = (filas[0] ?? []).map((h) => COL[clave(String(h ?? ""))] ?? ""), errores: string[] = [], out: FilaInicial[] = [];
+  if (!cols.includes("empresa")) throw new Error("La pestaña «Inicial» no tiene la columna «Empresa» en la primera fila.");
+  filas.slice(1).forEach((r, i) => {
+    const o: Record<string, unknown> = {};
+    cols.forEach((c, j) => {
+      const x = r[j];
+      if (!c || x === null || x === undefined || String(x).trim() === "") return;
+      o[c] = c === "fecha" || c === "cierreEst" ? dia(x) : c === "monto" || c === "variable" ? cifra(x) : c === "prob" ? (typeof x === "number" && x > 0 && x < 1 ? Math.round(x * 100) : cifra(x)) : String(x).trim();
+    });
+    if (!Object.keys(o).length) return;
+    const { comentario, ...datos } = o, empresa = String(o.empresa ?? "");
+    if (typeof datos.moneda === "string") datos.moneda = datos.moneda.toUpperCase();
+    // Se revisa lo que trae la fila; lo vacío puede estar ya en el portal
+    const error = !empresa ? "falta la empresa." : datos.moneda && !MONEDAS.includes(datos.moneda as string) ? "la moneda debe ser UF o USD."
+      : validar({ accion: "x", etapa: "Reactivar", fecha: "2026-01-01", ...datos }).error;
+    if (error) errores.push(`Fila ${i + 2}${empresa ? ` (${empresa})` : ""}: ${error}`);
+    else out.push({ fila: i + 2, empresa, datos: datos as Partial<Datos>, comentario: String(comentario ?? "").slice(0, 2000) });
+  });
+  return { filas: out, errores };
+}
+// Una empresa puede tener varios seguimientos: manda el del mismo próximo paso o fecha
+export function calzarInicial(segs: Seguimiento[], f: FilaInicial): { seg: Seguimiento; seguro: boolean } | null {
+  const suyos = segs.filter((s) => clave(s.empresa) === clave(f.empresa)).sort((a, b) => Number(a.estado === "cerrado") - Number(b.estado === "cerrado"));
+  if (!suyos.length) return null;
+  const exacto = suyos.find((s) => clave(s.accion) === clave(f.datos.accion ?? "")) ?? suyos.find((s) => s.fecha === f.datos.fecha);
+  return { seg: exacto ?? suyos[0], seguro: !!exacto || suyos.length === 1 };
+}
+// La planilla manda solo mientras nadie haya tocado el negocio en el portal
+// desde que se cargó el archivo; después, apenas completa lo que está vacío.
+export function mezclarInicial(s: Seguimiento, f: FilaInicial, seguro: boolean): Datos {
+  const manda = seguro && s.v === 1 && s.origen === "archivo", { moneda, ...resto } = f.datos;
+  const d: Datos = { empresa: s.empresa, contacto: s.contacto, email: s.email, etapa: s.etapa, accion: s.accion, contexto: s.contexto, fecha: s.fecha, hora: s.hora, monto: s.monto, variable: s.variable, moneda: s.moneda, sugerida: s.sugerida, cierreEst: s.cierreEst ?? "", prob: s.prob ?? null };
+  const sinOferta = !d.monto && !d.variable;
+  // Un valor por reunión en otra moneda no se mezcla con la oferta que ya está
+  if (!manda && !sinOferta && moneda && moneda !== d.moneda) { delete resto.monto; delete resto.variable; }
+  for (const [k, x] of Object.entries(resto)) {
+    const antes = d[k as keyof Datos];
+    if (k !== "empresa" && (manda || antes === null || antes === "")) (d as Record<string, unknown>)[k] = x;
+  }
+  if (moneda && (manda || sinOferta) && (resto.monto || resto.variable)) d.moneda = moneda;
+  if (d.fecha !== s.fecha) { d.hora = ""; d.sugerida = false; }
+  return validar(d).datos;
+}
+
+// ---------- ficha ----------
+// Cuándo entró a la cartera. Lo del archivo inicial no trae esa fecha: se usa su primer registro.
+export function creacion(s: Seguimiento): { dia: string; exacta: boolean } {
+  if (s.creado) return { dia: s.creado, exacta: true };
+  const t = s.id.match(/^s([0-9a-z]{8})[0-9a-f]{6}$/);
+  if (t) return { dia: new Date(parseInt(t[1], 36)).toLocaleDateString("sv-SE", { timeZone: "America/Santiago" }), exacta: true };
+  return { dia: s.historial.map((h) => h.f).sort()[0] ?? "", exacta: false };
+}
+export const ORIGEN: Record<Origen, string> = { archivo: "Archivo inicial", planilla: "Planilla inicial de Drive", manual: "Agregado en el portal", correo: "Correo de Consuelo", cote: "Propuesto por Cote" };
 
 // ---------- embudo ----------
 export type Tramo = { etapa: string; negocios: number; atrasados: number; montos: Record<string, number>; sinMonto: number };

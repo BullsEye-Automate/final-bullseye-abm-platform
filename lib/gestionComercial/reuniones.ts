@@ -23,6 +23,14 @@ const compacto = (s: string | null | undefined) =>
 const cerca = (a: string, b: string) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 5 && (a.includes(b) || b.includes(a))));
 export const mismaEmpresa = (a: string, b: string) => cerca(compacto(a), compacto(b));
 
+// Las reuniones de un negocio: misma empresa o mismo contacto (nombre y apellido)
+export const delNegocio = (s: { empresa: string; contacto: string }, r: Pick<Reunion, "empresa" | "contacto">) =>
+  mismaEmpresa(s.empresa, r.empresa) || (/\S\s+\S/.test(s.contacto.trim()) && compacto(s.contacto) === compacto(r.contacto));
+// La nota de Peitho de un negocio es la de su última reunión con puntuación
+export const ultimaNota = (s: { empresa: string; contacto: string }, l: Reunion[]) =>
+  l.filter((r) => r.exito !== null && delNegocio(s, r)).sort((a, b) => b.fecha.localeCompare(a.fecha))[0] ?? null;
+export const tonoNota = (n: number) => (n >= 4 ? "bg-success-bg text-success-fg" : n >= 3 ? "bg-warning-bg text-warning-fg" : "bg-danger-bg text-danger-fg");
+
 function calce(f: Fila, p: MeetingListItem): number {
   const e = compacto(f.empresa), c = compacto(f.contacto_nombre);
   const empresa = cerca(e, compacto(p.empresa_nombre)) || cerca(e, compacto((p.empresa_contraparte ?? "").split(".")[0]));

@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { chileToday } from "@/lib/celulasSdr/calendar";
-import { CIERRES, desdeArchivo, habil, leerArchivo, limpiarProb, validar, type Datos, type Hito, type Propuesta, type Seguimiento } from "./rules";
+import { CIERRES, calzarInicial, desdeArchivo, habil, leerArchivo, leerInicial, mezclarInicial, limpiarProb, validar, type Datos, type Hito, type Propuesta, type Seguimiento } from "./rules";
 import { valorCambio } from "./cambio";
 import { borrar, guardarProb, insertar, leerProb, leer, listarPendientes, listarSegs, PROP, reemplazar, SEG, type Guardado } from "./store";
 
@@ -37,7 +37,7 @@ const exigir = (x: unknown): Datos => {
 // Si se mueve la fecha, lo que estaba agendado en el calendario ya no vale
 const agenda = (s: Seguimiento, d: Pick<Datos, "fecha" | "hora">) => s.agendado && s.fecha === d.fecha && s.hora === d.hora;
 const nuevo = (id: string, d: Datos, by: string, extra: Partial<Seguimiento>): Guardado => ({
-  ...d, id, v: 1, estado: "activo", cierre: "", cerradoEl: "", agendado: false, enlace: "", novedad: "", origen: "manual", historial: [], at: new Date().toISOString(), by, ...extra, prev: null,
+  ...d, id, v: 1, estado: "activo", cierre: "", cerradoEl: "", agendado: false, enlace: "", novedad: "", origen: "manual", creado: chileToday(), historial: [], at: new Date().toISOString(), by, ...extra, prev: null,
 });
 
 export async function guardar(id: string | null, v: number, x: unknown, comentario: string, by: string): Promise<{ id: string }> {
@@ -88,6 +88,31 @@ export async function importar(contenido: string, by: string): Promise<{ cargado
   for (const f of filas) {
     const s = f && typeof f === "object" ? desdeArchivo(f, by, at) : null;
     if (!s) r.invalidos++; else if (await insertar(SEG + s.id, s)) r.cargados++; else r.yaEstaban++;
+  }
+  return r;
+}
+
+// Pestaña «Inicial» de la planilla de Drive. Se puede cargar más de una vez.
+export async function cargarInicial(celdas: unknown[][], by: string) {
+  let l: ReturnType<typeof leerInicial>;
+  try { l = leerInicial(celdas); } catch (e) { throw new Aviso((e as Error).message); }
+  const r = { nuevos: 0, actualizados: 0, sinCambios: 0, errores: l.errores };
+  const segs = await listarSegs();
+  for (const f of l.filas) {
+    const c = calzarInicial(segs, f);
+    if (!c) {
+      const { datos, error } = validar({ ...f.datos });
+      if (error) { r.errores.push(`Fila ${f.fila} (${f.empresa}): ${error}`); continue; }
+      const id = nuevoId(), s = nuevo(id, datos, by, { origen: "planilla", historial: f.comentario ? [{ f: chileToday(), n: f.comentario, by, c: true }] : [] });
+      await insertar(SEG + id, s); segs.push(s); r.nuevos++;
+      continue;
+    }
+    if (c.seg.estado === "cerrado") { r.sinCambios++; continue; }
+    const s = c.seg as Guardado, a = limpio(s), d = mezclarInicial(a, f, c.seguro);
+    const comentario = s.historial.some((h) => h.n === f.comentario) ? "" : f.comentario;
+    if (!comentario && (Object.keys(d) as (keyof Datos)[]).every((k) => d[k] === a[k])) { r.sinCambios++; continue; }
+    try { await cambiar(s, { ...d, agendado: agenda(a, d) }, by, ["Actualizado con la planilla inicial", cambios(a, d)].filter(Boolean).join(". "), undefined, comentario); r.actualizados++; }
+    catch (e) { if (!(e instanceof Aviso)) throw e; r.errores.push(`Fila ${f.fila} (${f.empresa}): otra persona lo cambió recién; vuelve a cargar.`); }
   }
   return r;
 }

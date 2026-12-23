@@ -2,7 +2,7 @@
 
 // Vista «Proyección» (23-dic-2026, pedido de Cote e Ingri): cuántos negocios trae
 // Consuelo y cuánto suman, por mes de cierre, con filtro de fechas.
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { dayMonthShort, MN, monthEnd, monthStart, shiftMonth } from "@/lib/celulasSdr/calendar";
 import { enRango, negocios, porMes, PROB, type Cambio, type Divisa, type Mes, type Seguimiento } from "@/lib/gestionComercial/rules";
 
@@ -44,9 +44,9 @@ function Columnas({ titulo, nota, meses, abierto, ganado, abiertoNombre, fmt, to
   );
 }
 
-export default function Proyeccion({ segs, hoy, cambio, prob, mod, busy, abrir, guardarProb }: {
+export default function Proyeccion({ segs, hoy, cambio, prob, mod, busy, nombre, nota, guardarProb }: {
   segs: Seguimiento[]; hoy: string; cambio: Cambio | null; prob: Record<string, number>; mod: boolean; busy: boolean;
-  abrir: (id: string) => void; guardarProb: (p: Record<string, number>) => void;
+  nombre: (id: string) => ReactNode; nota: (id: string) => ReactNode; guardarProb: (p: Record<string, number>) => void;
 }) {
   const [divisa, setDivisa] = useState<Divisa>("USD");
   const [desde, setDesde] = useState(""), [hasta, setHasta] = useState("");
@@ -98,13 +98,14 @@ export default function Proyeccion({ segs, hoy, cambio, prob, mod, busy, abrir, 
 
       {lista.length > 0 && (
         <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm min-w-[760px]">
-            <thead><tr className="text-left text-xs text-ink-muted border-b">{["Empresa", "Etapa", "Cierre", "Oferta al mes", "Probabilidad", "Proyección"].map((t, i) => <th key={t} className={`px-4 py-2 font-medium ${i > 2 ? "text-right" : ""}`}>{t}</th>)}</tr></thead>
+          <table className="w-full text-sm min-w-[860px]">
+            <thead><tr className="text-left text-xs text-ink-muted border-b">{["Empresa", "Etapa", "Cierre", "Éxito según Peitho", "Oferta al mes", "Probabilidad", "Proyección"].map((t, i) => <th key={t} className={`px-4 py-2 font-medium ${i > 3 ? "text-right" : ""}`}>{t}</th>)}</tr></thead>
             <tbody>{lista.map((n) => (
               <tr key={(n.ganado ? "g" : "") + n.id} className="border-b last:border-0">
-                <td className="px-4 py-2 font-medium">{n.ganado ? n.empresa : <button className="text-left underline underline-offset-2" onClick={() => abrir(n.id)}>{n.empresa}</button>}</td>
+                <td className="px-4 py-2 font-medium">{nombre(n.id)}</td>
                 <td className="px-4 py-2">{n.ganado ? "Ganado" : n.etapa}</td>
                 <td className={`px-4 py-2 whitespace-nowrap ${!n.ganado && n.cierre && n.cierre < hoy ? "text-danger-fg" : ""}`}>{n.cierre ? `${dayMonthShort(n.cierre)} ${n.cierre.slice(0, 4)}` : <span className="text-warning-fg">Sin fecha</span>}{n.porEtapa && <span className="text-xs text-ink-muted"> (por la etapa)</span>}</td>
+                <td className="px-4 py-2">{nota(n.id) || <span className="text-xs text-ink-muted">Sin nota</span>}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{n.valor === null ? (n.monto ? `${n.moneda} ${n.monto.toLocaleString("es-CL")}` : "Sin monto") : dinero(n.valor, divisa)}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{n.ganado ? "" : `${n.prob}%`}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{n.ganado || n.proyectado === null ? "" : dinero(n.proyectado, divisa)}</td>

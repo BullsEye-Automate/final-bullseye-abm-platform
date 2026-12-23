@@ -39,6 +39,16 @@ async function escribir(id: string): Promise<number> {
   return segs.length;
 }
 
+// Pestaña «Inicial» de la planilla conectada (solo se lee)
+export async function leerPestanaInicial(): Promise<{ celdas: unknown[][] } | { error: string }> {
+  const r = await leerRespaldo();
+  if (!r?.id) return { error: "Primero conecta la planilla de Drive." };
+  try {
+    const x = await sheetsClient().spreadsheets.values.get({ spreadsheetId: r.id, range: "'Inicial'!A1:Z1000", valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" });
+    return { celdas: (x.data.values ?? []) as unknown[][] };
+  } catch (e) { return { error: /unable to parse range/i.test((e as Error).message) ? "La planilla no tiene una pestaña llamada «Inicial»." : motivo(e) }; }
+}
+
 async function correr(id: string, by: string): Promise<Respaldo> {
   const at = new Date().toISOString(), antes = await leerRespaldo();
   let r: Respaldo;
