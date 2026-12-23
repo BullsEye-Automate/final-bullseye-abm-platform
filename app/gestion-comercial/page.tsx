@@ -4,7 +4,7 @@
 // negocios de Consuelo. Embudo, seguimientos por fecha, vista general y lo que
 // llega de su correo o de Cote, que se modera antes de entrar a la cartera.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { IconCloudUpload, IconLoader2, IconMail, IconPlus, IconRefresh, IconUpload } from "@tabler/icons-react";
+import { IconCloudUpload, IconLoader2, IconMail, IconPlus, IconRefresh } from "@tabler/icons-react";
 import { addDays, dayLong, dayMonthShort, DN, dow, isBusinessDay } from "@/lib/celulasSdr/calendar";
 import Proyeccion from "./Proyeccion";
 import Reuniones, { type DatosReuniones } from "./Reuniones";
@@ -65,11 +65,10 @@ export default function GestionComercialPage() {
   const [dlg, setDlg] = useState<Dialogo | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [falla, setFalla] = useState("");
-  const [faltas, setFaltas] = useState<string[]>([]);
   const [link, setLink] = useState<string | null>(null);
   const [reu, setReu] = useState<{ data: DatosReuniones | null; error: string }>({ data: null, error: "" });
   const [ficha, setFicha] = useState("");
-  const ref = useRef<HTMLDialogElement>(null), archivo = useRef<HTMLInputElement>(null);
+  const ref = useRef<HTMLDialogElement>(null);
 
   const cargar = useCallback(async () => {
     const r = await fetch(API), j = await r.json().catch(() => ({}));
@@ -91,6 +90,14 @@ export default function GestionComercialPage() {
     if (g) window.history.replaceState({}, "", "/gestion-comercial");
   }, [cargar, cargarReu]);
   useEffect(() => { if (dlg && !ref.current?.open) ref.current?.showModal(); if (!dlg && ref.current?.open) ref.current.close(); }, [dlg]);
+
+  // Lo que haga otra persona aparece solo: al volver a la pestaña y cada minuto
+  useEffect(() => {
+    const f = () => { if (!document.hidden) void cargar().catch(() => {}); };
+    const t = window.setInterval(f, 60_000);
+    window.addEventListener("focus", f);
+    return () => { window.clearInterval(t); window.removeEventListener("focus", f); };
+  }, [cargar]);
 
   async function actualizar() {
     setBusy(true); setAviso(null);
@@ -211,22 +218,12 @@ export default function GestionComercialPage() {
       <select className="input w-auto" value={cerrados ? "c" : "a"} onChange={(e) => setCerrados(e.target.value === "c")} aria-label="Estado"><option value="a">Activos</option><option value="c">Cerrados</option></select>
     </div>
   );
-  const nada = <p className="text-sm text-ink-muted mt-6">{segs.length ? "No hay seguimientos con este filtro." : mod ? "La cartera está vacía. Carga el archivo de seguimientos o agrega el primero." : "La cartera aún está vacía."}</p>;
+  const nada = <p className="text-sm text-ink-muted mt-6">{segs.length ? "No hay seguimientos con este filtro." : mod ? "La cartera está vacía. Agrega el primer negocio." : "La cartera aún está vacía."}</p>;
 
   const finSemana = addDays(hoy, (7 - dow(hoy)) % 7), prox = addDays(finSemana, 7);
   const grupos: [string, (s: Seguimiento) => boolean][] = cerrados ? [["Cerrados", () => true]]
     : [["Atrasados", (s) => s.fecha < hoy], ["Hoy", (s) => s.fecha === hoy], ["Esta semana", (s) => s.fecha > hoy && s.fecha <= finSemana], ["Próxima semana", (s) => s.fecha > finSemana && s.fecha <= prox], ["Más adelante", (s) => s.fecha > prox]];
   const porFecha = filtrados.filter((s) => cerrados || !dia || s.fecha === dia);
-  const subir = async (f: File | undefined) => {
-    if (!f) return;
-    await hacer({ action: "importar", contenido: await f.text() }, (j) => `${j.cargados} seguimientos cargados.${j.yaEstaban ? ` ${j.yaEstaban} ya estaban y no se tocaron.` : ""}${j.invalidos ? ` ${j.invalidos} no se pudieron leer.` : ""}`);
-    if (archivo.current) archivo.current.value = "";
-  };
-  const inicial = async () => {
-    if (!confirm("¿Cargar la pestaña «Inicial» de la planilla? Agrega los negocios que faltan y actualiza los que nadie ha editado en el portal. En los ya editados, solo completa lo vacío.")) return;
-    setFaltas([]);
-    await hacer({ action: "inicial" }, (j) => { setFaltas(j.errores); return `Planilla cargada: ${j.nuevos} nuevos, ${j.actualizados} actualizados y ${j.sinCambios} sin cambios.${j.errores.length ? ` ${j.errores.length} filas por corregir.` : ""}`; });
-  };
   const campo = (k: keyof Form, t: string, p: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label className="block text-xs text-ink-muted">{t}<input className="input mt-1 text-ink" value={String(form![k])} onChange={(e) => setForm({ ...form!, [k]: e.target.value })} {...p} /></label>
   );
@@ -243,7 +240,6 @@ export default function GestionComercialPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <button className="btn-secondary" disabled={busy} onClick={() => void actualizar()}><IconRefresh size={16} className={busy ? "animate-spin" : ""} /> Actualizar</button>
-          {mod && <><input ref={archivo} type="file" accept=".html,.json" className="hidden" onChange={(e) => void subir(e.target.files?.[0])} /><button className="btn-secondary" disabled={busy} onClick={() => archivo.current?.click()}><IconUpload size={16} /> Cargar archivo</button></>}
           <button className="btn-primary" disabled={busy} onClick={() => abrir(mod ? "editar" : "proponer", null)}><IconPlus size={16} /> {mod ? "Agregar negocio" : "Proponer negocio"}</button>
         </div>
       </header>
@@ -266,14 +262,12 @@ export default function GestionComercialPage() {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <IconCloudUpload size={18} className="shrink-0" />
             <p className="flex-1 min-w-[200px]">
-              {!data.respaldo.id ? "Falta indicar la planilla de Drive donde se respalda la cartera." : <>Respaldo en Drive: cada cambio se copia a la planilla. {data.respaldo.ok && `Última copia: ${momento(data.respaldo.ok)}.`}{data.respaldo.error && <span className="text-danger-fg"> {data.respaldo.error}</span>}</>}
+              {!data.respaldo.id ? "Falta indicar la planilla de Drive donde se respalda la cartera." : <>Copia en Drive: cada cambio que hacen aquí se copia solo a la planilla. {data.respaldo.ok && `Última copia: ${momento(data.respaldo.ok)}.`}{data.respaldo.error && <span className="text-danger-fg"> {data.respaldo.error}</span>}</>}
             </p>
             {data.respaldo.id && <a className="text-xs underline text-brand" href={`https://docs.google.com/spreadsheets/d/${data.respaldo.id}/edit`} target="_blank" rel="noopener noreferrer">Abrir planilla</a>}
             {data.respaldo.error && <button className="btn-secondary text-xs" disabled={busy} onClick={() => void hacer({ action: "respaldar" }, "Respaldo al día.")}>Reintentar</button>}
-            {data.respaldo.id && <button className="btn-secondary text-xs" disabled={busy} onClick={() => void inicial()}>Cargar pestaña «Inicial»</button>}
             <button className={data.respaldo.id ? "text-xs underline text-ink-muted" : "btn-primary text-xs"} onClick={() => setLink(link === null ? "" : null)}>{link !== null ? "Cancelar" : data.respaldo.id ? "Cambiar planilla" : "Conectar planilla"}</button>
           </div>
-          {faltas.length > 0 && <ul role="alert" className="mt-2 text-xs text-danger-fg space-y-1">{faltas.map((x) => <li key={x}>{x}</li>)}</ul>}
           {link !== null && (
             <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void hacer({ action: "respaldo", link }, (j) => `Planilla conectada: ${j.negocios} negocios respaldados.`).then((ok) => { if (ok) setLink(null); }); }}>
               <p className="text-xs text-ink-muted">1. Comparte la planilla como Editor con <b className="break-all select-all">{data.respaldo.cuenta || "la cuenta de servicio del portal"}</b>. 2. Pega aquí su link. El portal escribe solo en dos pestañas, «Portal - Negocios» y «Portal - Historial»; las demás no se tocan.</p>

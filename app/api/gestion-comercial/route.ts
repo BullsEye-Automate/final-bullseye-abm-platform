@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { currentUserEmail } from "@/lib/academiaSdr/server/client";
 import { esDuena, puedeModerar, puedeVer } from "@/lib/gestionComercial/access";
 import * as s from "@/lib/gestionComercial/server";
+import { traerInicial } from "@/lib/gestionComercial/inicial";
 import { conectarRespaldo, cuentaServicio, leerPestanaInicial, respaldar } from "@/lib/gestionComercial/respaldo";
 import { leerConexion, leerLectura, leerRespaldo, quitarConexion } from "@/lib/gestionComercial/store";
 import { leerCorreo } from "@/lib/gestionComercial/sync";
@@ -22,6 +23,7 @@ export async function GET(req: NextRequest) {
     const email = await currentUserEmail();
     if (req.nextUrl.searchParams.get("check") === "1") return NextResponse.json({ allowed: puedeVer(email) });
     if (!puedeVer(email)) return fail("No tienes acceso a Gestión Comercial.", 403);
+    await traerInicial().catch((e) => console.error("[gestion-comercial] carga inicial:", (e as Error).message)); // solo la primera vez
     const [p, conexion, l, r] = await Promise.all([s.panel(), leerConexion(), leerLectura(), leerRespaldo()]);
     // Lo leído del correo de Consuelo lo ven solo quienes moderan; Cote ve lo que propuso
     if (!puedeModerar(email)) p.propuestas = p.propuestas.filter((x) => x.por === email);

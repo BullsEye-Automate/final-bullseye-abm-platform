@@ -70,6 +70,10 @@ export const guardarCambio = (c: Cambio) => guardar(`${RAIZ}cambio`, c);
 export type Respaldo = { id: string; by: string; at: string; ok: string | null; negocios: number; error: string | null };
 export const leerRespaldo = () => leer<Respaldo>(`${RAIZ}respaldo`);
 export const guardarRespaldo = (r: Respaldo) => guardar(`${RAIZ}respaldo`, r);
+// La pestaña «Inicial» se trae una sola vez. false = ya se trajo o se está trayendo
+const CARGA = `${RAIZ}carga_inicial`;
+export const marcarCarga = async (by: string) => !(await leer(CARGA)) && insertar(CARGA, { by, at: new Date().toISOString() });
+export const desmarcarCarga = async () => { await db().delete().eq("cache_key", CARGA); };
 export const leerLectura = () => leer<Lectura>(`${RAIZ}lectura`);
 export const guardarLectura = (l: Lectura) => guardar(`${RAIZ}lectura`, l);
 
