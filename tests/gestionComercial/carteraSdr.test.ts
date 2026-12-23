@@ -19,6 +19,8 @@ describe("cartera por SDR", () => {
     expect(r.filas.map((f) => [f.sdr, f.empresas, f.contactos])).toEqual([["Ana", 3, 2], ["Beto", 0, 1], [SIN_SDR, 1, 1]]);
     expect(tasas(r.filas[0])).toEqual({ trabajo: 2 / 3, empresas: 1 / 2, contactos: 1 / 2 });
     expect(tasas(r.filas[1])).toEqual({ trabajo: null, empresas: null, contactos: null });
+    expect(r.filas[0].listaE.map((x) => [x.id, x.g]).sort()).toEqual([["1", "asignada"], ["2", "gestion"], ["3", "reunion"]]);
+    expect(r.filas[0].listaC.map((x) => x.id).sort()).toEqual(["a", "b"]);
     expect(r.deOtro).toEqual({ empresas: 1, contactos: 1 }); expect([r.total.empresas, r.total.contactos]).toEqual([4, 4]);
   });
 });
