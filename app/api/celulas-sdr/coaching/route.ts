@@ -4,9 +4,9 @@ import { getAlloCallDetail } from "@/lib/allo";
 import { AGREEMENT_STATES, COACH_CRIT, type Agreement, type Review, type Session } from "@/lib/celulasSdr/coaching";
 import {
   canEditCoaching, coachingSheetId, coachingSheetUrl, deleteReview, deleteSession, getReview, loadReviews, loadSessions,
-  saveReview, saveSession, sheetState, syncCoachingSheet, autoDone, setAutoDone, notifyMarked, historyImported, setHistoryImported,
+  saveReview, saveSession, sheetState, syncCoachingSheet, autoDone, setAutoDone, notifyMarked, historyImportedIds, setHistoryImported,
 } from "@/lib/celulasSdr/server/coaching";
-import { HIST_REVIEWS, HIST_SESSIONS } from "@/lib/celulasSdr/coachingHistory";
+import { HIST_REVIEWS, HIST_SESSIONS, histReviewId } from "@/lib/celulasSdr/coachingHistory";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -36,9 +36,9 @@ export async function GET() {
   const email = await sessionEmail();
   if (!email) return NextResponse.json({ error: "Sin sesión" }, { status: 401 });
   try {
-    const [reviews, sessions, st, hist] = await Promise.all([loadReviews(), loadSessions(), sheetState(), historyImported()]);
+    const [reviews, sessions, st, hist] = await Promise.all([loadReviews(), loadSessions(), sheetState(), historyImportedIds()]);
     const id = coachingSheetId();
-    return NextResponse.json({ reviews, sessions, canEdit: canEditCoaching(email), me: email, historyPending: !hist, sheet: id ? { url: coachingSheetUrl(id), state: st } : null });
+    return NextResponse.json({ reviews, sessions, canEdit: canEditCoaching(email), me: email, historyPending: [...HIST_REVIEWS, ...HIST_SESSIONS].some((h) => !hist.has(h.id)), sheet: id ? { url: coachingSheetUrl(id), state: st } : null });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Error leyendo el coaching" }, { status: 500 });
   }
@@ -228,7 +228,8 @@ export async function POST(req: NextRequest) {
       // Evaluaciones y sesiones de las planillas de Tati (una sola vez). La
       // vista manda cómo se llama cada SDR y cliente en la Maestra.
       if (!editor) return needEdit();
-      if (await historyImported()) return NextResponse.json({ added: 0, already: true });
+      const done = await historyImportedIds();
+      if ([...HIST_REVIEWS, ...HIST_SESSIONS].every((h) => done.has(h.id))) return NextResponse.json({ added: 0, already: true });
       const people = (body.people ?? {}) as Record<string, { key?: string; name?: string }>;
       const clients = (body.clients ?? {}) as Record<string, { id?: string; name?: string }>;
       const who = (n: string) => ({ key: str(people[n]?.key, 120) ?? n.toLowerCase(), name: str(people[n]?.name, 120) ?? n });
@@ -237,14 +238,15 @@ export async function POST(req: NextRequest) {
       const today = new Date().toISOString().slice(0, 10);
       let added = 0;
       for (const h of HIST_REVIEWS) {
-        if (have.has(h.id)) continue;
+        const id = histReviewId(h);
+        if (done.has(h.id) || have.has(id)) { done.add(h.id); continue; }
         const p = who(h.sdr);
         const c = h.client ? clients[h.client] : null;
         const at = `${h.evalDate}T12:00:00.000Z`;
         const evaluated = !!(h.strengths || h.improve || h.agreements.length || h.feedbackDate || h.callType);
         await saveReview({
-          id: h.id, callId: null, sdr: p.key, sdrName: p.name, leader: h.leader, client: str(c?.id, 120), clientName: str(c?.name, 120) ?? h.client,
-          callDate: h.callDate, dur: null, prospect: h.prospect, prospectJob: null, prospectCompany: null, alloScore: null, alloCrit: [],
+          id, callId: h.callId ?? null, sdr: p.key, sdrName: p.name, leader: h.leader, client: str(c?.id, 120), clientName: str(c?.name, 120) ?? h.client,
+          callDate: h.callDate, dur: null, prospect: h.prospect, prospectJob: null, prospectCompany: null, alloScore: h.alloScore ?? null, alloCrit: [],
           alloStrength: null, alloImprove: null, reason: "Planilla de feedback de Tati (antes del panel)", auto: null, autoPeriod: null,
           markedBy: "Planilla de Tati", markedAt: at, status: h.feedbackDate ? "feedback" : evaluated ? "evaluada" : "por_revisar",
           evalDate: evaluated ? h.evalDate : null, evaluator: evaluated ? "tzavala@bullseye-abm.com" : null, callType: h.callType, result: h.result,
@@ -252,15 +254,17 @@ export async function POST(req: NextRequest) {
           agreements: h.agreements.map((a, i) => ({ id: `${h.id}-${i + 1}`, text: a.text, resp: "SDR", due: a.due ?? null, state: "En curso" })),
           leaderComment: h.comment, updatedAt: at, updatedBy: "Planilla de Tati",
         });
+        done.add(h.id);
         added++;
       }
       for (const h of HIST_SESSIONS) {
-        if (have.has(h.id)) continue;
+        if (done.has(h.id) || have.has(h.id)) { done.add(h.id); continue; }
         const p = who(h.sdr);
         await saveSession({ id: h.id, sdr: p.key, sdrName: p.name, date: h.date, time: h.time, done: h.date < today, note: "Del calendario de la planilla de Tati", by: "Planilla de Tati", at: new Date().toISOString() });
+        done.add(h.id);
         added++;
       }
-      await setHistoryImported(email);
+      await setHistoryImported(email, done);
       const sheet = await syncCoachingSheet();
       return NextResponse.json({ added, sheet });
     }

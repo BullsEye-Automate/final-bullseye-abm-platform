@@ -8,6 +8,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { sendMail } from "@/lib/mailer";
 import { sheetsClient } from "@/lib/contratos/sheet";
 import { MEETING_EDITOR_EMAILS } from "../editors";
+import { HIST_V1_IDS } from "../coachingHistory";
 import { SESSION_HEADERS, SHEET_HEADERS, reviewToRow, sessionToRow, type Review, type Session } from "../coaching";
 
 const REV = "coaching:rev:";
@@ -127,13 +128,16 @@ export async function autoDone(period: string): Promise<Set<string>> {
 export const setAutoDone = (period: string, sdrs: Set<string>) => put(AUTO_DONE + period, [...sdrs]);
 
 // Historial de las planillas de Tati (lib/celulasSdr/coachingHistory.ts):
-// se importa una sola vez.
+// cada entrada se importa una sola vez (la marca guarda los ids ya cargados;
+// la primera versión no los guardaba = HIST_V1_IDS).
 const HIST_DONE = "coaching:historial:v1";
-export async function historyImported(): Promise<boolean> {
-  const { data } = await supabaseAdmin().from("allo_response_cache").select("cache_key").eq("cache_key", HIST_DONE).maybeSingle();
-  return !!data;
+export async function historyImportedIds(): Promise<Set<string>> {
+  const { data } = await supabaseAdmin().from("allo_response_cache").select("response").eq("cache_key", HIST_DONE).maybeSingle();
+  if (!data) return new Set();
+  const ids = (data.response as { ids?: string[] } | null)?.ids;
+  return new Set(ids ?? HIST_V1_IDS);
 }
-export const setHistoryImported = (by: string) => put(HIST_DONE, { by, at: new Date().toISOString() });
+export const setHistoryImported = (by: string, ids: Set<string>) => put(HIST_DONE, { by, at: new Date().toISOString(), ids: [...ids] });
 
 // ── Aviso a la habilitadora (pedido de Ingri, 22-dic-2026) ─────────────────
 // Cada llamada que alguien marca a mano para revisar le llega por correo a

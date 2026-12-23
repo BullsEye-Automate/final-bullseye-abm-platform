@@ -10,6 +10,8 @@
 
 export type HistReview = {
   id: string;
+  callId?: string;          // llamada de Allo (la revisión queda como `c-<callId>`)
+  alloScore?: number;
   sdr: string;              // nombre como está en la planilla
   leader: string;
   client: string | null;
@@ -30,6 +32,7 @@ const NIC = "Nicolle Nazar";
 const VAN = "Vanessa Abarzua";
 const FRIO = "Llamada en frío";
 const JAQUE_SEM = "Semana evaluada: 7 al 11 dic. Lo mejor: calidad de la comunicación. Lo bajo: discovery y contexto. Puntaje general: 63/100.";
+const PAME_SEM = "Semana evaluada: 14 al 18 dic. Lo mejor: comunicación y calidad. Lo bajo: discovery y propuesta de valor. Puntaje general: 59/100.";
 const MABEL_SEM = "Semana evaluada: 7 al 11 dic. Lo mejor: permiso (4/5) y calidad de la comunicación (4/5). Lo bajo: contexto (2/5) y propuesta de valor y relevancia (2/5). Puntaje general: 57/100.";
 
 export const HIST_REVIEWS: HistReview[] = [
@@ -159,6 +162,37 @@ export const HIST_REVIEWS: HistReview[] = [
     improve: "Explorar qué implican los cambios de recursos tecnológicos que mencionó la prospecta y qué relación podrían tener con privacidad y consentimiento.",
     feedbackDate: "2026-12-18", agreements: [{ text: "Realizar preguntas para sondear." }], comment: `${MABEL_SEM} En la planilla el cliente dice Nisum; la grabación estaba en la carpeta SR Soluciones.`,
   },
+  // ── Agregadas por Tati el 23-12-2026 (planilla de Nicolle, pestañas Pame e Ivo) ──
+  {
+    id: "h-n12", callId: "cll-17B32A38A874B550EF96B8C8B9C5DE33ED04CF5A", alloScore: 47, sdr: "Pamela", leader: NIC, client: "Simplex",
+    callDate: "2026-12-18", evalDate: "2026-12-23", prospect: null, callType: FRIO, result: "Seguimiento pactado",
+    strengths: "- Enviarás el material solicitado y pediste confirmación de recepción.\n- Quedó un próximo paso concreto por correo.",
+    improve: "- Indagar brevemente cuándo tendría sentido volver a conversar.\n- Preguntar si hay un ciclo o fecha futura en que revisen nuevas iniciativas.\n- Si hay fecha, acordar el siguiente contacto.",
+    feedbackDate: "2026-12-23", agreements: [{ text: "Preguntar cuándo se puede volver a llamar para retomar." }], comment: PAME_SEM,
+  },
+  {
+    id: "h-n13", callId: "cll-17AE01A601F1EEF5E1D7DA17DA2EEB91155A5768", alloScore: 56, sdr: "Pamela", leader: NIC, client: "SR Soluciones",
+    callDate: "2026-12-14", evalDate: "2026-12-23", prospect: null, callType: FRIO, result: "Seguimiento pactado",
+    strengths: "- Siguiente paso concreto.\n- Acuerdo de enviar información por correo.\n- Preguntaste por una nueva conexión.",
+    improve: "- Una pregunta inicial sobre su relación con los proyectos habría ayudado a orientar la conversación antes de presentar los servicios.\n- Preguntar si el prospecto participa en la canalización de requerimientos o si puede indicar cómo contactar a esa gerencia.\n- Falta acordar cuándo sería razonable retomar el contacto.",
+    feedbackDate: "2026-12-23",
+    agreements: [{ text: "No dejar espacios en blanco. Escucha activa." }, { text: "Role play: considerar juntarse con el equipo completo para revisar la propuesta de valor, los términos más comunes escuchados y aclarar términos." }],
+    comment: PAME_SEM,
+  },
+  {
+    id: "h-n14", callId: "cll-17B1C0F45FB344E21A77B241DEDDCCB2F324A813", alloScore: 55, sdr: "Pamela", leader: NIC, client: "CCCH",
+    callDate: "2026-12-17", evalDate: "2026-12-23", prospect: null, callType: FRIO, result: "Seguimiento pactado",
+    strengths: "- Paso concreto por correo con confirmación de respuesta en 1-2 días.\n- Respetaste la disponibilidad de la prospecta.",
+    improve: "- Sondear brechas y criterios de cambio.\n- Preguntas de seguimiento antes de proponer la reunión, por ejemplo: «¿Qué aspectos les funcionan bien y cuáles les gustaría mejorar de ese servicio?», para conectar la propuesta con una brecha real.",
+    feedbackDate: "2026-12-23", agreements: [{ text: "Realizar preguntas para entender mejor lo que le pueda faltar para ingresar." }], comment: PAME_SEM,
+  },
+  {
+    id: "h-n15", sdr: "Ivo", leader: NIC, client: "TD Synnex", callDate: "2026-12-18", evalDate: "2026-12-23", prospect: null,
+    callType: FRIO, result: null,
+    strengths: "- Muy buena presentación y explicación de la llamada.\n- Muy profesional. Se comprende perfecto.",
+    improve: null, feedbackDate: null, agreements: [],
+    comment: "Semana evaluada: 14 al 18 dic. Lo mejor: calidad de la comunicación (4/5). Lo bajo: discovery (2/5) y propuesta de valor (2/5). Puntaje general: 63/100. La llamada no se encontró en Allo.",
+  },
 ];
 
 // Pestañas «Calendario» de las dos planillas.
@@ -170,3 +204,10 @@ export const HIST_SESSIONS: HistSession[] = [
   { id: "hs-n3", sdr: "María José", date: "2026-12-24", time: null },
   { id: "hs-n4", sdr: "Sandra", date: "2026-12-24", time: null },
 ];
+
+// Lo que ya se importó con la primera versión (marca sin lista de ids).
+export const HIST_V1_IDS = [
+  ...["n01", "n02", "n03", "n04", "n05", "n06", "n07", "n08", "n09", "n10", "n11", "v01", "v02", "v03", "v04", "v05", "v06", "v07"].map((x) => `h-${x}`),
+  "hs-v1", "hs-v2", "hs-n1", "hs-n2", "hs-n3", "hs-n4",
+];
+export const histReviewId = (h: HistReview) => (h.callId ? `c-${h.callId}` : h.id);
