@@ -66,6 +66,9 @@ export const leerProb = () => leer<Record<string, number>>(`${RAIZ}prob`);
 export const guardarProb = (p: Record<string, number>) => guardar(`${RAIZ}prob`, p);
 export const leerCambio = () => leer<Cambio>(`${RAIZ}cambio`);
 export const guardarCambio = (c: Cambio) => guardar(`${RAIZ}cambio`, c);
+export type Respaldo = { id: string; by: string; at: string; ok: string | null; negocios: number; error: string | null };
+export const leerRespaldo = () => leer<Respaldo>(`${RAIZ}respaldo`);
+export const guardarRespaldo = (r: Respaldo) => guardar(`${RAIZ}respaldo`, r);
 export const leerLectura = () => leer<Lectura>(`${RAIZ}lectura`);
 export const guardarLectura = (l: Lectura) => guardar(`${RAIZ}lectura`, l);
 

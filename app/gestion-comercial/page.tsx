@@ -4,7 +4,7 @@
 // negocios de Consuelo. Embudo, seguimientos por fecha, vista general y lo que
 // llega de su correo o de Cote, que se modera antes de entrar a la cartera.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { IconLoader2, IconMail, IconPlus, IconRefresh, IconUpload } from "@tabler/icons-react";
+import { IconCloudUpload, IconLoader2, IconMail, IconPlus, IconRefresh, IconUpload } from "@tabler/icons-react";
 import { addDays, dayLong, dayMonthShort, DN, dow, isBusinessDay } from "@/lib/celulasSdr/calendar";
 import Proyeccion from "./Proyeccion";
 import { CIERRES, embudo, ETAPAS, habil, MONEDAS, type Cambio, type Datos, type Hito, type Propuesta, type Seguimiento } from "@/lib/gestionComercial/rules";
@@ -12,6 +12,7 @@ import { CIERRES, embudo, ETAPAS, habil, MONEDAS, type Cambio, type Datos, type 
 const API = "/api/gestion-comercial";
 type Panel = {
   hoy: string; prob: Record<string, number>; cambio: Cambio | null; segs: Seguimiento[]; propuestas: Propuesta[]; puede: { moderar: boolean; conectar: boolean };
+  respaldo: { id: string | null; ok: string | null; error: string | null; cuenta: string } | null;
   correo: { conectado: boolean; desde: string | null; ultima: string | null; error: string | null; faltan: number };
 };
 type Vista = "embudo" | "proyeccion" | "fecha" | "general" | "revisar";
@@ -61,6 +62,7 @@ export default function GestionComercialPage() {
   const [dlg, setDlg] = useState<Dialogo | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [falla, setFalla] = useState("");
+  const [link, setLink] = useState<string | null>(null);
   const ref = useRef<HTMLDialogElement>(null), archivo = useRef<HTMLInputElement>(null);
 
   const cargar = useCallback(async () => {
@@ -222,6 +224,26 @@ export default function GestionComercialPage() {
           {puede.conectar && (!correo.conectado || correo.error) && <a className="btn-primary text-xs" href="/api/gestion-comercial/gmail">{correo.conectado ? "Volver a conectar" : "Conectar mi Gmail"}</a>}
           {correo.conectado && <button className="btn-secondary text-xs" disabled={busy} onClick={() => void hacer({ action: "leer" }, (j) => `Se revisaron ${j.revisados} conversaciones: ${j.propuestos} por revisar.`)}><IconRefresh size={14} className={busy ? "animate-spin" : ""} /> Leer ahora</button>}
           {puede.conectar && correo.conectado && <button className="text-xs underline text-ink-muted" disabled={busy} onClick={() => { if (confirm("¿Desconectar tu Gmail? La cartera se mantiene, pero no llegarán más propuestas de tu correo.")) void hacer({ action: "desconectar" }, "Gmail desconectado."); }}>Desconectar</button>}
+        </div>
+      )}
+
+      {mod && data.respaldo && (
+        <div className="card mt-2 py-3 text-sm">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <IconCloudUpload size={18} className="shrink-0" />
+            <p className="flex-1 min-w-[200px]">
+              {!data.respaldo.id ? "Falta indicar la planilla de Drive donde se respalda la cartera." : <>Respaldo en Drive: cada cambio se copia a la planilla. {data.respaldo.ok && `Última copia: ${momento(data.respaldo.ok)}.`}{data.respaldo.error && <span className="text-danger-fg"> {data.respaldo.error}</span>}</>}
+            </p>
+            {data.respaldo.id && <a className="text-xs underline text-brand" href={`https://docs.google.com/spreadsheets/d/${data.respaldo.id}/edit`} target="_blank" rel="noopener noreferrer">Abrir planilla</a>}
+            {data.respaldo.error && <button className="btn-secondary text-xs" disabled={busy} onClick={() => void hacer({ action: "respaldar" }, "Respaldo al día.")}>Reintentar</button>}
+            <button className={data.respaldo.id ? "text-xs underline text-ink-muted" : "btn-primary text-xs"} onClick={() => setLink(link === null ? "" : null)}>{link !== null ? "Cancelar" : data.respaldo.id ? "Cambiar planilla" : "Conectar planilla"}</button>
+          </div>
+          {link !== null && (
+            <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void hacer({ action: "respaldo", link }, (j) => `Planilla conectada: ${j.negocios} negocios respaldados.`).then((ok) => { if (ok) setLink(null); }); }}>
+              <p className="text-xs text-ink-muted">1. Comparte la planilla como Editor con <b className="break-all select-all">{data.respaldo.cuenta || "la cuenta de servicio del portal"}</b>. 2. Pega aquí su link. El portal escribe solo en dos pestañas, «Portal - Negocios» y «Portal - Historial»; las demás no se tocan.</p>
+              <div className="flex flex-wrap gap-2"><input className="input flex-1 min-w-[200px]" type="url" required value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" aria-label="Link de la planilla" /><button className="btn-primary text-xs" disabled={busy}>Conectar</button></div>
+            </form>
+          )}
         </div>
       )}
 

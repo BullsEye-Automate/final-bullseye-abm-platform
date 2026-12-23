@@ -169,6 +169,19 @@ export function porMes(lista: Negocio[]): Mes[] {
   return out;
 }
 
+// ---------- respaldo en Google Sheets ----------
+export const TABS = ["Portal - Negocios", "Portal - Historial"] as const;
+export const idPlanilla = (link: string) => link.trim().match(/^https:\/\/docs\.google\.com\/spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,})/)?.[1] ?? null;
+export function tablas(segs: Seguimiento[]): (string | number)[][][] {
+  const l = [...segs].sort((a, b) => a.empresa.localeCompare(b.empresa) || a.id.localeCompare(b.id));
+  return [
+    [["ID", "Empresa", "Contacto", "Correo", "Etapa", "Estado", "Resultado", "Cerrado el", "Próximo paso", "Próximo seguimiento", "Hora", "Contexto", "Oferta al mes", "Por reunión", "Moneda", "Cierre estimado", "Probabilidad %", "Novedad", "Origen", "Enlace", "Último cambio", "Cambió"],
+      ...l.map((s) => [s.id, s.empresa, s.contacto, s.email, s.etapa, s.estado === "activo" ? "Activo" : "Cerrado", s.cierre, s.cerradoEl, s.accion, s.fecha, s.hora, s.contexto, s.monto ?? "", s.variable ?? "", s.moneda, s.cierreEst ?? "", s.prob ?? "", s.novedad, s.origen, s.enlace, s.at, s.by])],
+    [["ID", "Empresa", "Fecha", "Tipo", "Detalle", "Quién"],
+      ...l.flatMap((s) => s.historial.map((h) => [s.id, s.empresa, h.f, h.c ? "Comentario" : "Cambio", h.n, h.by ?? ""]))],
+  ];
+}
+
 // ---------- correos ----------
 export type Correo = { id: string; de: string; deNombre: string; para: string[]; asunto: string; fecha: number; lista: boolean; cuerpo: string };
 export const interno = (e: string) => /@(?:[a-z0-9-]+\.)*bullseye-abm\.com$/i.test(e);
