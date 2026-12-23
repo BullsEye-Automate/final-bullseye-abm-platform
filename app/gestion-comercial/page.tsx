@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconCloudUpload, IconLoader2, IconMail, IconPlus, IconRefresh, IconUpload } from "@tabler/icons-react";
 import { addDays, dayLong, dayMonthShort, DN, dow, isBusinessDay } from "@/lib/celulasSdr/calendar";
 import Proyeccion from "./Proyeccion";
+import Reuniones from "./Reuniones";
 import { CIERRES, embudo, ETAPAS, habil, MONEDAS, type Cambio, type Datos, type Hito, type Propuesta, type Seguimiento } from "@/lib/gestionComercial/rules";
 
 const API = "/api/gestion-comercial";
@@ -15,12 +16,12 @@ type Panel = {
   respaldo: { id: string | null; ok: string | null; error: string | null; cuenta: string } | null;
   correo: { conectado: boolean; desde: string | null; ultima: string | null; error: string | null; faltan: number };
 };
-type Vista = "embudo" | "proyeccion" | "fecha" | "general" | "revisar";
+type Vista = "embudo" | "reuniones" | "proyeccion" | "fecha" | "general" | "revisar";
 type Modo = "editar" | "comentar" | "listo" | "mover" | "aprobar" | "proponer";
 type Dialogo = { modo: Modo; seg: Seguimiento | null; prop: Propuesta | null };
 type Form = Omit<Datos, "monto" | "variable" | "prob"> & { monto: string; variable: string; prob: string; nota: string };
 
-const VISTAS: [Vista, string][] = [["embudo", "Embudo"], ["proyeccion", "Proyección"], ["fecha", "Por fecha"], ["general", "Vista general"], ["revisar", "Por revisar"]];
+const VISTAS: [Vista, string][] = [["embudo", "Embudo"], ["reuniones", "Reuniones"], ["proyeccion", "Proyección"], ["fecha", "Por fecha"], ["general", "Vista general"], ["revisar", "Por revisar"]];
 const GMAIL: Record<string, string> = {
   ok: "Tu Gmail quedó conectado. La primera lectura revisa los últimos 30 días.",
   sesion: "Solo Consuelo puede conectar su Gmail, entrando al portal con su propia sesión.",
@@ -267,6 +268,8 @@ export default function GestionComercialPage() {
           {!activos.length && nada}
         </>
       )}
+
+      {vista === "reuniones" && <Reuniones segs={segs} abrir={(id) => { const s = segs.find((x) => x.id === id); if (!s) return; if (s.estado === "cerrado") { setBuscar(s.empresa); setEtapa(""); setCerrados(true); ir("fecha"); } else abrir(mod ? "editar" : "proponer", s); }} />}
 
       {vista === "proyeccion" && <Proyeccion segs={segs} hoy={hoy} cambio={data.cambio} prob={data.prob} mod={mod} busy={busy} abrir={(id) => { const s = segs.find((x) => x.id === id); if (s) abrir(mod ? "editar" : "proponer", s); }} guardarProb={(prob) => void hacer({ action: "probabilidades", prob }, "Probabilidades guardadas.")} />}
 
