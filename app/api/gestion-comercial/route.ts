@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { currentUserEmail } from "@/lib/academiaSdr/server/client";
 import { esDuena, puedeModerar, puedeVer } from "@/lib/gestionComercial/access";
 import * as s from "@/lib/gestionComercial/server";
-import { conectarRespaldo, cuentaServicio, respaldar } from "@/lib/gestionComercial/respaldo";
+import { conectarRespaldo, cuentaServicio, leerPestanaInicial, respaldar } from "@/lib/gestionComercial/respaldo";
 import { leerConexion, leerLectura, leerRespaldo, quitarConexion } from "@/lib/gestionComercial/store";
 import { leerCorreo } from "@/lib/gestionComercial/sync";
 
@@ -60,6 +60,11 @@ export async function POST(req: NextRequest) {
       case "aprobar": await s.aprobar(id, datos, email); break;
       case "descartar": await s.descartar(id, email); break;
       case "importar": { const r = await s.importar(String(b.contenido ?? ""), email); await respaldar(); return NextResponse.json({ ok: true, ...r }); }
+      case "inicial": {
+        const x = await leerPestanaInicial();
+        if ("error" in x) return fail(x.error, 409);
+        const r = await s.cargarInicial(x.celdas, email); await respaldar(); return NextResponse.json({ ok: true, ...r });
+      }
       case "respaldo": { const r = await conectarRespaldo(String(b.link ?? ""), email); return "error" in r ? fail(r.error, 409) : NextResponse.json({ ok: true, ...r }); }
       case "respaldar": { const r = await respaldar(); return r && !r.error ? NextResponse.json({ ok: true }) : fail(r?.error ?? "No se pudo respaldar.", 409); }
       case "leer": { const r = await leerCorreo(); return r.ok ? NextResponse.json(r) : fail(r.motivo ?? "No se pudo leer el correo", 409); }

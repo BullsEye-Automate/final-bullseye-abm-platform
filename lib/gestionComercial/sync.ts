@@ -8,7 +8,21 @@ import { borrar, guardarLectura, insertar, leerConexion, leerLectura, listarPend
 // Lee el correo de Consuelo y deja propuestas «Por revisar». Nunca cambia la
 // cartera: eso lo hace una persona al aprobar. No se guarda el texto de los
 // correos, solo la propuesta (resumen y próximo paso) y el link al hilo.
-const PRIMERA_VEZ_DIAS = 30, MARGEN_MS = 60 * 60_000, TOPE_MS = 230_000, A_LA_VEZ = 4, INTENTOS = 3;
+const PRIMERA_VEZ_DIAS = 30, MARGEN_MS = 60 * 60_000, TOPE_MS = 210_000, A_LA_VEZ = 4, INTENTOS = 3, SEGUIDAS = 12;
+// Al subirla se releen los últimos 30 días una vez. 2 = antes una falla de Gmail
+// o de la IA contaba como intento y al tercero el correo se daba por leído.
+// Lo ya propuesto o resuelto no se repite (mismo id).
+const REV = 2;
+
+// Solo cuenta como intento lo que es culpa de ese correo; una falla de Gmail,
+// de la IA o de conexión se reintenta siempre.
+export function motivo(e: unknown): { texto: string; delCorreo: boolean } {
+  const { status, message: m = "", limite } = (e ?? {}) as { status?: number; message?: string; limite?: boolean };
+  if (/^Gmail \d/.test(m)) return { texto: limite ? "Gmail limitó la velocidad de lectura" : `Gmail respondió error ${status}`, delCorreo: status === 400 || status === 404 };
+  if (/credit balance/i.test(m)) return { texto: "la cuenta de IA no tiene saldo", delCorreo: false };
+  if (status) return { texto: status === 429 ? "la IA llegó a su límite de uso" : `la IA respondió error ${status}`, delCorreo: status === 400 || status === 413 };
+  return e instanceof SyntaxError ? { texto: "la IA no respondió en el formato esperado", delCorreo: true } : { texto: "falló la conexión", delCorreo: false };
+}
 
 const SISTEMA = `Eres asistente de Consuelo Contador, que vende los servicios de prospección B2B de BullsEye. Lees un hilo de su correo y decides si cambia algo en su cartera de negocios.
 
@@ -42,15 +56,17 @@ export async function leerCorreo(): Promise<Resultado> {
   if (!conexion) return { ok: false, motivo: "El Gmail de Consuelo no está conectado." };
   if (!(await tomarCandado())) return { ok: false, motivo: "Ya se está leyendo el correo. Espera unos minutos." };
   const inicio = Date.now(), hoy = chileToday();
-  const l: Lectura = (await leerLectura().catch(() => null)) ?? { desde: inicio - PRIMERA_VEZ_DIAS * 86_400_000, hilos: {}, fallos: {}, ultima: null, error: null, revisados: 0, propuestos: 0, faltan: 0 };
+  const previa = await leerLectura().catch(() => null);
+  const l: Lectura = previa?.rev === REV ? previa : { rev: REV, desde: inicio - PRIMERA_VEZ_DIAS * 86_400_000, hilos: {}, fallos: {}, ultima: null, error: null, revisados: 0, propuestos: 0, faltan: 0 };
   l.revisados = 0; l.propuestos = 0; l.error = null;
   try {
     const token = await acceso(conexion), todos = await hilosDesde(token, l.desde);
     const [segs, pendientes] = await Promise.all([listarSegs(), listarPendientes()]);
     const cola = todos.filter((h) => l.hilos[h.hilo] !== h.ultimo);
-    let i = 0, fallaron = 0;
+    let i = 0, fallaron = 0, seguidas = 0;
+    const motivos: Record<string, number> = {};
     const trabajar = async () => {
-      while (i < cola.length && Date.now() - inicio < TOPE_MS) {
+      while (i < cola.length && Date.now() - inicio < TOPE_MS && seguidas < SEGUIDAS) {
         const { hilo: id, ultimo } = cola[i++];
         try {
           const hilo = await leerHilo(token, id);
@@ -65,10 +81,12 @@ export async function leerCorreo(): Promise<Resultado> {
           }
           // Lo último del hilo reemplaza a lo que aún no se revisaba
           for (const v of pendientes.filter((x) => x.hilo === id && x.id !== `m-${id}-${ultimo}`)) if (p) await borrar(PROP + v.id, v.v);
-          l.hilos[id] = ultimo; delete l.fallos[id]; l.revisados++;
+          l.hilos[id] = ultimo; delete l.fallos[id]; l.revisados++; seguidas = 0;
         } catch (e) {
           console.error("[gestion-comercial] hilo no leído:", (e as Error).message);
-          l.fallos[id] = (l.fallos[id] ?? 0) + 1;
+          const x = motivo(e);
+          motivos[x.texto] = (motivos[x.texto] ?? 0) + 1;
+          if (x.delCorreo) l.fallos[id] = (l.fallos[id] ?? 0) + 1; else seguidas++;
           if (l.fallos[id] >= INTENTOS) { l.hilos[id] = ultimo; delete l.fallos[id]; } else fallaron++;
         }
       }
@@ -77,7 +95,7 @@ export async function leerCorreo(): Promise<Resultado> {
     l.faltan = cola.length - i + fallaron;
     // La marca avanza solo si no quedó nada pendiente; si no, la próxima corrida sigue
     if (!l.faltan) { l.desde = inicio - MARGEN_MS; const vigentes = new Set(todos.map((h) => h.hilo)); l.hilos = Object.fromEntries(Object.entries(l.hilos).filter(([h]) => vigentes.has(h))); }
-    if (fallaron) l.error = `${fallaron} ${fallaron === 1 ? "correo no se pudo" : "correos no se pudieron"} leer; se reintenta solo.`;
+    if (fallaron) l.error = `${fallaron} ${fallaron === 1 ? "correo no se pudo" : "correos no se pudieron"} leer (${Object.entries(motivos).sort((a, b) => b[1] - a[1])[0][0]}); se reintenta solo.`;
   } catch (e) {
     l.error = (e as Error).message;
   }

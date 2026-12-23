@@ -45,11 +45,26 @@ export async function acceso(c: Conexion): Promise<string> {
   throw new Error(d.error === "invalid_grant" ? "La conexión con Gmail venció: Consuelo debe volver a conectarla." : "Google no respondió al renovar la conexión con Gmail.");
 }
 
+// Gmail limita cuánto se lee por minuto: se espacian los hilos y, si igual
+// frena, se espera y se vuelve a pedir.
+export class ErrorGmail extends Error { constructor(public status: number, m: string, public limite: boolean) { super(`Gmail ${status}: ${m}`); } }
+const ESPERAS = [2_000, 5_000, 12_000, 25_000], ENTRE_HILOS_MS = 500;
+const dormir = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+let turno = 0;
+async function esperarTurno() {
+  const ahora = Date.now(), mio = Math.max(ahora, turno);
+  turno = mio + ENTRE_HILOS_MS;
+  if (mio > ahora) await dormir(mio - ahora);
+}
 async function pedir<T>(token: string, ruta: string): Promise<T> {
-  const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${ruta}`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } });
-  const d = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`Gmail ${res.status}: ${d?.error?.message ?? "error"}`);
-  return d as T;
+  for (let i = 0; ; i++) {
+    const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${ruta}`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } });
+    const d = await res.json().catch(() => ({}));
+    if (res.ok) return d as T;
+    const m = String(d?.error?.message ?? "error"), limite = res.status === 429 || (res.status === 403 && /rate|quota/i.test(`${m} ${JSON.stringify(d?.error?.errors ?? "")}`));
+    if (i >= ESPERAS.length || !(limite || res.status >= 500)) throw new ErrorGmail(res.status, m, limite);
+    await dormir(ESPERAS[i]);
+  }
 }
 
 // Hilos con mensajes desde `desde`, del más antiguo al más nuevo, con su último mensaje
@@ -85,6 +100,7 @@ export function aCorreo(m: Mensaje): Correo {
   };
 }
 export async function leerHilo(token: string, id: string): Promise<Correo[]> {
+  await esperarTurno();
   const d = await pedir<{ messages?: Mensaje[] }>(token, `threads/${encodeURIComponent(id)}?format=full`);
   return (d.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT") && !m.labelIds?.includes("TRASH")).map(aCorreo).sort((a, b) => a.fecha - b.fecha);
 }

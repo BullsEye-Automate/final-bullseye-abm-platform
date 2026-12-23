@@ -57,6 +57,7 @@ export type Lectura = {
   hilos: Record<string, string>;    // hilo → último mensaje revisado
   fallos: Record<string, number>;   // hilo → intentos fallidos
   ultima: string | null; error: string | null; revisados: number; propuestos: number; faltan: number;
+  rev?: number;                     // versión de la lectura (REV en sync.ts)
 };
 const guardar = async (key: string, response: unknown, dias?: number) => {
   const { error } = await db().upsert({ cache_key: key, response, expires_at: vence(dias) }, { onConflict: "cache_key" });

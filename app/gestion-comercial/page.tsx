@@ -7,7 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconCloudUpload, IconLoader2, IconMail, IconPlus, IconRefresh, IconUpload } from "@tabler/icons-react";
 import { addDays, dayLong, dayMonthShort, DN, dow, isBusinessDay } from "@/lib/celulasSdr/calendar";
 import Proyeccion from "./Proyeccion";
-import { CIERRES, embudo, ETAPAS, habil, MONEDAS, type Cambio, type Datos, type Hito, type Propuesta, type Seguimiento } from "@/lib/gestionComercial/rules";
+import Reuniones, { type DatosReuniones } from "./Reuniones";
+import Ficha, { Nota, NombreNegocio, oferta } from "./Ficha";
+import { ultimaNota } from "@/lib/gestionComercial/reuniones";
+import { CIERRES, embudo, ETAPAS, habil, MONEDAS, SERVICIOS, VENDEDORES, type Cambio, type Datos, type Hito, type Propuesta, type Seguimiento } from "@/lib/gestionComercial/rules";
 
 const API = "/api/gestion-comercial";
 type Panel = {
@@ -15,12 +18,12 @@ type Panel = {
   respaldo: { id: string | null; ok: string | null; error: string | null; cuenta: string } | null;
   correo: { conectado: boolean; desde: string | null; ultima: string | null; error: string | null; faltan: number };
 };
-type Vista = "embudo" | "proyeccion" | "fecha" | "general" | "revisar";
+type Vista = "embudo" | "reuniones" | "proyeccion" | "fecha" | "general" | "revisar";
 type Modo = "editar" | "comentar" | "listo" | "mover" | "aprobar" | "proponer";
 type Dialogo = { modo: Modo; seg: Seguimiento | null; prop: Propuesta | null };
 type Form = Omit<Datos, "monto" | "variable" | "prob"> & { monto: string; variable: string; prob: string; nota: string };
 
-const VISTAS: [Vista, string][] = [["embudo", "Embudo"], ["proyeccion", "Proyección"], ["fecha", "Por fecha"], ["general", "Vista general"], ["revisar", "Por revisar"]];
+const VISTAS: [Vista, string][] = [["embudo", "Embudo"], ["reuniones", "Reuniones"], ["proyeccion", "Proyección"], ["fecha", "Por fecha"], ["general", "Vista general"], ["revisar", "Por revisar"]];
 const GMAIL: Record<string, string> = {
   ok: "Tu Gmail quedó conectado. La primera lectura revisa los últimos 30 días.",
   sesion: "Solo Consuelo puede conectar su Gmail, entrando al portal con su propia sesión.",
@@ -30,13 +33,12 @@ const GMAIL: Record<string, string> = {
   error: "Google no completó la conexión. Vuelve a intentarlo; si se repite, avísale a Ingri.",
 };
 const plata = (n: number, m: string) => `${m} ${n.toLocaleString("es-CL")}`;
-const oferta = (d: Datos) => [d.monto ? `${plata(d.monto, d.moneda)} al mes` : "", d.variable ? `${plata(d.variable, d.moneda)} por reunión` : ""].filter(Boolean).join(" + ");
 const montos = (m: Record<string, number>) => Object.entries(m).map(([k, v]) => plata(v, k)).join(" · ");
-const momento = (iso: string) => new Date(iso).toLocaleString("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const momento = (iso: string) => new Date(iso).toLocaleString("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const orden = (a: Seguimiento, b: Seguimiento) => (a.fecha + (a.hora || "99")).localeCompare(b.fecha + (b.hora || "99"));
 const minus = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const aNumero = (s: string) => (s.trim() ? Number(s.trim().replace(",", ".")) : null);
-const aForm = (d: Datos): Form => ({ empresa: d.empresa, contacto: d.contacto, email: d.email, etapa: d.etapa, accion: d.accion, contexto: d.contexto, fecha: d.fecha, hora: d.hora, moneda: d.moneda, sugerida: d.sugerida, monto: d.monto?.toString() ?? "", variable: d.variable?.toString() ?? "", cierreEst: d.cierreEst ?? "", prob: d.prob?.toString() ?? "", nota: "" });
+const aForm = (d: Datos): Form => ({ empresa: d.empresa, contacto: d.contacto, email: d.email, etapa: d.etapa, accion: d.accion, contexto: d.contexto, fecha: d.fecha, hora: d.hora, moneda: d.moneda, sugerida: d.sugerida, monto: d.monto?.toString() ?? "", variable: d.variable?.toString() ?? "", cierreEst: d.cierreEst ?? "", prob: d.prob?.toString() ?? "", servicios: d.servicios ?? [], vendedor: d.vendedor ?? "", nota: "" });
 const QUIEN: Record<string, string> = { ccontador: "Consuelo", ihincapie: "Ingri", jkarmy: "Cote" };
 const quien = (by?: string) => { const u = (by ?? "").split("@")[0]; return QUIEN[u] ?? u; };
 const Comentarios = ({ de }: { de: Hito[] }) => {
@@ -55,6 +57,7 @@ export default function GestionComercialPage() {
   const [aviso, setAviso] = useState<{ t: string; deshacer?: string } | null>(null);
   const [vista, setVista] = useState<Vista>("embudo");
   const [etapa, setEtapa] = useState("");
+  const [vendedor, setVendedor] = useState(""); // "" = todos, "-" = sin definir
   const [buscar, setBuscar] = useState("");
   const [cerrados, setCerrados] = useState(false);
   const [dia, setDia] = useState("");
@@ -62,23 +65,39 @@ export default function GestionComercialPage() {
   const [dlg, setDlg] = useState<Dialogo | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [falla, setFalla] = useState("");
+  const [faltas, setFaltas] = useState<string[]>([]);
   const [link, setLink] = useState<string | null>(null);
+  const [reu, setReu] = useState<{ data: DatosReuniones | null; error: string }>({ data: null, error: "" });
+  const [ficha, setFicha] = useState("");
   const ref = useRef<HTMLDialogElement>(null), archivo = useRef<HTMLInputElement>(null);
 
   const cargar = useCallback(async () => {
     const r = await fetch(API), j = await r.json().catch(() => ({}));
-    if (!r.ok) { setError(j.error || "No se pudo cargar la cartera."); return; }
-    setError(""); setData(j);
+    if (!r.ok) { setError(j.error || "No se pudo cargar la cartera."); return false; }
+    setError(""); setData(j); return true;
+  }, []);
+  // Aparte: Peitho puede tardar y la cartera no lo espera
+  const cargarReu = useCallback(async () => {
+    setReu((x) => ({ ...x, error: "" })); // al actualizar, lo anterior sigue a la vista
+    const r = await fetch(`${API}/reuniones`).catch(() => null), j = await r?.json().catch(() => null);
+    setReu(r?.ok && j ? { data: j, error: "" } : { data: null, error: j?.error ?? "No se pudieron cargar las reuniones." });
+    return !!(r?.ok && j);
   }, []);
   useEffect(() => {
-    void cargar();
+    void cargar(); void cargarReu();
     const q = new URLSearchParams(window.location.search), g = q.get("gmail"), v = q.get("vista") as Vista;
     if (g && GMAIL[g]) setAviso({ t: GMAIL[g] });
     if (VISTAS.some(([k]) => k === v)) setVista(v);
     if (g) window.history.replaceState({}, "", "/gestion-comercial");
-  }, [cargar]);
+  }, [cargar, cargarReu]);
   useEffect(() => { if (dlg && !ref.current?.open) ref.current?.showModal(); if (!dlg && ref.current?.open) ref.current.close(); }, [dlg]);
 
+  async function actualizar() {
+    setBusy(true); setAviso(null);
+    try { const [ok, reuOk] = await Promise.all([cargar(), cargarReu()]); setAviso({ t: !ok ? "No se pudo actualizar la cartera. Inténtalo de nuevo." : reuOk ? "Datos actualizados." : "Cartera actualizada, pero no se pudieron traer las reuniones." }); }
+    catch { setAviso({ t: "No se pudo actualizar. Revisa tu conexión e inténtalo de nuevo." }); }
+    finally { setBusy(false); }
+  }
   const ir = (v: Vista) => { setVista(v); window.history.replaceState({}, "", `/gestion-comercial?vista=${v}`); };
 
   async function hacer(body: Record<string, unknown>, ok: string | ((j: any) => string), deshacer?: string): Promise<boolean> {
@@ -97,7 +116,7 @@ export default function GestionComercialPage() {
 
   function abrir(modo: Modo, seg: Seguimiento | null, prop: Propuesta | null = null) {
     const hoy = data!.hoy;
-    const base: Datos = prop?.datos ?? seg ?? { empresa: "", contacto: "", email: "", etapa: "En seguimiento", accion: "", contexto: "", fecha: habil(addDays(hoy, 1)), hora: "", monto: null, variable: null, moneda: "UF", sugerida: false, cierreEst: "", prob: null };
+    const base: Datos = prop?.datos ?? seg ?? { empresa: "", contacto: "", email: "", etapa: "En seguimiento", accion: "", contexto: "", fecha: habil(addDays(hoy, 1)), hora: "", monto: null, variable: null, moneda: "UF", sugerida: false, cierreEst: "", prob: null, servicios: [], vendedor: "" };
     setForm({ ...aForm(base), ...(modo === "listo" ? { fecha: habil(addDays(hoy, 7)), hora: "" } : {}) });
     setFalla(""); setDlg({ modo, seg, prop });
   }
@@ -115,17 +134,25 @@ export default function GestionComercialPage() {
     else void hacer({ action: "guardar", ...llave, nota, datos }, "Guardado.");
   }
 
-  const tramos = useMemo(() => (data ? embudo(data.segs, data.hoy) : []), [data]);
+  const vistos = useMemo(() => (data?.segs ?? []).filter((s) => !vendedor || (s.vendedor || "-") === vendedor), [data, vendedor]);
+  const tramos = useMemo(() => (data ? embudo(vistos, data.hoy) : []), [data, vistos]);
   if (error && !data) return <div className="p-6"><div className="card text-sm bg-danger-bg text-danger-fg">{error}</div></div>;
   if (!data) return <div className="p-6 text-sm text-ink-muted"><IconLoader2 size={16} className="animate-spin inline" /> Cargando la cartera…</div>;
 
   const { hoy, segs, propuestas, puede, correo } = data, mod = puede.moderar;
-  const activos = segs.filter((s) => s.estado === "activo");
+  // Sin respuesta de Peitho no se afirma que un negocio no tiene nota
+  const reuniones = reu.data && !reu.data.avisoPeitho ? reu.data.reuniones : null;
+  const nombre = (s: Seguimiento) => <NombreNegocio s={s} reuniones={reuniones} abrir={() => setFicha(s.id)} />;
+  const nota = (s: Seguimiento) => { const r = ultimaNota(s, reuniones ?? []); return r && <Nota n={r.exito!} />; };
+  const enFicha = segs.find((s) => s.id === ficha);
+  const desde = (modo: Modo, s: Seguimiento) => { setFicha(""); abrir(modo, s); };
+  const conFiltro = !["reuniones", "revisar"].includes(vista); // esas dos vistas muestran todo
+  const activos = (conFiltro ? vistos : segs).filter((s) => s.estado === "activo");
   const q = minus(buscar.trim());
-  const filtrados = segs.filter((s) => (s.estado === "cerrado") === cerrados && (!etapa || s.etapa === etapa) && (!q || minus(`${s.empresa} ${s.contacto}`).includes(q))).sort(orden);
+  const filtrados = vistos.filter((s) => (s.estado === "cerrado") === cerrados && (!etapa || s.etapa === etapa) && (!q || minus(`${s.empresa} ${s.contacto}`).includes(q))).sort(orden);
   const atrasados = activos.filter((s) => s.fecha < hoy).length, paraHoy = activos.filter((s) => s.fecha === hoy).length;
   const max = Math.max(1, ...tramos.map((t) => t.negocios)), anio = hoy.slice(0, 4);
-  const cerradosDe = (c: string) => segs.filter((s) => s.estado === "cerrado" && s.cierre === c && s.cerradoEl.startsWith(anio)).length;
+  const cerradosDe = (c: string) => vistos.filter((s) => s.estado === "cerrado" && s.cierre === c && s.cerradoEl.startsWith(anio)).length;
   const dias: string[] = [];
   for (let d = hoy; dias.length < 10; d = addDays(d, 1)) if (isBusinessDay(d)) dias.push(d);
 
@@ -135,13 +162,14 @@ export default function GestionComercialPage() {
       <article key={s.id} className="card grid gap-3 md:grid-cols-[92px_minmax(0,1fr)_auto]">
         <div className={`text-sm font-semibold ${tarde ? "text-danger-fg" : ""}`}>{dayMonthShort(s.fecha)}<div className="text-xs font-normal">{tarde ? `${n} ${n === 1 ? "día" : "días"} tarde` : `${DN[dow(s.fecha)]} ${s.hora}`}</div></div>
         <div className="min-w-0 space-y-1">
-          <h3 className="font-semibold">{s.empresa} <span className="text-xs font-normal text-ink-muted">{activo ? s.etapa : s.cierre}</span></h3>
+          <h3 className="font-semibold">{nombre(s)} <span className="text-xs font-normal text-ink-muted">{activo ? s.etapa : s.cierre}</span> {nota(s)}</h3>
           <p className="text-sm">{s.accion}</p>
           {s.novedad && <p className="text-sm text-success-fg">Novedad: {s.novedad}</p>}
           {s.contexto && <p className="text-sm text-ink-muted whitespace-pre-line">{s.contexto}</p>}
-          {oferta(s) && <p className="text-xs font-medium">{oferta(s)}</p>}
+          {(oferta(s) || s.servicios?.length > 0) && <p className="text-xs font-medium">{[s.servicios?.join(", "), oferta(s)].filter(Boolean).join(" · ")}</p>}
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
             {(s.contacto || s.email) && <span className="text-ink-muted break-all">{[s.contacto, s.email].filter(Boolean).join(" · ")}</span>}
+            <span className="text-ink-muted">Vendedor: {s.vendedor || "sin definir"}</span>
             {s.enlace && <a className="text-brand underline" href={s.enlace} target="_blank" rel="noopener noreferrer">Abrir correo o evento</a>}
             {activo && !s.agendado && <a className="text-brand underline" href={calendario(s)} target="_blank" rel="noopener noreferrer">Poner en mi calendario</a>}
             {activo && s.sugerida && <span className="text-warning-fg">Fecha sugerida</span>}
@@ -163,12 +191,12 @@ export default function GestionComercialPage() {
   };
   const tabla = (lista: Seguimiento[]) => (
     <div className="card overflow-x-auto p-0">
-      <table className="w-full text-sm min-w-[720px]">
-        <thead><tr className="text-left text-xs text-ink-muted border-b">{["Empresa", "Próximo paso", "Contacto", "Oferta", "Fecha"].map((t) => <th key={t} className="px-4 py-2 font-medium">{t}</th>)}</tr></thead>
+      <table className="w-full text-sm min-w-[920px]">
+        <thead><tr className="text-left text-xs text-ink-muted border-b">{["Empresa", "Próximo paso", "Contacto", "Vendedor", "Oferta", "Éxito según Peitho", "Fecha"].map((t) => <th key={t} className="px-4 py-2 font-medium">{t}</th>)}</tr></thead>
         <tbody>{lista.map((s) => (
           <tr key={s.id} className="border-b last:border-0 align-top">
-            <td className="px-4 py-2 font-medium"><button className="text-left underline underline-offset-2" onClick={() => (s.estado === "cerrado" ? (setBuscar(s.empresa), ir("fecha")) : abrir(mod ? "editar" : "proponer", s))}>{s.empresa}</button></td>
-            <td className="px-4 py-2">{s.accion}</td><td className="px-4 py-2">{s.contacto || "Sin contacto"}</td><td className="px-4 py-2 text-xs">{oferta(s) || "Sin monto"}</td>
+            <td className="px-4 py-2 font-medium">{nombre(s)}</td>
+            <td className="px-4 py-2">{s.accion}</td><td className="px-4 py-2">{s.contacto || "Sin contacto"}</td><td className="px-4 py-2">{s.vendedor || <span className="text-xs text-ink-muted">Sin definir</span>}</td><td className="px-4 py-2 text-xs">{oferta(s) || "Sin monto"}{s.servicios?.length > 0 && <span className="block text-ink-muted">{s.servicios.join(", ")}</span>}</td><td className="px-4 py-2">{nota(s) ?? <span className="text-xs text-ink-muted">{reuniones ? "Sin nota" : "Sin dato"}</span>}</td>
             <td className={`px-4 py-2 whitespace-nowrap ${s.estado === "activo" && s.fecha < hoy ? "text-danger-fg font-medium" : ""}`}>{s.estado === "cerrado" ? s.cierre : s.fecha === hoy ? "Hoy" : dayMonthShort(s.fecha)}{s.estado === "activo" && s.hora ? `, ${s.hora}` : ""}{s.estado === "activo" && s.fecha < hoy ? " (atrasado)" : ""}</td>
           </tr>))}
         </tbody>
@@ -194,6 +222,11 @@ export default function GestionComercialPage() {
     await hacer({ action: "importar", contenido: await f.text() }, (j) => `${j.cargados} seguimientos cargados.${j.yaEstaban ? ` ${j.yaEstaban} ya estaban y no se tocaron.` : ""}${j.invalidos ? ` ${j.invalidos} no se pudieron leer.` : ""}`);
     if (archivo.current) archivo.current.value = "";
   };
+  const inicial = async () => {
+    if (!confirm("¿Cargar la pestaña «Inicial» de la planilla? Agrega los negocios que faltan y actualiza los que nadie ha editado en el portal. En los ya editados, solo completa lo vacío.")) return;
+    setFaltas([]);
+    await hacer({ action: "inicial" }, (j) => { setFaltas(j.errores); return `Planilla cargada: ${j.nuevos} nuevos, ${j.actualizados} actualizados y ${j.sinCambios} sin cambios.${j.errores.length ? ` ${j.errores.length} filas por corregir.` : ""}`; });
+  };
   const campo = (k: keyof Form, t: string, p: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label className="block text-xs text-ink-muted">{t}<input className="input mt-1 text-ink" value={String(form![k])} onChange={(e) => setForm({ ...form!, [k]: e.target.value })} {...p} /></label>
   );
@@ -206,9 +239,10 @@ export default function GestionComercialPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Gestión Comercial</h1>
-          <p className="text-sm text-ink-muted">Cartera de Consuelo. Hoy, {dayLong(hoy)}: {paraHoy} para hoy, {atrasados} {atrasados === 1 ? "atrasado" : "atrasados"}, {activos.length} activos.</p>
+          <p className="text-sm text-ink-muted">{conFiltro && vendedor ? (vendedor === "-" ? "Negocios sin vendedor definido" : `Cartera de ${vendedor}`) : "Cartera completa"}. Hoy, {dayLong(hoy)}: {paraHoy} para hoy, {atrasados} {atrasados === 1 ? "atrasado" : "atrasados"}, {activos.length} activos.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button className="btn-secondary" disabled={busy} onClick={() => void actualizar()}><IconRefresh size={16} className={busy ? "animate-spin" : ""} /> Actualizar</button>
           {mod && <><input ref={archivo} type="file" accept=".html,.json" className="hidden" onChange={(e) => void subir(e.target.files?.[0])} /><button className="btn-secondary" disabled={busy} onClick={() => archivo.current?.click()}><IconUpload size={16} /> Cargar archivo</button></>}
           <button className="btn-primary" disabled={busy} onClick={() => abrir(mod ? "editar" : "proponer", null)}><IconPlus size={16} /> {mod ? "Agregar negocio" : "Proponer negocio"}</button>
         </div>
@@ -236,8 +270,10 @@ export default function GestionComercialPage() {
             </p>
             {data.respaldo.id && <a className="text-xs underline text-brand" href={`https://docs.google.com/spreadsheets/d/${data.respaldo.id}/edit`} target="_blank" rel="noopener noreferrer">Abrir planilla</a>}
             {data.respaldo.error && <button className="btn-secondary text-xs" disabled={busy} onClick={() => void hacer({ action: "respaldar" }, "Respaldo al día.")}>Reintentar</button>}
+            {data.respaldo.id && <button className="btn-secondary text-xs" disabled={busy} onClick={() => void inicial()}>Cargar pestaña «Inicial»</button>}
             <button className={data.respaldo.id ? "text-xs underline text-ink-muted" : "btn-primary text-xs"} onClick={() => setLink(link === null ? "" : null)}>{link !== null ? "Cancelar" : data.respaldo.id ? "Cambiar planilla" : "Conectar planilla"}</button>
           </div>
+          {faltas.length > 0 && <ul role="alert" className="mt-2 text-xs text-danger-fg space-y-1">{faltas.map((x) => <li key={x}>{x}</li>)}</ul>}
           {link !== null && (
             <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void hacer({ action: "respaldo", link }, (j) => `Planilla conectada: ${j.negocios} negocios respaldados.`).then((ok) => { if (ok) setLink(null); }); }}>
               <p className="text-xs text-ink-muted">1. Comparte la planilla como Editor con <b className="break-all select-all">{data.respaldo.cuenta || "la cuenta de servicio del portal"}</b>. 2. Pega aquí su link. El portal escribe solo en dos pestañas, «Portal - Negocios» y «Portal - Historial»; las demás no se tocan.</p>
@@ -250,6 +286,12 @@ export default function GestionComercialPage() {
       <div className="flex flex-wrap gap-1 mt-5 border-b" role="group" aria-label="Vista">
         {VISTAS.map(([k, t]) => <button key={k} aria-pressed={vista === k} onClick={() => ir(k)} className={`px-3 py-2 text-sm -mb-px border-b-2 ${vista === k ? "border-brand text-brand font-medium" : "border-transparent text-ink-muted"}`}>{t}{k === "revisar" && propuestas.length > 0 && <span className="ml-1.5 px-1.5 rounded-full text-xs bg-warning-bg text-warning-fg">{propuestas.length}</span>}</button>)}
       </div>
+
+      {conFiltro && (
+        <label className="mt-4 flex flex-wrap items-center gap-2 text-sm">Vendedor
+          <select aria-label="Vendedor" className="input w-auto" value={vendedor} onChange={(e) => setVendedor(e.target.value)}><option value="">Todos</option>{VENDEDORES.map((v) => <option key={v}>{v}</option>)}<option value="-">Sin definir</option></select>
+        </label>
+      )}
 
       {vista === "embudo" && (
         <>
@@ -268,7 +310,9 @@ export default function GestionComercialPage() {
         </>
       )}
 
-      {vista === "proyeccion" && <Proyeccion segs={segs} hoy={hoy} cambio={data.cambio} prob={data.prob} mod={mod} busy={busy} abrir={(id) => { const s = segs.find((x) => x.id === id); if (s) abrir(mod ? "editar" : "proponer", s); }} guardarProb={(prob) => void hacer({ action: "probabilidades", prob }, "Probabilidades guardadas.")} />}
+      {vista === "reuniones" && <Reuniones data={reu.data} error={reu.error} cargar={() => void cargarReu()} segs={segs} abrir={setFicha} />}
+
+      {vista === "proyeccion" && <Proyeccion segs={vistos} hoy={hoy} cambio={data.cambio} prob={data.prob} mod={mod} busy={busy} nombre={(id) => { const s = segs.find((x) => x.id === id); return s && nombre(s); }} nota={(id) => { const s = segs.find((x) => x.id === id); return s && nota(s); }} guardarProb={(prob) => void hacer({ action: "probabilidades", prob }, "Probabilidades guardadas.")} />}
 
       {vista === "fecha" && (
         <>
@@ -305,6 +349,11 @@ export default function GestionComercialPage() {
         </div>
       )}
 
+      {enFicha && (
+        <Ficha key={enFicha.id} s={enFicha} prob={data.prob} reuniones={reuniones} avisoReuniones={reu.error || reu.data?.avisoPeitho || (reu.data ? "" : "Cargando reuniones…")} comentarios={<Comentarios de={enFicha.historial} />} cerrar={() => setFicha("")}
+          acciones={enFicha.estado === "cerrado" ? null : mod ? <><button className="btn-primary text-xs" onClick={() => desde("editar", enFicha)}>Editar</button><button className="btn-secondary text-xs" onClick={() => desde("comentar", enFicha)}>Comentar</button><button className="btn-secondary text-xs" onClick={() => desde("listo", enFicha)}>Listo</button></> : <button className="btn-secondary text-xs" onClick={() => desde("proponer", enFicha)}>Proponer cambio</button>} />
+      )}
+
       <dialog ref={ref} onClose={() => setDlg(null)} aria-labelledby="gc-titulo" className="rounded-card p-5 w-[min(600px,calc(100vw-24px))] max-h-[92vh] overflow-auto backdrop:bg-black/40">
         {dlg && form && (
           <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); enviar(); }}>
@@ -315,7 +364,12 @@ export default function GestionComercialPage() {
                 <div className="grid sm:grid-cols-2 gap-3">
                   {campo("empresa", "Empresa")}{campo("contacto", "Contacto")}{campo("email", "Correo", { type: "email" })}
                   <label className="block text-xs text-ink-muted">Etapa<select className="input mt-1 text-ink" value={form.etapa} onChange={(e) => setForm({ ...form, etapa: e.target.value })}>{ETAPAS.map((e) => <option key={e}>{e}</option>)}</select></label>
+                  <label className="block text-xs text-ink-muted">Vendedor<select className="input mt-1 text-ink" value={form.vendedor} onChange={(e) => setForm({ ...form, vendedor: e.target.value })}><option value="">Sin definir</option>{VENDEDORES.map((v) => <option key={v}>{v}</option>)}</select></label>
                 </div>
+                <fieldset>
+                  <legend className="text-xs text-ink-muted">Tipo de servicio (puedes elegir más de uno)</legend>
+                  <div className="flex flex-wrap gap-2 mt-1">{SERVICIOS.map((x) => { const on = form.servicios.includes(x); return <label key={x} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer ${on ? "border-brand bg-brand-tint" : ""}`}><input type="checkbox" checked={on} onChange={() => setForm({ ...form, servicios: on ? form.servicios.filter((y) => y !== x) : [...form.servicios, x] })} />{x}</label>; })}</div>
+                </fieldset>
                 {campo("accion", "Qué hacer")}{area("contexto", "Contexto")}
                 <div className="grid grid-cols-3 gap-3">
                   {campo("monto", "Oferta al mes", { inputMode: "decimal" })}{campo("variable", "Por reunión", { inputMode: "decimal" })}

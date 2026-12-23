@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { chileToday } from "@/lib/celulasSdr/calendar";
-import { CIERRES, desdeArchivo, habil, leerArchivo, limpiarProb, validar, type Datos, type Hito, type Propuesta, type Seguimiento } from "./rules";
+import { CIERRES, calzarInicial, desdeArchivo, habil, leerArchivo, leerInicial, mezclarInicial, limpiarProb, validar, type Datos, type Hito, type Propuesta, type Seguimiento } from "./rules";
 import { valorCambio } from "./cambio";
 import { borrar, guardarProb, insertar, leerProb, leer, listarPendientes, listarSegs, PROP, reemplazar, SEG, type Guardado } from "./store";
 
@@ -9,7 +9,7 @@ export class Aviso extends Error { constructor(m: string, public status = 400) {
 const CONFLICTO = "Otra persona cambió este seguimiento recién. Ya se actualizó: revisa y vuelve a intentarlo.";
 const nuevoId = () => `s${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
 // Lo guardado antes del 23-dic-2026 no traía cierre estimado ni probabilidad
-const limpio = ({ prev: _prev, ...s }: Guardado): Seguimiento => ({ ...s, cierreEst: s.cierreEst ?? "", prob: s.prob ?? null });
+const limpio = ({ prev: _prev, ...s }: Guardado): Seguimiento => ({ ...s, cierreEst: s.cierreEst ?? "", prob: s.prob ?? null, servicios: s.servicios ?? [], vendedor: s.vendedor ?? "" });
 
 export async function panel() {
   const hoy = chileToday();
@@ -37,7 +37,7 @@ const exigir = (x: unknown): Datos => {
 // Si se mueve la fecha, lo que estaba agendado en el calendario ya no vale
 const agenda = (s: Seguimiento, d: Pick<Datos, "fecha" | "hora">) => s.agendado && s.fecha === d.fecha && s.hora === d.hora;
 const nuevo = (id: string, d: Datos, by: string, extra: Partial<Seguimiento>): Guardado => ({
-  ...d, id, v: 1, estado: "activo", cierre: "", cerradoEl: "", agendado: false, enlace: "", novedad: "", origen: "manual", historial: [], at: new Date().toISOString(), by, ...extra, prev: null,
+  ...d, id, v: 1, estado: "activo", cierre: "", cerradoEl: "", agendado: false, enlace: "", novedad: "", origen: "manual", creado: chileToday(), historial: [], at: new Date().toISOString(), by, ...extra, prev: null,
 });
 
 export async function guardar(id: string | null, v: number, x: unknown, comentario: string, by: string): Promise<{ id: string }> {
@@ -50,7 +50,8 @@ export async function guardar(id: string | null, v: number, x: unknown, comentar
 // Deja en el historial lo que mueve la proyección
 function cambios(a: Datos, d: Datos): string | undefined {
   const m = (x: Datos) => (x.monto ? `${x.moneda} ${x.monto}` : "sin monto"), p = (x: Datos) => (x.prob === null ? "la de la etapa" : `${x.prob}%`);
-  return [a.etapa !== d.etapa && `Etapa: ${a.etapa} → ${d.etapa}`, m(a) !== m(d) && `Oferta al mes: ${m(a)} → ${m(d)}`, a.cierreEst !== d.cierreEst && `Cierre estimado: ${a.cierreEst || "sin fecha"} → ${d.cierreEst || "sin fecha"}`, p(a) !== p(d) && `Probabilidad: ${p(a)} → ${p(d)}`].filter(Boolean).join(". ") || undefined;
+  const v = (x: Datos) => x.servicios.join(", ") || "sin definir";
+  return [a.etapa !== d.etapa && `Etapa: ${a.etapa} → ${d.etapa}`, m(a) !== m(d) && `Oferta al mes: ${m(a)} → ${m(d)}`, a.cierreEst !== d.cierreEst && `Cierre estimado: ${a.cierreEst || "sin fecha"} → ${d.cierreEst || "sin fecha"}`, p(a) !== p(d) && `Probabilidad: ${p(a)} → ${p(d)}`, v(a) !== v(d) && `Servicios: ${v(a)} → ${v(d)}`, a.vendedor !== d.vendedor && `Vendedor: ${a.vendedor || "sin definir"} → ${d.vendedor || "sin definir"}`].filter(Boolean).join(". ") || undefined;
 }
 export async function comentar(id: string, v: number, comentario: string, by: string): Promise<void> {
   if (!comentario.trim()) throw new Aviso("Escribe el comentario.");
@@ -88,6 +89,31 @@ export async function importar(contenido: string, by: string): Promise<{ cargado
   for (const f of filas) {
     const s = f && typeof f === "object" ? desdeArchivo(f, by, at) : null;
     if (!s) r.invalidos++; else if (await insertar(SEG + s.id, s)) r.cargados++; else r.yaEstaban++;
+  }
+  return r;
+}
+
+// Pestaña «Inicial» de la planilla de Drive. Se puede cargar más de una vez.
+export async function cargarInicial(celdas: unknown[][], by: string) {
+  let l: ReturnType<typeof leerInicial>;
+  try { l = leerInicial(celdas); } catch (e) { throw new Aviso((e as Error).message); }
+  const r = { nuevos: 0, actualizados: 0, sinCambios: 0, errores: l.errores };
+  const segs = await listarSegs();
+  for (const f of l.filas) {
+    const c = calzarInicial(segs, f);
+    if (!c) {
+      const { datos, error } = validar({ ...f.datos });
+      if (error) { r.errores.push(`Fila ${f.fila} (${f.empresa}): ${error}`); continue; }
+      const id = nuevoId(), s = nuevo(id, datos, by, { origen: "planilla", historial: f.comentario ? [{ f: chileToday(), n: f.comentario, by, c: true }] : [] });
+      await insertar(SEG + id, s); segs.push(s); r.nuevos++;
+      continue;
+    }
+    if (c.seg.estado === "cerrado") { r.sinCambios++; continue; }
+    const s = c.seg as Guardado, a = limpio(s), d = mezclarInicial(a, f, c.seguro);
+    const comentario = s.historial.some((h) => h.n === f.comentario) ? "" : f.comentario;
+    if (!comentario && (Object.keys(d) as (keyof Datos)[]).every((k) => String(d[k]) === String(a[k]))) { r.sinCambios++; continue; }
+    try { await cambiar(s, { ...d, agendado: agenda(a, d) }, by, ["Actualizado con la planilla inicial", cambios(a, d)].filter(Boolean).join(". "), undefined, comentario); r.actualizados++; }
+    catch (e) { if (!(e instanceof Aviso)) throw e; r.errores.push(`Fila ${f.fila} (${f.empresa}): otra persona lo cambió recién; vuelve a cargar.`); }
   }
   return r;
 }
