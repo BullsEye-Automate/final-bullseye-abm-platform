@@ -31,7 +31,7 @@ import type { SdrCompany, SdrContact, SdrDashboardResponse, SdrIndexRow, SdrMeet
 // allo_response_cache (3 h): cada SDR descarga solo lo suyo; el índice lleva
 // el resumen de cada SDR para la vista de la líder.
 
-const VERSION = "v16";
+const VERSION = "v17";
 const TTL_MS = 3 * 3600_000;
 const MEETING_DAYS = 150; // reuniones con fecha o agendamiento desde hace ~5 meses
 export const NO_SDR_KEY = "sin-sdr";
@@ -192,6 +192,7 @@ export async function buildAll(today: string, monthArg?: string) {
     return x;
   };
   const meetingSince = [daysBefore(today, MEETING_DAYS), `${month}-01`].sort()[0];
+  const seenMeetings = new Set<string>(); // ids de reuniones ya tomadas de los informes de Pulso
   // (activeKeys se arma arriba con la Maestra)
   const trackRaw = (raw: string | null | undefined, s: { key: string; name: string }, kind: "companies" | "contacts") => {
     const v = (raw ?? "").trim();
@@ -202,6 +203,19 @@ export async function buildAll(today: string, monthArg?: string) {
     note(v, s.name, !known ? "No calza con nadie de la Maestra" : p?.active === false ? "Inactiva en la Maestra" : "Sin status Activo en la Maestra", kind);
   };
   const accountOf = new Map<string, string>(); // nombre de la cuenta → id en Asignación
+  // Cuenta de Asignación de un informe de Pulso. Un cliente dentro de un
+  // HubSpot compartido puede ser además un cliente aparte de la app (KI
+  // Technologies vive en el HubSpot de Nisum pero tiene su propio ID Cliente
+  // y su meta en Asignación va a ese cliente): entonces manda ese cliente.
+  // Antes caía en la cuenta principal de Nisum y el filtro «solo clientes con
+  // meta» le borraba las reuniones y empresas al SDR (dic-2026, David Stevens).
+  const accountOfSource = (clientId: string, sub: string | null): string => {
+    if (sub) {
+      const own = dir.goalClientId(sub);
+      if (!own.startsWith("name:") && own.split("~")[0] !== clientId) return own;
+    }
+    return dir.toAccount(clientId, sub, null) ?? clientId;
+  };
 
   const overrides = await loadStatusOverrides();
   const accts: SdrSlice["accts"] = {};
@@ -218,7 +232,7 @@ export async function buildAll(today: string, monthArg?: string) {
     for (const { sub, dataset, syncedAt } of sets) {
       const client = sub || cl.name;
       curClient = client;
-      accountOf.set(client, dir.toAccount(cl.id, sub ?? null, null) ?? cl.id);
+      accountOf.set(client, accountOfSource(cl.id, sub ?? null));
       const pre = `a${acct++}`;
       sources.push({ client, syncedAt });
       const d = dataset.client;
@@ -335,8 +349,63 @@ export async function buildAll(today: string, monthArg?: string) {
           ...(m.org ? { org: m.org } : {}), ...(m.oppv ? { opp: m.oppv } : {}),
         };
         slice(s, client).meetings.push(row);
+        seenMeetings.add(String(m.id));
       }
     }
+  }
+
+  // Reuniones de la planilla que no están en ningún informe de Pulso (dic-2026:
+  // a David Stevens e Ignacio Cabrera no les aparecían las agendadas de KI,
+  // Noventiq y Simplex). El informe de Pulso puede estar atrasado (se sincroniza
+  // una vez al día) o haber dejado la reunión en otra cuenta de un HubSpot
+  // compartido. Se leen de la tabla meetings (sync de la planilla cada hora) y
+  // van a la cuenta de su cliente, sin empresa asociada.
+  try {
+    const activeIds = new Set(active.map((c) => c.id));
+    const nameOfAcc = new Map<string, string>();
+    for (const [client, acc] of accountOf) if (!nameOfAcc.has(acc)) nameOfAcc.set(acc, client);
+    const COLS = "id, client_id, empresa, contacto_nombre, contacto_cargo, fecha_agendamiento, fecha_reunion, realizado, propuesta_oportunidad, responsable, origen, hora, pais";
+    let cliCol = ", cliente_nombre";
+    for (let offset = 0; offset < 50000; offset += 1000) {
+      const q = (cols: string) => db.from("meetings").select(cols)
+        .or(`fecha_reunion.gte.${meetingSince},fecha_agendamiento.gte.${meetingSince}`)
+        .order("id", { ascending: true }).range(offset, offset + 999);
+      let { data, error } = await q(COLS + cliCol);
+      if (error && cliCol && /cliente_nombre/.test(error.message)) { cliCol = ""; ({ data, error } = await q(COLS)); }
+      if (error) throw error;
+      const page = (data ?? []) as any[];
+      for (const r of page) {
+        const id = String(r.id);
+        if (seenMeetings.has(id) || !r.client_id || !activeIds.has(r.client_id)) continue;
+        const f = r.fecha_reunion ?? "", ag = r.fecha_agendamiento ?? r.fecha_reunion ?? "";
+        if (!f || !ag) continue;
+        const s = sdrOf(r.responsable);
+        if (!s || s.key === NO_SDR_KEY) continue;
+        const acc = dir.toAccount(r.client_id, r.cliente_nombre ?? null, r.pais ?? null) ?? r.client_id;
+        let client = nameOfAcc.get(acc);
+        if (!client) {
+          client = dir.clients.get(acc)?.name ?? clients.find((c) => c.id === r.client_id)?.name ?? "";
+          if (!client) continue;
+          nameOfAcc.set(acc, client);
+          if (!accountOf.has(client)) accountOf.set(client, acc);
+        }
+        const v = String(r.realizado ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+        const st = v === "si" ? "Realizada" : v === "no" ? "No-show" : v === "reagendar" ? "Reprogramada" : "Pendiente";
+        const row: SdrMeeting = {
+          c: client, co: "", con: String(r.empresa ?? "").trim(), ctn: String(r.contacto_nombre ?? "").trim(),
+          ag, f, st, id,
+          ...(r.hora ? { hora: String(r.hora).slice(0, 5) } : {}),
+          ...(r.contacto_cargo ? { cargo: String(r.contacto_cargo).trim() } : {}),
+          ...(r.origen ? { org: String(r.origen).trim() } : {}),
+          ...(r.propuesta_oportunidad ? { opp: String(r.propuesta_oportunidad).trim() } : {}),
+        };
+        slice(s, client).meetings.push(row);
+        seenMeetings.add(id);
+      }
+      if (page.length < 1000) break;
+    }
+  } catch (e) {
+    console.error("dashboard SDR: no se pudieron completar las reuniones desde la planilla", e);
   }
 
   // Solo los clientes que el SDR trabaja = los con meta este mes en
