@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     if (!puedeVer(email)) return fail("No tienes acceso a Gestión Comercial.", 403);
     await traerInicial().catch((e) => console.error("[gestion-comercial] carga inicial:", (e as Error).message)); // solo la primera vez
     const [p, conexion, l, r] = await Promise.all([s.panel(), leerConexion(), leerLectura(), leerRespaldo()]);
-    // Lo leído del correo de Consuelo lo ven solo quienes moderan; Cote ve lo que propuso
+    // Lo leído del correo de Consuelo lo ven solo quienes moderan; el resto ve lo que propuso
     if (!puedeModerar(email)) p.propuestas = p.propuestas.filter((x) => x.por === email);
     return NextResponse.json({
       ...p, puede: { moderar: puedeModerar(email), conectar: esDuena(email) },
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       if (!esDuena(email)) return fail("Solo Consuelo puede desconectar su Gmail.", 403);
       await quitarConexion(); return NextResponse.json({ ok: true });
     }
-    if (!puedeModerar(email)) return fail("Puedes proponer seguimientos; Consuelo o Ingri los aprueban.", 403);
+    if (!puedeModerar(email)) return fail("Puedes proponer seguimientos; Consuelo, Ingri o Cote los aprueban.", 403);
     switch (b.action) {
       case "guardar": { const r = await s.guardar(id || null, v, datos, nota, email); await respaldar(); return NextResponse.json({ ok: true, ...r }); }
       case "comentar": await s.comentar(id, v, nota, email); break;
