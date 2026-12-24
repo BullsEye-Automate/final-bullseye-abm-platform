@@ -12,12 +12,18 @@ export const MONEDAS = ["UF", "USD", "CLP"];
 export const SERVICIOS = ["Consultoría", "Generación de demanda", "Peitho"];
 // De quién es la oportunidad: uno por negocio; vacío = «Sin definir»
 export const VENDEDORES = ["Consuelo Contador", "José Karmy"];
+// SDR de la cuenta BullsEye con resultados propios (24-dic-2026, pedido de Cote)
+export const SDR_VENTAS = ["Pamela Alveal", "Matías Abello"];
+export const INICIO_SDR = "2027-01-04"; // parten llamando para BullsEye (Ingri, 24-dic-2026)
+// Quién agendó la reunión, solo si se corrige a mano; vacío = según la planilla
+export const AGENDARON = [...SDR_VENTAS, "Otras personas"];
 
 export type Datos = {
   empresa: string; contacto: string; email: string; etapa: string; accion: string; contexto: string;
   fecha: string; hora: string; monto: number | null; variable: number | null; moneda: string; sugerida: boolean;
   cierreEst: string; prob: number | null; // cierre estimado y probabilidad propios; vacíos = los de la etapa
   servicios: string[]; vendedor: string;
+  propuesta: string; agendo: string; // día en que se envió la propuesta, y quién agendó la reunión (AGENDARON)
 };
 export type Hito = { f: string; n: string; by?: string; prop?: string; c?: true }; // c = comentario
 export type Origen = "archivo" | "planilla" | "manual" | "correo" | "cote";
@@ -58,6 +64,7 @@ export function validar(x: Record<string, unknown>): { datos: Datos; error: stri
     fecha: texto(x.fecha, 10), hora: texto(x.hora, 5), monto, variable,
     moneda: MONEDAS.includes(x.moneda as string) ? (x.moneda as string) : "UF", sugerida: x.sugerida === true,
     cierreEst: texto(x.cierreEst, 10), prob, servicios: leerServicios(x.servicios), vendedor: leerVendedor(x.vendedor),
+    propuesta: texto(x.propuesta, 10), agendo: AGENDARON.includes(x.agendo as string) ? (x.agendo as string) : "",
   };
   const error = !datos.empresa || !datos.accion ? "Completa la empresa y qué hacer."
     : !ETAPAS.includes(datos.etapa) ? "Elige una etapa."
@@ -65,8 +72,20 @@ export function validar(x: Record<string, unknown>): { datos: Datos; error: stri
     : datos.hora && !HORA.test(datos.hora) ? "La hora no es válida."
     : Number.isNaN(monto) || Number.isNaN(variable) ? "El monto no es válido."
     : datos.cierreEst && !esFecha(datos.cierreEst) ? "La fecha de cierre no es válida."
+    : datos.propuesta && !esFecha(datos.propuesta) ? "La fecha de la propuesta no es válida."
     : prob !== null && !(prob <= 100) ? "La probabilidad va de 0 a 100." : null;
   return { datos, error };
+}
+
+// Los negocios anteriores a este campo traen la fecha escrita en el contexto:
+// «Propuesta enviada el 16 oct», «Tiene propuesta y contrato desde el 15 dic».
+// Sin año, es la última vez que pasó esa fecha antes de guardarse.
+const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+export function propuestaDelContexto(contexto: string, hasta: string): string {
+  const m = llano(contexto).match(/propuesta(?: enviada| y contrato)? (?:el|desde el) (\d{1,2}) (?:de )?(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)/);
+  if (!m || !esFecha(hasta)) return "";
+  const dm = `${String(MESES.indexOf(m[2]) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`, a = Number(hasta.slice(0, 4)), d = `${a}-${dm}` <= hasta ? `${a}-${dm}` : `${a - 1}-${dm}`;
+  return esFecha(d) ? d : "";
 }
 
 // ---------- carga desde el archivo «Seguimientos comerciales» ----------
@@ -155,7 +174,7 @@ export function calzarInicial(segs: Seguimiento[], f: FilaInicial): { seg: Segui
 // desde que se cargó el archivo; después, apenas completa lo que está vacío.
 export function mezclarInicial(s: Seguimiento, f: FilaInicial, seguro: boolean): Datos {
   const manda = seguro && s.v === 1 && s.origen === "archivo", { moneda, ...resto } = f.datos;
-  const d: Datos = { empresa: s.empresa, contacto: s.contacto, email: s.email, etapa: s.etapa, accion: s.accion, contexto: s.contexto, fecha: s.fecha, hora: s.hora, monto: s.monto, variable: s.variable, moneda: s.moneda, sugerida: s.sugerida, cierreEst: s.cierreEst ?? "", prob: s.prob ?? null, servicios: s.servicios ?? [], vendedor: s.vendedor ?? "" };
+  const d: Datos = { empresa: s.empresa, contacto: s.contacto, email: s.email, etapa: s.etapa, accion: s.accion, contexto: s.contexto, fecha: s.fecha, hora: s.hora, monto: s.monto, variable: s.variable, moneda: s.moneda, sugerida: s.sugerida, cierreEst: s.cierreEst ?? "", prob: s.prob ?? null, servicios: s.servicios ?? [], vendedor: s.vendedor ?? "", propuesta: s.propuesta ?? "", agendo: s.agendo ?? "" };
   const sinOferta = !d.monto && !d.variable;
   // Un valor por reunión en otra moneda no se mezcla con la oferta que ya está
   if (!manda && !sinOferta && moneda && moneda !== d.moneda) { delete resto.monto; delete resto.variable; }
@@ -268,8 +287,8 @@ export const idPlanilla = (link: string) => link.trim().match(/^https:\/\/docs\.
 export function tablas(segs: Seguimiento[]): (string | number)[][][] {
   const l = [...segs].sort((a, b) => a.empresa.localeCompare(b.empresa) || a.id.localeCompare(b.id));
   return [
-    [["ID", "Empresa", "Contacto", "Correo", "Etapa", "Estado", "Resultado", "Cerrado el", "Próximo paso", "Próximo seguimiento", "Hora", "Contexto", "Oferta al mes", "Por reunión", "Moneda", "Cierre estimado", "Probabilidad %", "Tipo de servicio", "Vendedor", "Novedad", "Origen", "Enlace", "Último cambio", "Cambió"],
-      ...l.map((s) => [s.id, s.empresa, s.contacto, s.email, s.etapa, s.estado === "activo" ? "Activo" : "Cerrado", s.cierre, s.cerradoEl, s.accion, s.fecha, s.hora, s.contexto, s.monto ?? "", s.variable ?? "", s.moneda, s.cierreEst ?? "", s.prob ?? "", (s.servicios ?? []).join(", "), s.vendedor ?? "", s.novedad, s.origen, s.enlace, s.at, s.by])],
+    [["ID", "Empresa", "Contacto", "Correo", "Etapa", "Estado", "Resultado", "Cerrado el", "Próximo paso", "Próximo seguimiento", "Hora", "Contexto", "Oferta al mes", "Por reunión", "Moneda", "Cierre estimado", "Probabilidad %", "Tipo de servicio", "Vendedor", "Propuesta enviada", "Reunión agendada por (si se corrigió)", "Novedad", "Origen", "Enlace", "Último cambio", "Cambió"],
+      ...l.map((s) => [s.id, s.empresa, s.contacto, s.email, s.etapa, s.estado === "activo" ? "Activo" : "Cerrado", s.cierre, s.cerradoEl, s.accion, s.fecha, s.hora, s.contexto, s.monto ?? "", s.variable ?? "", s.moneda, s.cierreEst ?? "", s.prob ?? "", (s.servicios ?? []).join(", "), s.vendedor ?? "", s.propuesta ?? "", s.agendo ?? "", s.novedad, s.origen, s.enlace, s.at, s.by])],
     [["ID", "Empresa", "Fecha", "Tipo", "Detalle", "Quién"],
       ...l.flatMap((s) => s.historial.map((h) => [s.id, s.empresa, h.f, h.c ? "Comentario" : "Cambio", h.n, h.by ?? ""]))],
   ];
@@ -324,7 +343,9 @@ export function armarPropuesta(ia: Record<string, unknown>, ctx: { segs: Seguimi
     fecha: conFecha ? ia.fecha : habil(addDays(ctx.hoy, 3)),
     hora: conFecha && HORA.test(String(ia.hora ?? "")) ? ia.hora : "",
     monto: seg?.monto ?? null, variable: seg?.variable ?? null, moneda: seg?.moneda ?? "UF",
-    cierreEst: seg?.cierreEst ?? "", prob: seg?.prob ?? null, servicios: seg?.servicios ?? [], vendedor: seg?.vendedor ?? "",
+    cierreEst: seg?.cierreEst ?? "", prob: seg?.prob ?? null, servicios: seg?.servicios ?? [], vendedor: seg?.vendedor ?? "", agendo: seg?.agendo ?? "",
+    // Solo si el correo muestra que ya se envió; la fecha del negocio no se pisa
+    propuesta: seg?.propuesta || (esFecha(ia.propuesta_enviada) && ia.propuesta_enviada <= ctx.hoy ? ia.propuesta_enviada : ""),
     sugerida: !(conFecha && ia.fecha_explicita === true),
   });
   return error ? null : { segId: seg?.id ?? null, datos, resumen: texto(ia.resumen, 500) };

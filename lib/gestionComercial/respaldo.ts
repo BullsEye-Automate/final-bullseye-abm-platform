@@ -1,5 +1,6 @@
 import { sheetsClient } from "@/lib/contratos/sheet";
 import { idPlanilla, TABS, tablas } from "./rules";
+import { limpio } from "./server";
 import { guardarRespaldo, leerRespaldo, listarSegs, type Respaldo } from "./store";
 
 // Respaldo de la cartera en la planilla de Google que indiquen Ingri o Consuelo.
@@ -17,7 +18,7 @@ function motivo(e: unknown): string {
 }
 
 async function escribir(id: string): Promise<number> {
-  const segs = await listarSegs(), s = sheetsClient(), datos = tablas(segs);
+  const segs = (await listarSegs()).map(limpio), s = sheetsClient(), datos = tablas(segs);
   const leer = async () => ((await s.spreadsheets.get({ spreadsheetId: id, fields: "sheets.properties" })).data.sheets ?? []).map((x) => x.properties!);
   let hojas = await leer();
   const faltan = TABS.filter((t) => !hojas.some((h) => h.title === t));

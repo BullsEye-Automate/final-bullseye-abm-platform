@@ -3,6 +3,7 @@ import { chileToday, dayLong } from "@/lib/celulasSdr/calendar";
 import { COTE, DUENA } from "./access";
 import { acceso, hilosDesde, leerHilo } from "./gmail";
 import { armarPropuesta, calzan, ETAPAS, externos, interesa, type Correo, type Propuesta, type Seguimiento } from "./rules";
+import { limpio } from "./server";
 import { borrar, guardarLectura, insertar, leerConexion, leerLectura, listarPendientes, listarSegs, PROP, soltarCandado, tomarCandado, type Lectura } from "./store";
 
 // Lee el correo de Consuelo y deja propuestas «Por revisar». Nunca cambia la
@@ -34,7 +35,7 @@ No inventes nada. Si la fecha no está escrita, propón una razonable y pon "fec
 Escribe en español neutro y breve.
 
 Responde solo con un JSON:
-{"relevante": boolean, "seguimiento_id": "id de la lista si es de un negocio que ya existe, si no null", "empresa": "", "contacto": "nombre", "email": "correo del contacto", "etapa": "una de: ${ETAPAS.join(" | ")}", "accion": "próximo paso de Consuelo, empieza con verbo", "contexto": "estado del negocio en 1 a 3 frases, conserva lo que sigue vigente del contexto actual", "fecha": "AAAA-MM-DD del próximo paso", "hora": "HH:MM o vacío", "fecha_explicita": boolean, "resumen": "qué hay de nuevo, una frase"}
+{"relevante": boolean, "seguimiento_id": "id de la lista si es de un negocio que ya existe, si no null", "empresa": "", "contacto": "nombre", "email": "correo del contacto", "etapa": "una de: ${ETAPAS.join(" | ")}", "accion": "próximo paso de Consuelo, empieza con verbo", "contexto": "estado del negocio en 1 a 3 frases, conserva lo que sigue vigente del contexto actual", "fecha": "AAAA-MM-DD del próximo paso", "hora": "HH:MM o vacío", "fecha_explicita": boolean, "propuesta_enviada": "AAAA-MM-DD en que Consuelo o Cote enviaron una propuesta comercial o cotización, solo si el hilo lo muestra; si no, vacío", "resumen": "qué hay de nuevo, una frase"}
 Si no es relevante responde {"relevante": false}.`;
 
 async function analizar(hilo: Correo[], segs: Seguimiento[], hoy: string) {
@@ -61,7 +62,7 @@ export async function leerCorreo(): Promise<Resultado> {
   l.revisados = 0; l.propuestos = 0; l.error = null;
   try {
     const token = await acceso(conexion), todos = await hilosDesde(token, l.desde);
-    const [segs, pendientes] = await Promise.all([listarSegs(), listarPendientes()]);
+    const [segs, pendientes] = await Promise.all([listarSegs().then((x) => x.map(limpio)), listarPendientes()]);
     const cola = todos.filter((h) => l.hilos[h.hilo] !== h.ultimo);
     let i = 0, fallaron = 0, seguidas = 0;
     const motivos: Record<string, number> = {};
