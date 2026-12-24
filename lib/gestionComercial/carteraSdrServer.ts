@@ -37,14 +37,14 @@ export async function carteraSdr(releer: boolean): Promise<CarteraSdr> {
   const con = (p: string) => ({ filters: [{ propertyName: p, operator: "HAS_PROPERTY" }] });
   const [quien, emp, ct] = await Promise.all([
     personas(),
-    searchAll("companies", [con(E.estado), con(E.sdr)], Object.values(E)),
-    searchAll("contacts", [con(C.estado)], [...Object.values(C), "associatedcompanyid"]),
+    searchAll("companies", [con(E.estado), con(E.sdr)], [...Object.values(E), "name"]),
+    searchAll("contacts", [con(C.estado)], [...Object.values(C), "associatedcompanyid", "firstname", "lastname", "jobtitle", "company"]),
   ]);
   const reg = (P: typeof E) => (r: { id: string; properties: Record<string, string | null> }): Registro => {
     const p = r.properties;
-    return { id: r.id, estado: p[P.estado] ?? "", sdr: p[P.sdr] ?? "", titular: p[P.titular] ?? "", empresa: p.associatedcompanyid ?? "" };
+    return { id: r.id, estado: p[P.estado] ?? "", sdr: p[P.sdr] ?? "", titular: p[P.titular] ?? "", empresa: p.associatedcompanyid ?? "", nombre: p.name ?? [p.firstname, p.lastname].filter(Boolean).join(" "), cargo: p.jobtitle ?? "", empresaNombre: p.company ?? "" };
   };
-  const x: CarteraSdr = { ...armar(emp.map(reg(E)), ct.map(reg(C)), quien), at: new Date().toISOString() };
+  const x: CarteraSdr = { ...armar(emp.map(reg(E)), ct.map(reg(C)), quien), at: new Date().toISOString(), portal: Number(process.env.HUBSPOT_PORTAL_ID) || 25153925 };
   await guardarCartera(x).catch((e) => console.error("Gestión Comercial, cartera SDR:", (e as Error).message));
   return x;
 }
