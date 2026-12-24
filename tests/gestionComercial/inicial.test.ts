@@ -4,7 +4,7 @@ import { calzarInicial, creacion, leerInicial, mezclarInicial, validar, type Seg
 
 // Empresas y personas inventadas.
 const H = ["Empresa", "Contacto", "Correo", "Etapa", "Próximo paso", "Fecha del próximo seguimiento", "Contexto", "Oferta al mes", "Valor por reunión", "Moneda (UF o USD)", "Cierre estimado", "Probabilidad (%)", "Comentarios"];
-const seg = (o: Partial<Seguimiento>): Seguimiento => ({ id: "uno", v: 1, estado: "activo", cierre: "", cerradoEl: "", agendado: false, enlace: "", novedad: "", origen: "archivo", historial: [], at: "", by: "", empresa: "Uno", contacto: "", email: "", etapa: "En seguimiento", accion: "Llamar", contexto: "", fecha: "2026-12-28", hora: "10:00", monto: 40, variable: null, moneda: "UF", sugerida: true, cierreEst: "", prob: null, servicios: [], vendedor: "", ...o });
+const seg = (o: Partial<Seguimiento>): Seguimiento => ({ id: "uno", v: 1, estado: "activo", cierre: "", cerradoEl: "", agendado: false, enlace: "", novedad: "", origen: "archivo", historial: [], at: "", by: "", empresa: "Uno", contacto: "", email: "", etapa: "En seguimiento", accion: "Llamar", contexto: "", fecha: "2026-12-28", hora: "10:00", monto: 40, variable: null, moneda: "UF", sugerida: true, cierreEst: "", prob: null, servicios: [], vendedor: "", propuesta: "", agendo: "", ...o });
 const una = (r: unknown[]) => leerInicial([H, r]).filas[0];
 
 describe("pestaña «Inicial»", () => {

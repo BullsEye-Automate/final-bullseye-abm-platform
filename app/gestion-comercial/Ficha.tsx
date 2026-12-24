@@ -74,6 +74,8 @@ export default function Ficha({ s, prob, reuniones, avisoReuniones, comentarios,
         {dato("Oferta", oferta(s) || "Sin monto")}
         {dato(s.estado === "cerrado" ? "Cierre" : "Cierre estimado", cierre(s))}
         {s.estado === "activo" && dato("Probabilidad de cierre", s.prob != null ? `${s.prob}%` : prob[s.etapa] === undefined ? "Sin dato" : `${prob[s.etapa]}% (la de la etapa)`)}
+        {dato("Propuesta enviada", s.propuesta ? fecha(s.propuesta) : "Sin fecha")}
+        {s.agendo && dato("Reunión agendada por", s.agendo)}
         {dato("Creado", creado(s))}
         {dato("Origen", ORIGEN[s.origen] ?? s.origen)}
         {dato("Contacto", s.contacto || "Sin contacto")}

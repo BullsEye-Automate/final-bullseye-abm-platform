@@ -7,7 +7,7 @@ import { DIAS_ATRAS, unir, type Fila, type Reunion } from "./reuniones";
 
 // Solo lectura. BullsEye es un cliente más del portal y de Peitho, así que se
 // lee por la misma integración; no exige «Incluir Peitho» porque es propio.
-async function bullseye(): Promise<PeithoClientRef> {
+export async function bullseye(): Promise<PeithoClientRef> {
   const { data, error } = await supabaseAdmin().from("clients").select("id, slug, name").ilike("name", "bullseye").limit(1);
   if (error) throw new Error(`No se pudo leer el cliente BullsEye: ${error.message}`);
   if (!data?.[0]) throw new Error("No se encontró el cliente BullsEye en el portal.");

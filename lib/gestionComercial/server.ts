@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { chileToday } from "@/lib/celulasSdr/calendar";
-import { CIERRES, calzarInicial, desdeArchivo, habil, leerArchivo, leerInicial, mezclarInicial, limpiarProb, proponente, validar, type Datos, type Hito, type Propuesta, type Seguimiento } from "./rules";
+import { CIERRES, calzarInicial, desdeArchivo, habil, leerArchivo, leerInicial, mezclarInicial, limpiarProb, proponente, propuestaDelContexto, validar, type Datos, type Hito, type Propuesta, type Seguimiento } from "./rules";
 import { valorCambio } from "./cambio";
 import { borrar, guardarProb, insertar, leerProb, leer, listarPendientes, listarSegs, PROP, reemplazar, SEG, type Guardado } from "./store";
 
@@ -9,7 +9,7 @@ export class Aviso extends Error { constructor(m: string, public status = 400) {
 const CONFLICTO = "Otra persona cambió este seguimiento recién. Ya se actualizó: revisa y vuelve a intentarlo.";
 const nuevoId = () => `s${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
 // Lo guardado antes del 23-dic-2026 no traía cierre estimado ni probabilidad
-const limpio = ({ prev: _prev, ...s }: Guardado): Seguimiento => ({ ...s, cierreEst: s.cierreEst ?? "", prob: s.prob ?? null, servicios: s.servicios ?? [], vendedor: s.vendedor ?? "" });
+export const limpio = ({ prev: _prev, ...s }: Guardado): Seguimiento => ({ ...s, cierreEst: s.cierreEst ?? "", prob: s.prob ?? null, servicios: s.servicios ?? [], vendedor: s.vendedor ?? "", propuesta: s.propuesta ?? propuestaDelContexto(s.contexto ?? "", (s.at || chileToday()).slice(0, 10)), agendo: s.agendo ?? "" });
 
 export async function panel() {
   const hoy = chileToday();
@@ -51,7 +51,8 @@ export async function guardar(id: string | null, v: number, x: unknown, comentar
 function cambios(a: Datos, d: Datos): string | undefined {
   const m = (x: Datos) => (x.monto ? `${x.moneda} ${x.monto}` : "sin monto"), p = (x: Datos) => (x.prob === null ? "la de la etapa" : `${x.prob}%`);
   const v = (x: Datos) => x.servicios.join(", ") || "sin definir";
-  return [a.etapa !== d.etapa && `Etapa: ${a.etapa} → ${d.etapa}`, m(a) !== m(d) && `Oferta al mes: ${m(a)} → ${m(d)}`, a.cierreEst !== d.cierreEst && `Cierre estimado: ${a.cierreEst || "sin fecha"} → ${d.cierreEst || "sin fecha"}`, p(a) !== p(d) && `Probabilidad: ${p(a)} → ${p(d)}`, v(a) !== v(d) && `Servicios: ${v(a)} → ${v(d)}`, a.vendedor !== d.vendedor && `Vendedor: ${a.vendedor || "sin definir"} → ${d.vendedor || "sin definir"}`].filter(Boolean).join(". ") || undefined;
+  return [a.etapa !== d.etapa && `Etapa: ${a.etapa} → ${d.etapa}`, m(a) !== m(d) && `Oferta al mes: ${m(a)} → ${m(d)}`, a.cierreEst !== d.cierreEst && `Cierre estimado: ${a.cierreEst || "sin fecha"} → ${d.cierreEst || "sin fecha"}`, p(a) !== p(d) && `Probabilidad: ${p(a)} → ${p(d)}`, v(a) !== v(d) && `Servicios: ${v(a)} → ${v(d)}`, a.vendedor !== d.vendedor && `Vendedor: ${a.vendedor || "sin definir"} → ${d.vendedor || "sin definir"}`,
+    a.propuesta !== d.propuesta && `Propuesta enviada: ${a.propuesta || "sin fecha"} → ${d.propuesta || "sin fecha"}`, a.agendo !== d.agendo && `Reunión agendada por: ${a.agendo || "según la planilla"} → ${d.agendo || "según la planilla"}`].filter(Boolean).join(". ") || undefined;
 }
 export async function comentar(id: string, v: number, comentario: string, by: string): Promise<void> {
   if (!comentario.trim()) throw new Aviso("Escribe el comentario.");

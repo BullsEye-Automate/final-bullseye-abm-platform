@@ -8,10 +8,11 @@ import { IconCloudUpload, IconLoader2, IconMail, IconPlus, IconRefresh } from "@
 import { addDays, dayLong, dayMonthShort, DN, dow, isBusinessDay } from "@/lib/celulasSdr/calendar";
 import Proyeccion from "./Proyeccion";
 import CarteraSdr from "./CarteraSdr";
+import Resultados from "./Resultados";
 import Reuniones, { type DatosReuniones } from "./Reuniones";
 import Ficha, { Nota, NombreNegocio, oferta } from "./Ficha";
 import { ultimaNota } from "@/lib/gestionComercial/reuniones";
-import { CIERRES, embudo, ETAPAS, habil, MONEDAS, proponente, quien, SERVICIOS, VENDEDORES, type Cambio, type Datos, type Hito, type Propuesta, type Seguimiento } from "@/lib/gestionComercial/rules";
+import { AGENDARON, CIERRES, embudo, ETAPAS, habil, MONEDAS, proponente, quien, SERVICIOS, VENDEDORES, type Cambio, type Datos, type Hito, type Propuesta, type Seguimiento } from "@/lib/gestionComercial/rules";
 
 const API = "/api/gestion-comercial";
 type Panel = {
@@ -19,12 +20,12 @@ type Panel = {
   respaldo: { id: string | null; ok: string | null; error: string | null; cuenta: string } | null;
   correo: { conectado: boolean; desde: string | null; ultima: string | null; error: string | null; faltan: number };
 };
-type Vista = "embudo" | "reuniones" | "sdr" | "proyeccion" | "fecha" | "general" | "revisar";
+type Vista = "embudo" | "resultados" | "reuniones" | "sdr" | "proyeccion" | "fecha" | "general" | "revisar";
 type Modo = "editar" | "comentar" | "listo" | "mover" | "aprobar" | "proponer";
 type Dialogo = { modo: Modo; seg: Seguimiento | null; prop: Propuesta | null };
 type Form = Omit<Datos, "monto" | "variable" | "prob"> & { monto: string; variable: string; prob: string; nota: string };
 
-const VISTAS: [Vista, string][] = [["embudo", "Embudo"], ["reuniones", "Reuniones"], ["sdr", "Cartera SDR"], ["proyeccion", "Proyección"], ["fecha", "Por fecha"], ["general", "Vista general"], ["revisar", "Por revisar"]];
+const VISTAS: [Vista, string][] = [["embudo", "Embudo"], ["resultados", "Resultados"], ["reuniones", "Reuniones"], ["sdr", "Cartera SDR"], ["proyeccion", "Proyección"], ["fecha", "Por fecha"], ["general", "Vista general"], ["revisar", "Por revisar"]];
 const GMAIL: Record<string, string> = {
   ok: "Tu Gmail quedó conectado. La primera lectura revisa los últimos 30 días.",
   sesion: "Solo Consuelo puede conectar su Gmail, entrando al portal con su propia sesión.",
@@ -39,7 +40,7 @@ const momento = (iso: string) => new Date(iso).toLocaleString("es-CL", { timeZon
 const orden = (a: Seguimiento, b: Seguimiento) => (a.fecha + (a.hora || "99")).localeCompare(b.fecha + (b.hora || "99"));
 const minus = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const aNumero = (s: string) => (s.trim() ? Number(s.trim().replace(",", ".")) : null);
-const aForm = (d: Datos): Form => ({ empresa: d.empresa, contacto: d.contacto, email: d.email, etapa: d.etapa, accion: d.accion, contexto: d.contexto, fecha: d.fecha, hora: d.hora, moneda: d.moneda, sugerida: d.sugerida, monto: d.monto?.toString() ?? "", variable: d.variable?.toString() ?? "", cierreEst: d.cierreEst ?? "", prob: d.prob?.toString() ?? "", servicios: d.servicios ?? [], vendedor: d.vendedor ?? "", nota: "" });
+const aForm = (d: Datos): Form => ({ empresa: d.empresa, contacto: d.contacto, email: d.email, etapa: d.etapa, accion: d.accion, contexto: d.contexto, fecha: d.fecha, hora: d.hora, moneda: d.moneda, sugerida: d.sugerida, monto: d.monto?.toString() ?? "", variable: d.variable?.toString() ?? "", cierreEst: d.cierreEst ?? "", prob: d.prob?.toString() ?? "", servicios: d.servicios ?? [], vendedor: d.vendedor ?? "", propuesta: d.propuesta ?? "", agendo: d.agendo ?? "", nota: "" });
 const Comentarios = ({ de }: { de: Hito[] }) => {
   const l = de.filter((h) => h.c).reverse();
   return l.length ? <ul className="space-y-1.5">{l.map((h, i) => <li key={i} className="text-sm rounded-lg bg-canvas px-3 py-2 whitespace-pre-line break-words"><span className="text-xs text-ink-muted">{quien(h.by)}, {dayMonthShort(h.f)}</span><br />{h.n}</li>)}</ul> : null;
@@ -122,8 +123,10 @@ export default function GestionComercialPage() {
 
   function abrir(modo: Modo, seg: Seguimiento | null, prop: Propuesta | null = null) {
     const hoy = data!.hoy;
-    const base: Datos = prop?.datos ?? seg ?? { empresa: "", contacto: "", email: "", etapa: "En seguimiento", accion: "", contexto: "", fecha: habil(addDays(hoy, 1)), hora: "", monto: null, variable: null, moneda: "UF", sugerida: false, cierreEst: "", prob: null, servicios: [], vendedor: "" };
-    setForm({ ...aForm(base), ...(modo === "listo" ? { fecha: habil(addDays(hoy, 7)), hora: "" } : {}) });
+    const base: Datos = prop?.datos ?? seg ?? { empresa: "", contacto: "", email: "", etapa: "En seguimiento", accion: "", contexto: "", fecha: habil(addDays(hoy, 1)), hora: "", monto: null, variable: null, moneda: "UF", sugerida: false, cierreEst: "", prob: null, servicios: [], vendedor: "", propuesta: "", agendo: "" };
+    // Una propuesta llegada antes de que existieran estos campos no los borra del negocio
+    const suyo = prop?.segId ? data!.segs.find((s) => s.id === prop.segId) : null;
+    setForm({ ...aForm({ ...base, propuesta: base.propuesta ?? suyo?.propuesta ?? "", agendo: base.agendo ?? suyo?.agendo ?? "" }), ...(modo === "listo" ? { fecha: habil(addDays(hoy, 7)), hora: "" } : {}) });
     setFalla(""); setDlg({ modo, seg, prop });
   }
   function enviar() {
@@ -152,7 +155,7 @@ export default function GestionComercialPage() {
   const nota = (s: Seguimiento) => { const r = ultimaNota(s, reuniones ?? []); return r && <Nota n={r.exito!} />; };
   const enFicha = segs.find((s) => s.id === ficha);
   const desde = (modo: Modo, s: Seguimiento) => { setFicha(""); abrir(modo, s); };
-  const conFiltro = !["reuniones", "sdr", "revisar"].includes(vista); // esas vistas muestran todo
+  const conFiltro = !["resultados", "reuniones", "sdr", "revisar"].includes(vista); // esas vistas muestran todo
   const activos = (conFiltro ? vistos : segs).filter((s) => s.estado === "activo");
   const q = minus(buscar.trim());
   const filtrados = vistos.filter((s) => (s.estado === "cerrado") === cerrados && (!etapa || s.etapa === etapa) && (!q || minus(`${s.empresa} ${s.contacto}`).includes(q))).sort(orden);
@@ -305,6 +308,8 @@ export default function GestionComercialPage() {
 
       {vista === "reuniones" && <Reuniones data={reu.data} error={reu.error} cargar={() => void cargarReu()} segs={segs} abrir={setFicha} />}
 
+      {vista === "resultados" && <Resultados hoy={hoy} version={segs.map((s) => s.id + s.v).join()} abrir={setFicha} />}
+
       {vista === "sdr" && <CarteraSdr />}
 
       {vista === "proyeccion" && <Proyeccion segs={vistos} hoy={hoy} cambio={data.cambio} prob={data.prob} mod={mod} busy={busy} nombre={(id) => { const s = segs.find((x) => x.id === id); return s && nombre(s); }} nota={(id) => { const s = segs.find((x) => x.id === id); return s && nota(s); }} guardarProb={(prob) => void hacer({ action: "probabilidades", prob }, "Probabilidades guardadas.")} />}
@@ -370,7 +375,9 @@ export default function GestionComercialPage() {
                   {campo("monto", "Oferta al mes", { inputMode: "decimal" })}{campo("variable", "Por reunión", { inputMode: "decimal" })}
                   <label className="block text-xs text-ink-muted">Moneda<select className="input mt-1 text-ink" value={form.moneda} onChange={(e) => setForm({ ...form, moneda: e.target.value })}>{MONEDAS.map((e) => <option key={e}>{e}</option>)}</select></label>
                 </div>
-                <div className="grid grid-cols-2 gap-3">{campo("cierreEst", "Cierre estimado", { type: "date" })}{campo("prob", "Probabilidad de cierre (%)", { inputMode: "decimal", placeholder: data.prob[form.etapa] === undefined ? "" : `${data.prob[form.etapa]} (la de la etapa)` })}</div>
+                <div className="grid grid-cols-2 gap-3">{campo("cierreEst", "Cierre estimado", { type: "date" })}{campo("prob", "Probabilidad de cierre (%)", { inputMode: "decimal", placeholder: data.prob[form.etapa] === undefined ? "" : `${data.prob[form.etapa]} (la de la etapa)` })}
+                  {campo("propuesta", "Propuesta enviada el", { type: "date" })}
+                  <label className="block text-xs text-ink-muted">Reunión agendada por<select className="input mt-1 text-ink" value={form.agendo} onChange={(e) => setForm({ ...form, agendo: e.target.value })}><option value="">Según la planilla</option>{AGENDARON.map((x) => <option key={x}>{x}</option>)}</select></label></div>
               </>
             )}
             {(dlg.modo === "editar" || dlg.modo === "comentar") && <>{dlg.seg && <Comentarios de={dlg.seg.historial} />}{area("nota", dlg.modo === "editar" ? "Agregar un comentario (opcional)" : "Comentario")}</>}
